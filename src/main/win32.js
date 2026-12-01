@@ -15,6 +15,8 @@ const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 const PROTOTYPES = {
   user32: [
     'void * __stdcall GetForegroundWindow()',
+    'void * __stdcall SetWinEventHook(uint32_t, uint32_t, void *, LASTRA_WINEVENTPROC *, uint32_t, uint32_t, uint32_t)',
+    'int32_t __stdcall UnhookWinEvent(void *)',
     'uint32_t __stdcall GetWindowThreadProcessId(void *, _Out_ uint32_t *)',
     'int32_t __stdcall GetWindowTextW(void *, void *, int32_t)',
     'int32_t __stdcall GetWindowTextLengthW(void *)',
@@ -108,6 +110,7 @@ function loadTypes(koffi) {
       product: koffi.array('char16_t', 520, 'String'),
     }),
     WNDENUMPROC: koffi.proto('int32_t __stdcall LASTRA_WNDENUMPROC(void *, intptr_t)'),
+    WINEVENTPROC: koffi.proto('void __stdcall LASTRA_WINEVENTPROC(void *, uint32_t, void *, int32_t, int32_t, uint32_t, uint32_t)'),
     // IUnknown::Release and IPropertyStore::GetValue.
     release: koffi.proto('__stdcall', 'uint32_t', ['void *']),
     getProperty: koffi.proto('__stdcall', 'int32_t', ['void *', 'void *', 'void *']),

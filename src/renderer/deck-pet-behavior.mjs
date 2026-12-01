@@ -101,6 +101,8 @@ export const FEATURE_CLIPS = {
   shell: ['listen', 'pawTap', 'inspect'],
   snow: ['dig', 'boing', 'inspect'],
   rest: ['rest', 'yawn', 'stretch'],
+  food: ['nibble', 'sniff'],
+  bath: ['scrub', 'shake'],
 };
 
 export const clipLength = (name) => CLIPS[name]?.frames.at(-1)[0] ?? 0;

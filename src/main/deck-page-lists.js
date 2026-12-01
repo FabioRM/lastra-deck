@@ -32,11 +32,14 @@ class DeckPageLists {
   /**
    * @param {string} file
    * @param {(message: string) => void} [log]
+   * @param {(file: string, text: string) => Promise<void>} [writeAsync]
    */
-  constructor(file, log = () => {}) {
+  constructor(file, log = () => {}, writeAsync = null) {
     this.file = file;
     this.log = log;
     this.activities = read(file, log);
+    this.persisted = this.activities;
+    this.writeAsync = writeAsync;
   }
 
   snapshot(activity, pages) {
@@ -49,7 +52,7 @@ class DeckPageLists {
     const before = this.snapshot(activity, pages);
     const next = { ...before, recent: [page, ...before.recent.filter((id) => id !== page)].slice(0, RECENT_LIMIT) };
     if (before.recent[0] === page) return false;
-    try { this.save(activity, next); }
+    try { this.save(activity, next)?.catch(() => this.log('Could not save recently opened pages.')); }
     catch { this.log('Could not save recently opened pages.'); return false; }
     return true;
   }
@@ -59,13 +62,21 @@ class DeckPageLists {
     const before = this.snapshot(activity, pages);
     if (before.favorites.includes(page) === enabled) return before;
     const next = { ...before, favorites: enabled ? [...before.favorites, page] : before.favorites.filter((id) => id !== page) };
-    this.save(activity, next);
-    return next;
+    const written = this.save(activity, next);
+    return written ? written.then(() => next) : next;
   }
 
   save(activity, lists) {
     const next = { ...this.activities, [activity]: lists };
-    writeAtomic(this.file, JSON.stringify({ version: 1, activities: next }) + '\n');
+    const text = JSON.stringify({ version: 1, activities: next }) + '\n';
+    if (this.writeAsync) {
+      this.activities = next;
+      return this.writeAsync(this.file,text).then(() => { this.persisted = next; }, error => {
+        if (this.activities === next) this.activities = this.persisted;
+        throw error;
+      });
+    }
+    writeAtomic(this.file, text);
     this.activities = next;
   }
 }

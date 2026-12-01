@@ -7,6 +7,25 @@ const { test } = require('node:test');
 const { writeAtomic, renameWithRetry } = require('../src/main/write-atomic');
 const { tempDir } = require('./helpers/temp-dir');
 
+test('deck events run between locked renames and subsequent writes retain their order', async t => {
+  const { writeAtomicAsync } = require('../src/main/write-atomic');
+  const file = path.join(tempDir(t), 'navigation.json');
+  const events = [];
+  let attempts = 0;
+  const first = writeAtomicAsync(file, 'first', { async rename(from, to) {
+    events.push('rename');
+    if (++attempts === 1) setImmediate(() => events.push('touch'));
+    if (attempts <= 4) throw Object.assign(new Error('locked'), { code:'EBUSY' });
+    await fs.promises.rename(from,to);
+  } });
+  const second = writeAtomicAsync(file, 'second');
+  await Promise.all([first,second]);
+  assert.deepEqual(events.slice(0,3), ['rename','touch','rename']);
+  assert.equal(fs.readFileSync(file,'utf8'),'second');
+  await assert.rejects(writeAtomicAsync(file,'lost',{rename:async () => { throw Object.assign(new Error(),{code:'EPERM'}); }}), {code:'EPERM'});
+  assert.equal(fs.readFileSync(file,'utf8'),'second');
+});
+
 test('writeAtomic replaces the file and leaves no temporary files', (t) => {
   const dir = tempDir(t);
   const file = path.join(dir, 'settings.json');

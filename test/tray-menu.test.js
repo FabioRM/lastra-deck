@@ -46,15 +46,16 @@ test('the tooltip names the deck display state', () => {
   assert.equal(missing.tray.tooltip, 'Lastra: XENEON EDGE not found');
 });
 
-test('the Windows tray contains only Lastra, startup, Info and Quit', () => {
+test('the Windows tray opens Lastra, reloads the deck, and exposes startup, Info and Quit', () => {
   const { menu, tray, calls } = fixture({ platform: 'win32' });
   menu.refresh();
-  assert.deepEqual(tray.menu.map(({ label }) => label), ['Lastra', 'Start with Windows', 'About', 'Quit']);
+  assert.deepEqual(tray.menu.map(({ label }) => label), ['Lastra', 'Reload deck', 'Start with Windows', 'About', 'Quit']);
   find(tray.menu, 'Lastra').click();
+  find(tray.menu, 'Reload deck').click();
   find(tray.menu, 'Start with Windows').click({ checked: true });
   find(tray.menu, 'About').click();
   find(tray.menu, 'Quit').click();
-  assert.deepEqual(calls, [['openEditor'], ['startup', true], ['showInfo', 'XENEON EDGE not found'], ['quit']]);
+  assert.deepEqual(calls, [['openEditor'], ['reloadDeck'], ['startup', true], ['showInfo', 'XENEON EDGE not found'], ['quit']]);
 });
 
 test('tray and advanced settings follow the chosen interface language', () => {
@@ -62,6 +63,7 @@ test('tray and advanced settings follow the chosen interface language', () => {
   const { menu, tray, calls } = fixture({ platform: 'win32', language: () => language });
   menu.refresh();
   assert.equal(tray.menu.at(-1).label, 'Esci');
+  assert.ok(find(tray.menu, 'Ricarica deck'));
   assert.equal(tray.tooltip, 'Lastra: XENEON EDGE non trovato');
   menu.openSettings('files', 'window');
   assert.deepEqual(calls.at(-1), ['popup', 'window', ['Apri JSON del profilo', 'Mostra profilo nella cartella']]);

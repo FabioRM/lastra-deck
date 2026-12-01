@@ -35,7 +35,7 @@ function displayId(value) {
 
 /**
  * @typedef {{ page: string | null, locked: boolean, manualPage?: string | null }} PageSelection
- * @typedef {PageSelection & { view: string, calendar: string, activity: string, desktopRevealGesture: boolean,
+ * @typedef {PageSelection & { view: string, calendar: string, activity: string, autoStreaming?: boolean, desktopRevealGesture: boolean,
  *   contextReturn: string, preferredDisplay: string | null, activityPages: Record<string, PageSelection> }} NavigationState
  */
 
@@ -69,6 +69,7 @@ function read(file, log) {
         ...readPage(data),
         calendar: knownCalendar(data.calendar) ? data.calendar : DEFAULT.calendar,
         activity: knownActivity(data.activity) ? data.activity : DEFAULT.activity,
+        ...(data.autoStreaming === true ? {autoStreaming:true} : {}),
         desktopRevealGesture: data.desktopRevealGesture === true,
         contextReturn: knownContextReturn(data.contextReturn) ? data.contextReturn : DEFAULT.contextReturn,
         preferredDisplay: displayId(data.preferredDisplay),
@@ -85,12 +86,15 @@ class DeckNavigation {
   /**
    * @param {string} file
    * @param {(message: string) => void} [log]
+   * @param {(file: string, text: string) => Promise<void>} [writeAsync]
    */
-  constructor(file, log = () => {}) {
+  constructor(file, log = () => {}, writeAsync = null) {
     this.file = file;
     this.log = log;
     this.current = read(file, log);
     this.unsaved = false;
+    this.writeAsync = writeAsync;
+    this.pending = null;
   }
 
   setView(view) {
@@ -144,6 +148,16 @@ class DeckNavigation {
     if (!this.unsaved && Object.entries(update).every(([key, value]) => this.current[key] === value)) return;
     this.current = { ...this.current, ...update };
     if (this.current.manualPage === undefined) delete this.current.manualPage;
+    if (this.writeAsync) {
+      const state = this.current;
+      this.unsaved = false;
+      this.pending = this.writeAsync(this.file, JSON.stringify({ version: 1, ...state }) + '\n')
+        .catch(() => {
+          if (state === this.current) this.unsaved = true;
+          this.log('Could not save deck navigation.');
+        }).finally(() => { if (state === this.current) this.pending = null; });
+      return;
+    }
     try {
       writeJsonSettings(this.file, { version: 1, ...this.current });
       this.unsaved = false;

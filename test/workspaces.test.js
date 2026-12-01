@@ -17,6 +17,38 @@ const native = { id: 'work', name: 'Work', apps: [
 ] };
 const powerToys = { id: 'zones', name: 'Zones', powerToysShortcut: 'C:\\Workspaces\\Zones.lnk' };
 const config = (...workspaces) => ({ version: 1, workspaces });
+
+test('workspace key uses the first free cell on the manual page and leaves occupied spans intact',()=>{
+  const {assignWorkspaceKey}=require('../src/main/workspaces');
+  const profile={grid:{cols:3,rows:1},pages:[{id:'home',name:'Home',keys:[{id:'wide',span:{cols:2}}]}]};
+  assignWorkspaceKey(profile,'home',{id:'ws-one',name:'First'});
+  assert.equal(profile.pages[0].keys[2].action.workspace,'ws-one');
+  assert.equal(profile.pages[0].keys[1],null);
+  assignWorkspaceKey(profile,'home',{id:'ws-two',name:'Second'});
+  assert.equal(profile.pages[1].keys[0].action.workspace,'ws-two');
+});
+
+test('capture redetects the selected windows and restores coordinates on two displays',async t=>{
+  const file=path.join(tempDir(t),'workspaces.json');
+  const displays=[{id:1,workArea:{x:-800,y:0,width:800,height:600}},{id:2,workArea:{x:0,y:0,width:1600,height:900}}];
+  const windows=[{id:'one',title:'Browser',path:alpha.toLowerCase(),bounds:{x:-600,y:100,width:300,height:200}},
+    {id:'two',title:'Editor',path:beta.toLowerCase(),bounds:{x:400,y:200,width:800,height:400}}];
+  const assigned=[];
+  const api={captureWindows:()=>windows,list:match=>windows.filter(match),place:(id,_path,rect)=>{
+    windows.find(w=>w.id===id).bounds=rect;return true;},bounds:id=>windows.find(w=>w.id===id).bounds};
+  const manager=new Workspaces(file,{windows:()=>api,displays:()=>displays,toScreenRect:r=>r,
+    activity:()=>'work',assign:entry=>assigned.push(entry.id),sleep:async()=>{}});
+  const expected=windows.map(w=>w.bounds);
+  const listed=await manager.change({action:'list-windows'});
+  await manager.change({action:'capture',name:'Browser and editor',windows:listed.windows.map(w=>w.id),assignKey:true,activity:'work'});
+  windows.forEach(w=>{w.bounds={x:0,y:0,width:100,height:100};});
+  assert.ok((await manager.apply(assigned[0])).ok);
+  assert.deepEqual(windows.map(w=>w.bounds),expected);
+  displays.pop();
+  assert.match((await manager.apply(assigned[0])).message,/beta.exe.*display/i);
+  windows.push({...windows[0],id:'three'});
+  assert.match((await manager.apply(assigned[0])).message,/alpha.exe.*more than one/i);
+});
 const primary = { id: 11, primary: true, label: 'Primary', workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
 const secondary = { id: 22, label: 'Second', workArea: { x: -800, y: -15, width: 800, height: 600 } };
 

@@ -169,6 +169,9 @@
           </div>
         </div>
         <div class="page-actions">
+          <button id="shortcut-search-open" class="dashboard-icon-button" type="button" aria-label="Search shortcuts" title="Search shortcuts" aria-haspopup="dialog" aria-controls="shortcut-search-dialog" hidden>
+            <svg class="dashboard-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+          </button>
           <button id="quick-tools-open" class="dashboard-icon-button" type="button" aria-label="Tools" title="Tools"
             aria-controls="quick-tools" aria-expanded="false" hidden>
             <svg class="dashboard-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -214,6 +217,11 @@
         <div class="pet-scene">
           <div class="pet-scene-fallback" aria-hidden="true"><span></span></div>
           <canvas id="pet-canvas" aria-hidden="true" hidden></canvas>
+          <div id="pet-stations" role="group" aria-label="Care stations" hidden>
+            <button type="button" data-pet-station="bed" data-pet-action="sleep" aria-pressed="false">Bed</button>
+            <button type="button" data-pet-station="food" data-pet-action="feed">Food bowl</button>
+            <button type="button" data-pet-station="bath" data-pet-action="wash">Bath</button>
+          </div>
         </div>
         <div class="pet-details">
           <p id="pet-location" class="pet-location"></p>
@@ -737,6 +745,14 @@
     <p id="macro-choice-status" role="status"></p>
     <div class="key-confirmation-buttons"><button id="macro-choice-cancel" type="button">Cancel</button></div>
   </dialog>
+  <dialog id="shortcut-search-dialog" aria-labelledby="shortcut-search-title">
+    <header><h2 id="shortcut-search-title"></h2><button type="button" data-close>Close</button></header>
+    <div class="shortcut-search-body">
+      <div><input type="search" aria-label="Search shortcuts" placeholder="Search shortcuts" autocomplete="off"><div data-keyboard></div></div>
+      <div data-results></div>
+    </div>
+    <p role="status"></p>
+  </dialog>
   <dialog id="page-directory" aria-labelledby="page-directory-title">
     <header>
       <h2 id="page-directory-title" tabindex="-1">Pages</h2>
@@ -837,6 +853,9 @@
   <script src="display-backlight.js"></script>
   <script src="aquarium-view.js"></script>
   <script src="aquarium.js"></script>
+  <script src="touch-keyboard.js"></script>
+  <script src="../shared/shortcut-library.js"></script>
+  <script src="shortcut-search.js"></script>
   <script src="app.js"></script>
   <script src="deck-pet.js"></script>
   <script src="push-to-talk.js"></script>
@@ -870,7 +889,6 @@
   <script src="app-view-watchlist.js"></script>
   <script src="app-view-web-embeds.js"></script>
   <script src="../shared/snippets.js"></script>
-  <script src="touch-keyboard.js"></script>
   <script src="emoji-view.js"></script>
   <script src="snippet-picker.js"></script>
   <script src="app-view-snippets.js"></script>

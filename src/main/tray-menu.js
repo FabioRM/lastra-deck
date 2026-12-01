@@ -79,6 +79,7 @@ const TEMPORARY_GRANT_SETS = freezeSets([
  * @property {(id: string | null) => void} selectDisplay Sets the preferred deck display and moves the deck.
  * @property {() => void} exportDiagnostics
  * @property {() => void} showDeck
+ * @property {() => void} reloadDeck
  * @property {() => void} revealDesktop
  * @property {(force?: boolean) => void} refreshPage
  * @property {() => void} quit
@@ -379,7 +380,7 @@ function createTrayMenu({ tray, electron, log, startup, opts, root, platform = p
         : [{ label: 'Reveal desktop', click: () => actions.revealDesktop() }, { label: 'Show deck', click: () => actions.showDeck() }]),
       { label: 'Swipe up from the bottom of Deck Keys to reveal desktop', type: 'checkbox', checked: navigation.current.desktopRevealGesture,
         click: ({ checked }) => { navigation.setDesktopRevealGesture(checked); actions.refreshPage(true); refresh(); } },
-      { label: 'Reload interface', click: () => state().win?.reload() },
+      { label: 'Reload interface', click: actions.reloadDeck },
       { label: 'Developer tools', click: () => state().win?.webContents.openDevTools({ mode: 'detach' }) },
     ];
   }
@@ -390,6 +391,7 @@ function createTrayMenu({ tray, electron, log, startup, opts, root, platform = p
     tray.setToolTip(`Lastra: ${where}`);
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Lastra', click: () => actions.openEditor() },
+      { label: t('Reload deck'), click: actions.reloadDeck },
       ...(current.update ? [current.update] : []),
       platform === 'win32' ? loginMenuItem({ startup, dialog, log, refresh, t }) : { label: t('Start with Windows'), enabled: false },
       { label: t('About'), click: () => actions.showInfo(where) },

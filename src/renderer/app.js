@@ -101,6 +101,15 @@
   let aquariumPreview = false;
   let pendingViewSave = false;
   let pendingNavigation;
+  const updateShortcutSearch = window.mountShortcutSearch({api, current:()=>profile,
+    capacity:()=>quickLayout.sheets[0].keys.length, firstSheet:()=>changeQuickSheet(0),
+    makeKey:(slot,view)=>buildKey(slot,view.revision,view.gestures ?? DEFAULT_GESTURES,true),
+    restoreFeedback() {
+      for (const el of keysEl.querySelectorAll('.key')) {
+        const state = mountedKeys.get(el);
+        if (state) registerKeyFeedback(el,state.badge,state.slot,state.unavailable);
+      }
+    }});
 
   const quickTools = window.LastraQuickTools.mount({
     api,
@@ -164,6 +173,7 @@
   }
 
   function updateViewSwitch() {
+    updateShortcutSearch(profile, !activeView);
     const next = nextPrimaryView();
     viewSwitch.dataset.next = next;
     viewSwitch.title = t(aquariumPreview ? 'End aquarium lighting preview' : 'Show ' + VIEW_LABELS[next]);
@@ -1366,6 +1376,7 @@
       || profile?.editorActive !== view.editorActive) quickSheet = 0;
     if (!api && view.editorActive) quickSheet = view.deckSheet ?? 0;
     profile = view;
+    updateShortcutSearch(profile, !activeView);
     stage.toggleAttribute('data-desktop-revealed', view.desktopRevealed === true);
     const sessionBlocked = view.sessionBlocked === true;
     if (sessionBlocked !== sessionCover.open) {

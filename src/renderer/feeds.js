@@ -214,6 +214,11 @@
     const reading = snapshot.weather;
     applySky();
     status.textContent = '';
+    const ages = ['quotes','currencies'].filter(source => snapshot[source]?.rows?.length && snapshot.updatedAt?.[source])
+      .map(source => ({source,minutes: Math.floor((Date.now()-snapshot.updatedAt[source])/60_000)}))
+      .filter(({minutes}) => minutes >= 1);
+    status.textContent = ages.map(({source,minutes}) =>
+      `${t(source === 'quotes' ? 'Quotes' : 'Currencies')} · ${minutes} min`).join(' / ');
     if (reading?.error) {
       weather.dataset.scene = 'storm';
       place.textContent = reading.place || '';
@@ -257,6 +262,7 @@
     clearInterval(timer);
     timer = null;
     const visible = !panel.hidden && !document.hidden;
+    api.setFeedsVisible?.(visible);
     weather.toggleAttribute('data-motion', visible);
     if (visible) {
       applySky();

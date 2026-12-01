@@ -2,8 +2,8 @@
 
 {
   const ACTION_ALIASES = {
-    'reopen-closed-tab': ['restore tab', 'reopen tab', 'reopen last tab'],
-    'restore-tab': ['restore tab', 'reopen tab', 'reopen closed tab'],
+    'reopen-closed-tab': ['restore tab', 'reopen tab', 'reopen last tab', 'riapri scheda chiusa'],
+    'restore-tab': ['restore tab', 'reopen tab', 'reopen closed tab', 'riapri scheda chiusa'],
     'focus-address-bar': ['URL bar', 'omnibox', 'address'],
     address: ['URL bar', 'omnibox', 'focus address bar'],
     'quick-open-file': ['go to file', 'open by name', 'quick open'],
@@ -40,13 +40,20 @@
     return contexts.length ? contexts : ['General'];
   }
 
-  function shortcutRows(packs) {
-    return packs.flatMap((pack) => pack.keys.map((key, index) => ({
-      pack, key, index,
-      platform: key.binding?.platform ?? key.action?.shortcutGuard?.platform
-        ?? (pack.installedWebApp ? 'web' : pack.availability ? 'reference' : 'windows'),
-      contexts: variantContexts(key),
-    })));
+  function shortcutRows(packs, translate = (label) => label) {
+    return packs.flatMap((pack) => pack.keys.map((key, index) => {
+      const contexts = variantContexts(key);
+      const actionId = key.binding?.id ?? key.id.split(':').at(-1);
+      const searchable = chordSearchText([pack.name, pack.id, key.label, translate(key.label), key.id.replaceAll('-', ' '),
+        actionId.replaceAll('-', ' '), ...(ACTION_ALIASES[actionId] ?? []), ...(key.aliases ?? []),
+        key.notation, key.shortcut, key.action?.keys, ...contexts].join(' '));
+      return {
+        pack, key, index,
+        platform: key.binding?.platform ?? key.action?.shortcutGuard?.platform
+          ?? (pack.installedWebApp ? 'web' : pack.availability ? 'reference' : 'windows'),
+        contexts, searchable,
+      };
+    }));
   }
 
   function withShortcutOverride(key, overrides) {
@@ -68,17 +75,15 @@
 
   function filterShortcutRows(rows, { app, platform, context, query, overrides } = {}) {
     const terms = chordSearchText(query).split(/\s+/).filter(Boolean);
-    return rows.flatMap((row) => {
+    const matches = [];
+    for (const row of rows) {
       const { key, pack } = row;
-      if ((app && app !== pack.id) || (platform && platform !== row.platform) || (context && !row.contexts.includes(context))) return [];
-      const actionId = key.binding?.id ?? key.id;
+      if ((app && app !== pack.id) || (platform && platform !== row.platform) || (context && !row.contexts.includes(context))) continue;
       const match = withShortcutOverride(key, overrides);
-      const searchable = chordSearchText([pack.name, pack.id, key.label, key.id.replaceAll('-', ' '),
-        actionId.replaceAll('-', ' '), ...(ACTION_ALIASES[actionId] ?? []), ...(key.aliases ?? []),
-        match.notation, match.action?.keys, key.notation, key.action?.keys, ...row.contexts].join(' '));
-      if (!terms.every((term) => searchable.includes(term))) return [];
-      return [{ ...row, key: match }];
-    });
+      const searchable = match === key ? row.searchable : row.searchable + ' ' + chordSearchText(match.notation);
+      if (terms.every((term) => searchable.includes(term))) matches.push(match === key ? row : { ...row, key: match });
+    }
+    return matches;
   }
 
   function captureShortcut(event) {

@@ -1,6 +1,7 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { easeInOut, pulse } from './deck-pet-animals.mjs';
 import { chooseActivity, clipLength, FEATURE_CLIPS, shuffleClips } from './deck-pet-behavior.mjs';
+import { buildCareStation, careStations } from './deck-pet-stations.mjs';
 
 const HOME = { x: .25, z: .57 };
 const PRIMARY = {
@@ -12,6 +13,9 @@ const PRIMARY = {
   orbit: [1.76, -.76, .66, .38, 'scan'],
   neon: [1.49, .60, .72, .36, 'scan'],
   cyber: [-1.53, .67, .81, .40, 'light'],
+  workshop: [-1.46, .22, 1.15, .42, 'scan'],
+  canopy: [-1.64, .02, 1.28, .38, 'light'],
+  archive: [1.42, .21, .88, .39, 'spark'],
 };
 const LANDMARKS = {
   grove: ['Glowcaps', 'flower', '#f3ad79'],
@@ -22,7 +26,11 @@ const LANDMARKS = {
   orbit: ['Meteor fragment', 'spark', '#ceb9ff'],
   neon: ['Hologram', 'scan', '#7bf4ff'],
   cyber: ['Luminous sprout', 'flower', '#9fffbc'],
+  workshop: ['Copper crystal', 'spark', '#ffc482'],
+  canopy: ['Cloud blossom', 'flower', '#f8c5be'],
+  archive: ['Reading lamp', 'light', '#ffe19c'],
 };
+const STATION_CARE = { feed: 'forage', wash: 'groom', sleep: 'rest' };
 const CLIP_CARE = {
   sip: 'drink', splash: 'splash', scrub: 'groom', shake: 'groom', rest: 'rest', yawn: 'rest',
   nibble: 'forage', pounce: 'frolic', dance: 'frolic', boing: 'frolic', glee: 'frolic', dig: 'frolic',
@@ -34,15 +42,9 @@ function featureLayout(habitat, layout) {
   const [label, kind, color] = LANDMARKS[habitat];
   const sign = Math.sign(px);
   const primary = { id: 'primary', x: px * layout.scenery, z, height, width: width * layout.scenery, form };
-  const landmark = { id: 'landmark', x: -sign * layout.rx * .65, z: .74, height: kind === 'scan' ? .79 : .48,
+  const landmark = { id: 'landmark', x: -sign * layout.rx * .65, z: -.32, height: kind === 'scan' ? .79 : .48,
     width: .40, form: kind, color, label };
-  const bed = { id: 'bed', x: sign * layout.rx * .73, z: 1.02, height: .24, width: .49,
-    form: 'rest', color: '#9fbbe5', label: 'Rest spot' };
-  if (Math.hypot(primary.x - bed.x, primary.z - bed.z) < 1.05) {
-    bed.z = -bed.z * .36;
-    bed.x = -bed.x;
-  }
-  return [primary, landmark, bed];
+  return [primary, landmark, ...careStations(habitat, layout, sign)];
 }
 
 function ring(model, scene, color, opacity) {
@@ -56,10 +58,11 @@ function sculptLandmark(model, scene, feature, theme) {
   const { mesh, group } = model;
   const { x, z, form, color } = feature;
   const base = group(scene, x, 0, z);
-  if (form === 'rest') {
-    mesh(base, 'ball', theme.rim, [0, .068, 0], [.49, .089, .36]);
-    mesh(base, 'ball', color, [0, .127, 0], [.39, .096, .28]);
-    mesh(base, 'ball', theme.light, [-.21, .17, -.064], [.17, .061, .16]);
+  if (form === 'light') {
+    mesh(base, 'column', theme.rim, [0, .047, 0], [.18, .09, .18]);
+    mesh(base, 'column', color, [0, .21, 0], [.029, .30, .029]);
+    mesh(base, 'cone', color, [0, .36, 0], [.177, .205, .145]);
+    mesh(base, 'ball', theme.light, [0, .28, .024], [.092, .046, .083], 'glow');
   } else if (form === 'snow' || form === 'shell') {
     for (const [offset, y, size] of [[-.16, .07, .26], [.03, .15, .30], [.21, .055, .22]]) {
       const piece = mesh(base, form === 'snow' ? 'foliage' : 'ball', color, [offset, y, 0], [size, size * .59, size * .74], 'facet');
@@ -90,7 +93,7 @@ function makeFeatureEffects(model, scene, feature, theme) {
   const spot = mesh(scene, 'disc', radial('interaction ' + feature.id, color, .45, true),
     [feature.x, feature.height * .55 + .11, feature.z + .21], [.54, .54, 1]);
   const wave = ring(model, scene, color, .57);
-  const drops = feature.form === 'water' || feature.form === 'shell';
+  const drops = ['water', 'bath', 'shell'].includes(feature.form);
   const sparks = Array.from({ length: 12 }, (_, index) => mesh(scene, drops ? 'ball' : 'facet',
     index % 2 ? color : theme.light, [0, 0, 0], [1, 1, 1], 'glow'));
 
@@ -100,7 +103,7 @@ function makeFeatureEffects(model, scene, feature, theme) {
     const intensity = burst ? pulse(age, 0, .31, 1.52) * (visitor ? .46 : 1) : 0;
     const radius = feature.width * (1.09 + ping * .10);
     target.scale.set(radius, radius * .87, 1.05);
-    target.material.opacity = .38 + .19 * ping + intensity * .31;
+    target.material.opacity = (feature.action ? .17 : .38) + .19 * ping + intensity * .31;
     spot.quaternion.copy(camera.quaternion);
     spot.material.opacity = .095 + intensity * .67;
     spot.scale.setScalar(.39 + intensity * .61);
@@ -129,12 +132,17 @@ function makeFeatureEffects(model, scene, feature, theme) {
 
 export function makeWorldInteraction(model, scene, habitat, theme, layout, random = Math.random) {
   const features = featureLayout(habitat, layout).map((feature) => {
-    if (feature.id !== 'primary') sculptLandmark(model, scene, feature, theme);
+    if (feature.action) buildCareStation(model, scene, feature, theme);
+    else if (feature.id !== 'primary') sculptLandmark(model, scene, feature, theme);
     const { x, z, width, height } = feature;
-    const box = new THREE.Box3(new THREE.Vector3(x - width, -.035, z - width),
-      new THREE.Vector3(x + width, height + .085, z + width));
+    const depth = feature.action === 'sleep' ? .44 : width;
+    const box = new THREE.Box3(new THREE.Vector3(x - width, -.035, z - depth),
+      new THREE.Vector3(x + width, height + .085, z + depth));
     return { ...feature, box, paint: makeFeatureEffects(model, scene, feature, theme) };
   });
+  const [primary, landmark, bed, food, bath] = features;
+  const stations = new Map([[bed.action, bed], [food.action, food], [bath.action, bath]]);
+  const stationPoint = new THREE.Vector3();
   const chooseClip = shuffleClips(random);
   const terrainPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const raycaster = new THREE.Raycaster();
@@ -150,6 +158,7 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
   let nextAutonomous = 3.7;
   let lastChoice;
   let lastFeature;
+  let wasSleeping = false;
 
   function pick(relativeX, relativeY, camera, pet, celestial, wildlife) {
     pointer.set(relativeX * 2 - 1, 1 - relativeY * 2);
@@ -164,7 +173,7 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
       const distance = object ? ray.origin.distanceTo(object) : Infinity;
       if (distance >= closest) continue;
       closest = distance;
-      hit = { action: 'explore', target: feature.id, label: feature.label };
+      hit = { action: feature.action ?? 'explore', target: feature.id, label: feature.label };
     }
     const sky = ray.intersectSphere(celestial.bounds, intersection);
     if (sky && ray.origin.distanceTo(sky) < closest) {
@@ -202,12 +211,22 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     nextAutonomous = Math.max(nextAutonomous, time + 2.2);
   }
 
-  function visit(feature, time, motion, needs, automatic = true, clip = chooseClip(feature.id, FEATURE_CLIPS[feature.form])) {
+  function visit(feature, time, motion, needs, { automatic = true, clip } = {}) {
     const direction = Math.sign(feature.x) || 1;
     const point = { x: feature.x - direction * Math.max(.57, feature.width + .25), z: Math.max(.06, feature.z + .31) };
+    if (feature === bed) {
+      point.x = bed.x;
+      point.z = bed.z;
+    } else if (feature === food || feature === bath) {
+      point.x = feature === food ? food.x + direction * .45 : bath.x;
+      point.z = feature.z - (feature === food ? .35 : .53);
+    }
     lastFeature = feature.id;
-    const care = CLIP_CARE[clip] ?? (feature.form === 'rest' ? 'rest' : 'explore');
-    walk(point, time, motion, { feature, clip, care, needs, automatic });
+    const action = feature.action;
+    const stationAction = !automatic ? action : undefined;
+    const pose = clip ?? (stationAction ? chooseClip(stationAction) : chooseClip(feature.id, FEATURE_CLIPS[feature.form]));
+    const care = stationAction ?? STATION_CARE[action] ?? CLIP_CARE[pose] ?? 'explore';
+    walk(point, time, motion, { feature, clip: pose, care, needs, automatic, action: stationAction });
   }
 
   function arrive(time, { clip, feature, care, automatic = true, action, critter }) {
@@ -221,9 +240,10 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     activity = undefined;
     signal = undefined;
     nextAutonomous = Math.max(nextAutonomous, time + 4.8);
-    if (action === 'explore') {
-      const feature = features.find(({ id }) => id === target) ?? features[0];
-      visit(feature, time, motion, needs, false);
+    if (stations.has(action)) {
+      visit(stations.get(action), time, motion, needs, { automatic: false });
+    } else if (action === 'explore') {
+      visit(target === landmark.id ? landmark : primary, time, motion, needs, { automatic: false });
     } else {
       const care = action === 'sky' || action === 'wildlife' ? 'observe' : undefined;
       arrive(time, { action, clip: chooseClip(action), care, automatic: false,
@@ -247,10 +267,12 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
       walk({ x: direction * layout.rx * (.37 + random() * .23), z: .47 + random() * .68 }, time, true,
         { clip: choice === 'pace' ? 'listen' : 'stretch', care: 'explore', needs });
     } else if (choice === 'rest' || choice === 'yawn') {
-      visit(features[2], time, true, needs, true, choice);
+      visit(bed, time, true, needs, { clip: choice });
     } else if (choice === 'sniff' || choice === 'sip') {
-      const feature = features.find(({ form }) => form === 'water') ?? features[1];
-      visit(feature, time, true, needs, true, feature.form === 'water' && choice === 'sip' ? 'sip' : 'nibble');
+      const sip = choice === 'sip' && primary.form === 'water';
+      visit(sip ? primary : food, time, true, needs, { clip: sip ? 'sip' : 'nibble' });
+    } else if (choice === 'scrub' || choice === 'shake') {
+      visit(bath, time, true, needs, { clip: choice });
     } else if (choice === 'pounce' || choice === 'dance') {
       const direction = x > 0 ? -1 : 1;
       walk({ x: direction * layout.rx * .32, z: .94 }, time, true, { clip: choice, care: 'frolic', needs });
@@ -261,10 +283,12 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
 
   function update(time, motion, sleeping, needs, camera, celestial, wildlife) {
     if (activity && motion && !activity.care && time - activity.at >= clipLength(activity.clip)) activity = undefined;
-    if (sleeping && activity?.action !== 'sleep') {
-      activity = undefined;
+    if (sleeping && !wasSleeping) {
+      if (activity?.action !== 'sleep') activity = undefined;
       trip = undefined;
+      ({ x, z } = bed);
     }
+    wasSleeping = sleeping;
     if (!sleeping && motion && !trip && !activity && time >= nextAutonomous) act(time, needs, wildlife);
 
     let walking = 0;
@@ -305,13 +329,24 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     } else if (activity?.critter) {
       const { x, y, z } = activity.critter.root.position;
       gaze = { x, y, z, weight };
-    } else if (activity?.feature) {
+    } else if (activity?.feature && activity.feature !== bed) {
       const { x, height, z } = activity.feature;
-      gaze = { x, y: height * .83, z, weight };
+      gaze = { x, y: height * .83, z, weight: weight * (activity.action === 'feed' ? .63 : 1) };
     }
-    return { x, z, walking, turn, gaze, sleeping, clip: activity?.clip, action: activity?.action, age,
-      skyPulse: gaze?.sky ? weight : 0, effect };
+    const bedDistance = Math.hypot((x - bed.x) / .69, (z - bed.z) / .39);
+    const elevation = bed.elevation * (1 - easeInOut(bedDistance, .35, 1.06));
+    const activeStation = sleeping ? bed.id : (trip?.arrival.feature ?? activity?.feature)?.id;
+    const landmarkPulse = motion && signal?.feature === primary ? pulse(time - signal.at, 0, .32, 1.52) : 0;
+    return { x, z, elevation, walking, turn, gaze, sleeping, clip: activity?.clip, action: activity?.action, age, activeStation, landmarkPulse,
+      foodBowl: activity?.feature === food ? food : undefined, skyPulse: gaze?.sky ? weight : 0, effect };
   }
 
-  return { features, pick, walk, react, update };
+  function projectStations(camera, show, activeStation) {
+    for (const feature of stations.values()) {
+      stationPoint.set(feature.x, .035, feature.z + (feature === food ? .32 : .43)).project(camera);
+      show(feature.id, (stationPoint.x + 1) * .5, (1 - stationPoint.y) * .5, feature.id === activeStation);
+    }
+  }
+
+  return { features, pick, walk, react, update, projectStations };
 }

@@ -9,6 +9,15 @@ const { tempDir } = require('./helpers/temp-dir');
 
 const quiet = { log() {} };
 
+test('a detached launch console cannot recurse through the uncaught error logger', t => {
+  let attempts = 0;
+  const dir = tempDir(t);
+  const log = createLogger({directory:dir,console:{log(){ attempts++; throw Object.assign(new Error(),{code:'EPIPE'}); }}});
+  log('first'); log('second');
+  assert.equal(attempts,1);
+  assert.match(fs.readFileSync(log.file(),'utf8'),/second/);
+});
+
 test('the logger keeps recent lines and rotates its file', (t) => {
   const dir = tempDir(t);
   const log = createLogger({ directory: dir, maxBytes: 200, recent: 3, console: quiet });

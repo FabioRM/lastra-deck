@@ -156,7 +156,7 @@ function makeAnimal(model, scene, species) {
 }
 
 export function makeCompanion(model, scene, species) {
-  const mechanical = species === 'robodog' || species === 'drone';
+  const mechanical = !Object.hasOwn(ANIMALS, species);
   const pet = mechanical ? makeRobot(model, scene, species) : makeAnimal(model, scene, species);
   const stains = model.group(pet.body);
   const dirt = model.track(new THREE.MeshBasicMaterial({ color: mechanical ? '#5c535b' : '#624d46', transparent: true, depthWrite: false }));
@@ -179,7 +179,7 @@ export function arc(age, start, end) {
 }
 
 export function poseCompanion(pet, time, motion, clip, age, movement, needs, emotion) {
-  const { sleeping, walking, turn, gaze, x, z } = movement;
+  const { sleeping, walking, turn, gaze, x, z, elevation = 0 } = movement;
   const { lift = 0, shift = 0, lean = 0, turn: spin = 0, squash = 0, pitch = 0, yaw = 0, tilt = 0,
     chew = 0, open = 0, eyes = 0, wag = 0, paw = 0, paws = 0, arms = 0, shake = 0 } = sampleClip(clip, age);
   const { wag: feelingWag = 0, cheeks = 0, lid = 0, smile = 0, perk = 0, droop = 0, bounce = 0,
@@ -215,7 +215,7 @@ export function poseCompanion(pet, time, motion, clip, age, movement, needs, emo
     gazePitch = THREE.MathUtils.clamp(-angle - (gaze.sky ? .31 : 0), -.60, .39) * gaze.weight;
   }
 
-  pet.root.position.set(x + shift * .67, lift + hover + Math.abs(step) * bob + Math.abs(lean) * .11
+  pet.root.position.set(x + shift * .67, elevation + lift + hover + Math.abs(step) * bob + Math.abs(lean) * .11
     + Math.max(0, idle) * bounce * (1 - walking), z - Math.abs(shift) * .12);
   pet.root.rotation.set(0, faceAngle + spin, lean + step * .047);
   pet.body.scale.set(1 + squash * .29 - lift * .08, 1 + idle * .028 - squash + lift * .13 - tired * .075, 1 + squash * .22);
@@ -246,8 +246,8 @@ export function poseCompanion(pet, time, motion, clip, age, movement, needs, emo
     rig.rotation.x = side * step * .56 - wave * .95 - paws * .57 - arms * .44;
   }
   if (sleeping) {
-    const settled = clip === 'loaf' || clip === 'curl' ? easeInOut(age, .07, clip === 'curl' ? .83 : 1.03) : 1;
-    pet.root.position.y *= 1 - settled * .75;
+    const settled = motion && (clip === 'loaf' || clip === 'curl') ? easeInOut(age, .07, clip === 'curl' ? .83 : 1.03) : 1;
+    pet.root.position.y = elevation + (pet.root.position.y - elevation) * (1 - settled * .75);
     pet.root.rotation.z += (.17 - lean) * settled;
     pet.body.scale.y += (.72 + idle * .025 - pet.body.scale.y) * settled;
     pet.head.rotation.x += (.29 - pet.head.rotation.x) * settled;

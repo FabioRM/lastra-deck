@@ -16,6 +16,9 @@
     const weatherCondition = document.getElementById('pet-weather-condition');
     const weatherValues = [...environment.querySelectorAll('[data-pet-weather]')];
     const canvas = document.getElementById('pet-canvas');
+    const stationLayer = document.getElementById('pet-stations');
+    const stationButtons = new Map([...stationLayer.querySelectorAll('[data-pet-station]')]
+      .map((button) => [button.dataset.petStation, button]));
     const fallback = panel.querySelector('.pet-scene-fallback');
     const name = document.getElementById('pet-name');
     const location = document.getElementById('pet-location');
@@ -38,6 +41,7 @@
     const actionEmotions = { feed: 'relaxed', play: 'joyful', pet: 'affectionate', wash: 'relaxed', medicine: 'relaxed', wake: 'joyful',
       explore: 'curious', observe: 'curious', drink: 'relaxed', forage: 'relaxed', splash: 'joyful',
       rest: 'relaxed', groom: 'relaxed', frolic: 'joyful' };
+    const stationMessages = { feed: 'Heading to the food bowl…', wash: 'Heading to the bath…', sleep: 'Heading to bed…' };
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let state;
     let scene;
@@ -48,6 +52,7 @@
     let lostContext = false;
     let frame;
     let frameWake;
+    let measuredFrame;
     let statusTimer;
     let feedbackTimer;
     let changesTimer;
@@ -103,6 +108,9 @@
       const napLabel = t(sleeping ? 'Wake up' : 'Nap');
       if (sleepLabel.textContent !== napLabel) sleepLabel.textContent = napLabel;
       if (sleepButton.getAttribute('aria-pressed') !== String(sleeping)) sleepButton.setAttribute('aria-pressed', String(sleeping));
+      const bed = stationButtons.get('bed');
+      if (bed.getAttribute('aria-pressed') !== String(sleeping)) bed.setAttribute('aria-pressed', String(sleeping));
+      if (bed.title !== napLabel) bed.title = napLabel;
       renderControls();
       if (emotionChanged && !animate()) requestPaint();
     }
@@ -135,6 +143,7 @@
       cancelAnimationFrame(frame);
       clearTimeout(frameWake);
       frame = frameWake = undefined;
+      measuredFrame = undefined;
       fastUntil = 0;
       scene?.pause();
     }
@@ -149,11 +158,24 @@
       if (frame === undefined && frameWake === undefined) frame = requestAnimationFrame(draw);
     }
 
+    function positionStation(id, x, y, active) {
+      const button = stationButtons.get(id);
+      const left = `${Math.round(x * 1000) / 10}%`;
+      const top = `${Math.round(y * 1000) / 10}%`;
+      if (button.style.left !== left) button.style.left = left;
+      if (button.style.top !== top) button.style.top = top;
+      button.toggleAttribute('data-current', active);
+    }
+
     function draw(now) {
       frame = undefined;
-      if (!visible || panel.hidden || document.hidden || !scene || lostContext) return;
+      if (!visible || panel.hidden || document.hidden || !scene || !world || lostContext) return;
       const motion = animate();
-      const effect = scene.draw(now / 1000, motion, reaction, sleeping, needs, emotion, climate);
+      const effect = scene.draw(now / 1000, motion, reaction, sleeping, needs, emotion, climate, positionStation);
+      if (window.LastraPanelMeasurement?.measuring()) {
+        window.LastraPanelMeasurement.webgl('pet', now < fastUntil ? 'active' : 'ambient', now, now - measuredFrame, 1);
+        measuredFrame = motion ? now : undefined;
+      } else measuredFrame = undefined;
       if (effect && !passive()) void applyHabitatCare(effect);
       if (motion) {
         const period = 1_000 / (now < fastUntil ? 60 : 30);
@@ -172,6 +194,7 @@
       canvas.hidden = !show;
       fallback.hidden = show;
       sky.hidden = !show;
+      stationLayer.hidden = !show;
     }
 
     function updateScene() {
@@ -393,14 +416,26 @@
     }
 
     async function applyHabitatCare({ action, automatic }) {
+      if (!automatic && (busy || (action === 'sleep' && sleeping))) return;
+      const sceneWorld = world;
+      if (!automatic) {
+        busy = true;
+        renderControls();
+      }
       try {
-        await updateCare(action, automatic);
-        if (visible && !automatic) {
+        const care = await updateCare(action, automatic);
+        if (visible && world === sceneWorld && !automatic) {
           express(action);
+          if (messages[action] && (action !== 'sleep' || petIsSleeping(care))) announce(messages[action]);
           if (!animate()) requestPaint();
         }
       } catch {
-        if (visible && !automatic) announce('Could not care for your pet.');
+        if (visible && world === sceneWorld && !automatic) announce('Could not care for your pet.');
+      } finally {
+        if (!automatic) {
+          busy = false;
+          if (visible) renderControls();
+        }
       }
     }
 
@@ -422,12 +457,17 @@
       if (!action || busy || !visible || passive()) return;
       const wasSleeping = sleeping;
       if (wasSleeping && action !== 'sleep' && action !== 'pet') return;
-      if (scene && !lostContext && (action === 'sky' || action === 'explore' || action === 'wildlife')) {
+      if (action === 'sleep' && !wasSleeping && Math.round(needs.energy) === 100) return;
+      const stationMessage = !wasSleeping && stationMessages[action];
+      if (scene && !lostContext && (stationMessage || action === 'sky' || action === 'explore' || action === 'wildlife')) {
         reaction = { action, target: hit.target };
-        express('observe');
-        if (action === 'sky') announce('Looking up at the {object}', hit.label ?? scene.skyLabel());
-        else if (action === 'wildlife') announce('Watching the {object}', hit.label);
-        else announce('Investigating {object}', hit.label ?? HABITAT_FEATURES[state.settings.habitat]);
+        if (stationMessage) announce(stationMessage);
+        else {
+          express('observe');
+          if (action === 'sky') announce('Looking up at the {object}', hit.label ?? scene.skyLabel());
+          else if (action === 'wildlife') announce('Watching the {object}', hit.label);
+          else announce('Investigating {object}', hit.label ?? HABITAT_FEATURES[state.settings.habitat]);
+        }
         requestPaint(true);
         return;
       }

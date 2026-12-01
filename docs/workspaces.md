@@ -1,6 +1,8 @@
 # Workspaces
 
-Open **Apps → Workspaces → Edit workspaces** to create or edit `%APPDATA%\Lastra\workspaces.json`. After saving, the app view lists each workspace and the connected display IDs. Select **Open workspace** to run it, or add a **Restore workspace** action in the profile editor and enter that workspace's ID.
+Open **Apps → Workspaces → Save current layout**, enter a name and select up to eight visible windows. **Add a key to this activity** uses a free cell on the activity’s manual page. When that page is full, Lastra uses a Workspaces page. **Open workspace** restores the saved placement and reports missing displays or ambiguous application windows.
+
+**Edit workspaces** opens `%APPDATA%\Lastra\workspaces.json` for custom launch arguments and PowerToys shortcuts. The profile editor also accepts a **Restore workspace** action with a saved workspace ID.
 
 ```json
 {

@@ -8,6 +8,16 @@
   const record = (value) => value && typeof value === 'object' && !Array.isArray(value);
   const hasOnly = (value, names) => record(value) && Object.keys(value).every((key) => names.includes(key));
 
+  function validateShortcutPins(value) {
+    if (value === undefined) return {};
+    if (!record(value) || Object.keys(value).length > LIMITS.apps) throw new Error('Invalid pinned shortcuts.');
+    return Object.fromEntries(Object.entries(value).filter(([pack, ids]) => {
+      if (!PACK.test(pack) || !Array.isArray(ids) || ids.length > 64 || new Set(ids).size !== ids.length
+          || ids.some(id => typeof id !== 'string' || !SHORTCUT.test(id))) throw new Error('Invalid pinned shortcuts.');
+      return ids.length > 0;
+    }));
+  }
+
   function validateShortcutLayouts(value) {
     if (value === undefined) return {};
     if (!record(value) || Object.keys(value).length > LIMITS.apps) throw new Error('Invalid app shortcut layouts.');
@@ -74,7 +84,7 @@
     });
   }
 
-  const api = { validateShortcutLayouts, applyShortcutPages, SHORTCUT_LAYOUT_LIMITS: LIMITS };
+  const api = { validateShortcutLayouts, validateShortcutPins, applyShortcutPages, SHORTCUT_LAYOUT_LIMITS: LIMITS };
   if (typeof module === 'object') module.exports = api;
   else window.LastraShortcutLayouts = api;
 }

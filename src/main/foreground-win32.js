@@ -141,4 +141,24 @@ function createForegroundReader({ readAppIdentity = () => null, needsTitle = () 
   return readForeground;
 }
 
-module.exports = { createForegroundReader, photoshopSurface };
+function watchForeground(update) {
+  if (process.platform !== 'win32') return null;
+  const { koffi, types } = loadWin32();
+  let pending;
+  let active = true;
+  const callback = koffi.register(() => {
+    if (active) pending ??= setImmediate(() => { pending = undefined; update(); });
+  }, koffi.pointer(types.WINEVENTPROC));
+  const foregroundEvent = 3; // EVENT_SYSTEM_FOREGROUND, delivered out of process on Electron's UI thread.
+  let hook;
+  try { hook = fn('SetWinEventHook')(foregroundEvent, foregroundEvent, null, callback, 0, 0, 0); }
+  catch (error) { koffi.unregister(callback); throw error; }
+  if (!hook) { koffi.unregister(callback); return null; }
+  return () => {
+    active = false;
+    clearImmediate(pending);
+    if (fn('UnhookWinEvent')(hook)) koffi.unregister(callback);
+  };
+}
+
+module.exports = { createForegroundReader, photoshopSurface, watchForeground };

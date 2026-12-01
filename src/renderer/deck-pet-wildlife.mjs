@@ -10,6 +10,9 @@ const POPULATIONS = {
   orbit: ['bot', 'satellite', 'satellite'],
   neon: ['bot', 'satellite', 'bot'],
   cyber: ['moth', 'satellite', 'bot'],
+  workshop: ['satellite', 'bot', 'mouse'],
+  canopy: ['bird', 'butterfly', 'bird'],
+  archive: ['moth', 'mouse', 'moth'],
 };
 
 const LABELS = {

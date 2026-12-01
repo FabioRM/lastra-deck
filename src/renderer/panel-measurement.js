@@ -63,6 +63,10 @@
   });
 
   window.LastraPanelMeasurement = {
+    measuring() { return Boolean(active(Date.now())); },
+    webgl(surface, quality, at, interval, callbacks, simulationMs, reversals) {
+      report({kind:'webgl',surface,quality,at:performance.timeOrigin+at,interval,callbacks,simulationMs,reversals});
+    },
     contact(event) {
       if (!run || !event.isTrusted || event.pointerType !== 'touch' || event.button !== 0) return null;
       const at = performance.timeOrigin + event.timeStamp;

@@ -4,6 +4,14 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 1.6.0
+
+- Search the active app’s shortcuts from the deck and pin a command to its first page. On Windows, the deck follows foreground window changes immediately and cancels touches started on the previous window.
+- Capture a window layout under **App → Workspaces** and assign a restore key to the current activity. Optionally switch to Streaming when OBS goes live.
+- Keep the deck responsive while saving profiles. Export and restore portable settings, workspaces, watchlists, snippets and audio presets while preserving local Feeds credentials.
+- Pause background market and exchange-rate requests in Gaming while Feeds is hidden. Weather continues to update.
+- Smooth aquarium turns and recovery after pauses, and reduce redraw callbacks in Eco mode. The Deck pet settings now include illustrated animals and habitats.
+
 ## 1.5.1
 
 - Improve fish steering, give passing fish room at nearby depths, and make turns less abrupt near schools and decorations.

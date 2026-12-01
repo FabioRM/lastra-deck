@@ -487,29 +487,34 @@ test('a shoal crosses the tank and regroups while staying clear of rocks and pla
   }
 });
 
-test('mixed schools leave room for each other and keep moving when feeding by a reef', async () => {
-  const [THREE,{makeFish},{createFoodSimulation},{aquariumResources,seededRandom},{floorAt},{makeDecorations},{aquariumObstacles},
-    {fishContact,fishContactsOverlap,poseFishContact}] = await Promise.all([
-    import('../node_modules/three/build/three.module.js'),
-    import('../src/renderer/aquarium-fish.mjs'),
-    import('../src/renderer/aquarium-feeding.mjs'),
-    import('../src/renderer/aquarium-materials.mjs'),
-    import('../src/renderer/aquarium-habitat.mjs'),
-    import('../src/renderer/aquarium-decorations.mjs'),
+async function mixedReef(seed) {
+  const [THREE, { makeFish }, { createFoodSimulation }, { aquariumResources, seededRandom },
+    { floorAt }, { makeDecorations }, { aquariumObstacles }] = await Promise.all([
+    import('../node_modules/three/build/three.module.js'), import('../src/renderer/aquarium-fish.mjs'),
+    import('../src/renderer/aquarium-feeding.mjs'), import('../src/renderer/aquarium-materials.mjs'),
+    import('../src/renderer/aquarium-habitat.mjs'), import('../src/renderer/aquarium-decorations.mjs'),
     import('../src/renderer/aquarium-obstacles.mjs'),
-    import('../src/renderer/aquarium-fish-contact.mjs'),
   ]);
-  const scene=new THREE.Scene();
-  const resources=aquariumResources();
+  const scene = new THREE.Scene(), resources = aquariumResources(), obstacles = aquariumObstacles();
+  const settings = normalizeAquarium({ stock: { anthias:10, clown:4, tang:4, goldfish:7, angel:2 }, quality:'eco',
+    decorations:[{ type:'coralThicket', x:52, depth:61, size:195 }, { type:'ruins', x:68, depth:48, size:150 }] });
+  makeDecorations(scene, resources, {}, floorAt, 12, settings.decorations, seededRandom(131), 'eco', obstacles);
+  const food = createFoodSimulation({ random:seededRandom(51), floor:floorAt });
+  const contacts = new Map();
+  const update = makeFish(scene, resources, {}, settings, seededRandom(seed), 12, [], food,
+    { waterline:6.8, obstacles, swimmingContacts:contacts });
+  function dispose() {
+    scene.traverse((node) => { if (node.isInstancedMesh) node.dispose(); });
+    resources.dispose();
+  }
+  return { THREE, fish:[...contacts.values()], food, obstacles, update, dispose };
+}
+
+test('mixed schools leave room for each other and keep moving when feeding by a reef', async () => {
+  const { fishContact, fishContactsOverlap, poseFishContact } = await import('../src/renderer/aquarium-fish-contact.mjs');
+  const { THREE, fish, food, obstacles, update, dispose } = await mixedReef(8397);
   try {
-    const settings=normalizeAquarium({stock:{anthias:10,clown:4,tang:4,goldfish:7,angel:2},quality:'eco',
-      decorations:[{type:'coralThicket',x:52,depth:61,size:195},{type:'ruins',x:68,depth:48,size:150}]});
-    const obstacles=aquariumObstacles();
-    makeDecorations(scene,resources,{},floorAt,12,settings.decorations,seededRandom(131),settings.quality,obstacles);
-    const firstFish=scene.children.length;
-    const food=createFoodSimulation({random:seededRandom(51),floor:floorAt});
-    const update=makeFish(scene,resources,{},settings,seededRandom(8397),12,[],food,{waterline:6.8,obstacles});
-    const swimmers=scene.children.slice(firstFish).map((mesh)=>{
+    const swimmers=fish.map(({mesh})=>{
       assert.ok(mesh.visible);
       const {min,max}=mesh.geometry.boundingBox;
       const shape={center:(min.x+max.x)*.5,
@@ -554,10 +559,79 @@ test('mixed schools leave room for each other and keep moving when feeding by a 
     assert.ok(meals>=15, `Only ${meals} food pieces were eaten`);
     assert.ok(sidewaysFrames/swimmingFrames<.14, `${sidewaysFrames} / ${swimmingFrames} swimming frames showed sideways motion`);
   } finally {
-    scene.traverse((node)=>{ if (node.isInstancedMesh) node.dispose(); });
-    resources.dispose();
+    dispose();
   }
 });
+
+async function observeReefPasses(seed, fps, feeding) {
+  const { THREE, fish, food, update, dispose } = await mixedReef(seed);
+  const direction = new THREE.Vector3(), nose = new THREE.Vector3();
+  const traces = fish.map(({mesh}) => ({
+    previous:mesh.position.clone(), course:new THREE.Vector3(), turns:[], backwards:0,
+    anchor:mesh.position.clone(), lastProgress:0,
+  }));
+  const delta = 1 / fps, substeps = Math.ceil(delta / (1 / 40));
+  const worst = { turns:{value:0}, backwards:{value:0}, stalled:{value:0} };
+  function record(kind, value, actor, frame, speed) {
+    if (value <= worst[kind].value) return;
+    const seconds = frame / fps;
+    worst[kind] = { value, pattern:actor.species.pattern, fish:actor.index, seconds, speed,
+      position:actor.mesh.position.toArray(), facing:nose.toArray(), passing:actor.passUntil>seconds,
+      escaping:actor.escapeUntil>seconds && actor.escapeReady, feeding:Boolean(actor.piece) };
+  }
+  try {
+    assert.equal(fish.length, 27);
+    for (let frame=1; frame<=90*fps; frame++) {
+      if (feeding && frame%(12*fps)===fps) food.drop(5,-1.6,6.8,'flakes',3);
+      for (let sub=0; sub<substeps; sub++) {
+        food.step(delta/substeps);
+        update(delta/substeps,.67);
+      }
+      for (const [i,actor] of fish.entries()) {
+        const trace=traces[i], mesh=actor.mesh;
+        assert.ok(mesh.visible);
+        direction.subVectors(mesh.position,trace.previous);
+        const distance=direction.length();
+        trace.previous.copy(mesh.position);
+        if (mesh.position.distanceToSquared(trace.anchor)>1.21) {
+          trace.anchor.copy(mesh.position);
+          trace.lastProgress=frame;
+        }
+        nose.set(1,0,0).applyEuler(mesh.rotation);
+        record('stalled',(frame-trace.lastProgress)/fps,actor,frame,distance*fps);
+        if (distance<=.36*delta) {
+          trace.course.set(0,0,0);
+          trace.backwards=0;
+          continue;
+        }
+        direction.divideScalar(distance);
+        if (direction.dot(trace.course)<=-.5) {
+          while (trace.turns.length && frame-trace.turns[0]>=fps/2) trace.turns.shift();
+          trace.turns.push(frame);
+          record('turns',trace.turns.length,actor,frame,distance*fps);
+        }
+        trace.course.copy(direction);
+        trace.backwards=direction.dot(nose)<0 ? trace.backwards+distance : 0;
+        record('backwards',trace.backwards/(2*actor.contact.half[0]),actor,frame,distance*fps);
+      }
+    }
+    return worst;
+  } finally {
+    dispose();
+  }
+}
+
+for (const seed of [8397, 22, 1847]) {
+  test(`individual reef fish pass without jitter or sustained reverse swimming (seed ${seed})`, async () => {
+    for (const fps of [60, 30]) {
+      for (const feeding of [true, false]) {
+        const worst = await observeReefPasses(seed, fps, feeding);
+        assert.ok(worst.turns.value<=2 && worst.backwards.value<.5 && worst.stalled.value<15,
+          `${fps} fps, feeding=${feeding}: ${JSON.stringify(worst)}`);
+      }
+    }
+  });
+}
 
 test('fish crossing in nearby depth layers leave a visible gap without a sudden turn', async () => {
   const [THREE,{makeFishMotion},{poseFishContact,fishContactsOverlap},{seededRandom}]=await Promise.all([

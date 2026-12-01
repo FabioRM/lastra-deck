@@ -253,27 +253,25 @@ const nightFishShader = /* glsl */`
   }
 `;
 
-function fishMaterial(resources, species, uniforms) {
+function fishMaterial(resources, species, uniforms, stroke) {
   const material=resources.keep(new THREE.MeshStandardMaterial({ color:'#fff', roughness:.43, metalness:.085, side:THREE.DoubleSide }));
   const [baseColor,paleColor,darkColor]=species.palette.map(color=>({ value:new THREE.Color(color) }));
   material.defines={ FISH_PATTERN:species.pattern };
   material.customProgramCacheKey=()=>`aquarium-fish-${species.pattern}-${species.speed}`;
   material.onBeforeCompile=(shader)=>{
-    Object.assign(shader.uniforms,uniforms,{ baseColor,paleColor,darkColor });
+    Object.assign(shader.uniforms,uniforms,{ baseColor,paleColor,darkColor, swimStroke:{value:stroke} });
     shader.vertexShader = /* glsl */`
       attribute float fishPart;
       varying float fishRegion;
       varying vec3 fishBody;
-      uniform float tankTime;
-      uniform float tankLight;
+      uniform vec2 swimStroke;
     ` + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`
       #include <begin_vertex>
       fishBody = position;
       fishRegion = fishPart;
       float swing = pow(1.-smoothstep(-1.13,.52,position.x),1.8);
-      float frequency=${species.speed.toFixed(3)}*(3.9+tankLight*2.2);
-      transformed.z += swing*(.14+tankLight*.085)*sin(tankTime*frequency - position.x*5.7 + modelMatrix[3].x*.67);
-      if (fishPart>1.5 && fishPart<2.5) transformed.y -= .046*sin(tankTime*frequency + position.x*3.)*abs(position.z)*3.;
+      transformed.z += swing*mix(.042,.225,swimStroke.y)*sin(swimStroke.x - position.x*5.7);
+      if (fishPart>1.5 && fishPart<2.5) transformed.y -= mix(.026,.046,swimStroke.y)*sin(swimStroke.x + position.x*3.)*abs(position.z)*3.;
     `);
     shader.fragmentShader = pigmentShader + nightFishShader + shader.fragmentShader.replace('#include <color_fragment>', /* glsl */`
       #include <color_fragment>
@@ -314,8 +312,13 @@ export function makeFish(scene, resources, uniforms, settings, random, width, la
     const count=settings.stock[id];
     if (!count) continue;
     const geometry=resources.keep(fishGeometry(species,settings.quality!=='eco'));
-    const material=fishMaterial(resources,species,uniforms);
-    const meshes=Array.from({length:count},()=>placeMesh(scene,geometry,material,0,0,0,tankScale*species.size*(.78+random()*.42)));
+    const meshes=Array.from({length:count},()=>{
+      const stroke=new THREE.Vector2();
+      const material=fishMaterial(resources,species,uniforms,stroke);
+      const mesh=placeMesh(scene,geometry,material,0,0,0,tankScale*species.size*(.78+random()*.42));
+      mesh.userData.swimStroke=stroke;
+      return mesh;
+    });
     movement.add(id,species,meshes,random,swimClearance(geometry));
   }
   const rays=makeRays(scene,resources,uniforms,random,settings.stock.ray);
@@ -325,6 +328,9 @@ export function makeFish(scene, resources, uniforms, settings, random, width, la
     {radius:1.83,height:1.05,nose:.45,contact:{center:-.45,half:[1.31,.55,1.47]}});
   return (delta,day)=>{
     movement.draw(delta,day);
-    for (const {whip,phase} of rays) whip.rotation.y=.26*Math.sin(uniforms.tankTime.value*2.74+phase);
+    for (const {whip,node,phase} of rays) {
+      const stroke=node.userData.swimStroke;
+      whip.rotation.y=(.08+.18*stroke.y)*Math.sin(stroke.x+phase);
+    }
   };
 }

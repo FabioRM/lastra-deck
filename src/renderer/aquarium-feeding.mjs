@@ -93,6 +93,8 @@ export function makeFood(scene, resources, uniforms, simulation) {
   scene.add(grains);
   const shape = new THREE.Object3D();
   const color = new THREE.Color();
+  // Select the instanced-colour shader on the first draw, before food appears.
+  grains.setColorAt(0,color);
   return () => {
     let index = 0;
     for (const piece of simulation.particles) {

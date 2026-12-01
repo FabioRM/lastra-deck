@@ -61,7 +61,9 @@ function displayName(context) {
   return (spaced[0].toUpperCase() + spaced.slice(1)).slice(0, 48);
 }
 
-function generatedPage(context, grid, { shortcutLanguage, shortcutOverrides }, pack, custom) {
+const shortcutSourceId = (id) => id.split(':').at(-1);
+
+function generatedPage(context, grid, { shortcutLanguage, shortcutOverrides, shortcutPins }, pack, custom) {
   const id = 'auto:' + createHash('sha256').update(context.identity).digest('hex').slice(0, 20);
   const choices = context.platform === 'linux' && LINUX_TERMINALS.has(context.appId) ? []
     : TERMINALS.has(context.executable) ? TERMINAL_SHORTCUTS : SHORTCUTS;
@@ -69,10 +71,23 @@ function generatedPage(context, grid, { shortcutLanguage, shortcutOverrides }, p
     id: key, label, icon, category: 'app', action: { type: 'hotkey', keys: chord },
   }));
   const keys = pack ? groupedPackKeys(pack, { ...context, shortcutLanguage, shortcutOverrides }) : generic().slice(0, grid.cols * grid.rows);
+  const placed = custom ? applyShortcutPages(custom, keys, pack && { pack: pack.id, application: pack.name,
+    platform: pack.platform ?? (pack.sites ? 'web' : 'windows') }) : keys.filter((key) => !key.alternate);
+  const placedIds = new Set(placed.map(key => shortcutSourceId(key.id)));
+  const hidden = new Set(custom?.flatMap(page => page.shortcuts.filter(key => key.hidden).map(key => key.id)));
+  const extra = pack ? keys.filter(key => !placedIds.has(key.id) && !hidden.has(key.id))
+    .map(key => ({ ...key, id: 'search:' + key.id })) : [];
+  const pins = shortcutPins?.[pack?.id] ?? [];
+  const byId = new Map([...extra, ...placed].map(key => [shortcutSourceId(key.id), key]));
+  const favorites = pins.flatMap(source => {
+    const key = byId.get(source);
+    return key ? [{ ...key, pinned: true, ...(custom ? {shortcutPage:custom[0].id} : {}) }] : [];
+  });
+  const pinned = new Set(favorites.map(key => key.id));
   return { id, name: pack?.name ?? displayName(context), pack: pack?.id,
     apps: context.executable ? [context.executable] : [],
-    keys: custom ? applyShortcutPages(custom, keys, pack && { pack: pack.id, application: pack.name,
-      platform: pack.platform ?? (pack.sites ? 'web' : 'windows') }) : keys.filter((key) => !key.alternate), widgets: [],
+    keys: favorites.length ? [...favorites, ...placed.filter(key => !pinned.has(key.id))] : placed,
+    searchKeys: extra.filter(key => !pinned.has(key.id)), widgets: [],
     ...(custom ? { shortcutPages: custom.map(({ id, name }) => ({ id, name })) } : {}),
     generated: true, target: context.identity };
 }
@@ -155,7 +170,7 @@ class Pages {
     const custom = pack && profile.shortcutLayouts?.[pack.id];
     if (custom?.enabled === false || (this.contextOnly && custom?.enabled !== true)) return null;
     const key = JSON.stringify([app.identity, cols, rows, app.keyboardLayout, app.mode, profile.shortcutLanguage, pack?.id,
-      profile.shortcutOverrides, custom?.pages]);
+      profile.shortcutOverrides, custom?.pages, profile.shortcutPins?.[pack?.id]]);
     if (this.generated?.key !== key) this.generated = { key, page: generatedPage(app, profile.grid, profile, pack, custom?.pages) };
     return this.generated.page;
   }

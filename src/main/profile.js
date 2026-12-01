@@ -7,6 +7,17 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
+const { Worker } = require('node:worker_threads');
+const writes = new Map();
+
+function pendingProfileWrites() {
+  return writes.size ? Promise.allSettled([...writes.values()]) : null;
+}
+
+function writeKey(file) {
+  const absolute = path.resolve(file);
+  return process.platform === 'win32' ? absolute.toLowerCase() : absolute;
+}
 const { createHash } = require('node:crypto');
 const { writeAtomic } = require('./write-atomic');
 const { retireStockPages, compactStockHome, retireHomeAppMicrophones, retireHomeVolumeKeys } = require('./retired-stock-pages');
@@ -22,7 +33,7 @@ const { MAX_WEB_APP_MANIFESTS } = require('../shared/shortcut-library');
 const { READOUTS } = require('../shared/key-readouts');
 const { validShortcutGuard, shortcutNeedsConfirmation } = require('./shortcut-guards');
 const { validateShortcutOverrides } = require('./shortcut-overrides');
-const { validateShortcutLayouts } = require('../shared/shortcut-layouts');
+const { validateShortcutLayouts, validateShortcutPins } = require('../shared/shortcut-layouts');
 const { CONTROL_FIELDS, MAX_CONTROLS, canRepeatTap, controlFields, sceneTarget } = require('../shared/linked-controls');
 const { MacroError } = require('../shared/parameterized-macros');
 const { ExpressionError } = require('../shared/value-expressions');
@@ -388,6 +399,7 @@ function validateProfile(raw) {
   const webApps = validateWebApps(raw.webApps);
   const shortcutOverrides = validateShortcutOverrides(raw.shortcutOverrides);
   const shortcutLayouts = validateShortcutLayouts(raw.shortcutLayouts);
+  const shortcutPins = validateShortcutPins(raw.shortcutPins);
   const widgetPresets = normalizeCompositionPresets(raw.widgetPresets);
   return {
     version: paged ? 2 : 1,
@@ -397,6 +409,7 @@ function validateProfile(raw) {
     ...(webApps.length ? { webApps } : {}),
     ...(Object.keys(shortcutOverrides).length ? { shortcutOverrides } : {}),
     ...(Object.keys(shortcutLayouts).length ? { shortcutLayouts } : {}),
+    ...(Object.keys(shortcutPins).length ? { shortcutPins } : {}),
     ...(widgetPresets.length ? { widgetPresets } : {}),
     ...(controlBindings.length ? { controlBindings } : {}),
     ...(macros.definitions.length ? { macros: macros.definitions } : {}),
@@ -602,6 +615,38 @@ class ProfileStore extends EventEmitter {
     return this.applyVersion(`${JSON.stringify(next, null, 2)}\n`, current);
   }
 
+  // Keep the entire revision check, backup, history and replacement together off the UI thread.
+  writeInBackground(operation, value, token) {
+    const file = path.resolve(this.file);
+    const key = writeKey(file);
+    const previous = writes.get(key) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(() => new Promise((resolve,reject) => {
+      const worker = new Worker(path.join(__dirname,'profile-write-worker.js'), {
+        workerData:{file, defaultFile:this.defaultFile, operation, value, token},
+      });
+      let delivered = false;
+      worker.once('error',reject);
+      worker.once('exit',() => { if (!delivered) reject(new Error('Profile writer stopped unexpectedly.')); });
+      worker.once('message',reply => {
+        delivered = true;
+        if (reply.error) { reject(Object.assign(new Error(reply.error),{code:reply.code})); return; }
+        try {
+          this.historyWarning = reply.historyWarning;
+          if (this.text !== reply.text) {
+            this.current = parseProfile(reply.text);
+            this.text = reply.text;
+            this.emit('change',this.current);
+          }
+          resolve(reply.snapshot);
+        } catch (error) { reject(error); }
+      });
+    }));
+    writes.set(key,next);
+    const clear = () => { if (writes.get(key) === next) writes.delete(key); };
+    next.then(clear,clear);
+    return next;
+  }
+
   restoreBackup(id, token) {
     const current = this.checkEditorVersion(token);
     const backup = this.backupVersions().find((version) => version.id === id && version.id !== current.token);
@@ -653,8 +698,11 @@ class ProfileStore extends EventEmitter {
       this.watcher = fs.watch(dir, (_event, filename) => {
         if (filename && filename !== base) return;
         clearTimeout(this.timer);
-        this.timer = setTimeout(() => {
+        this.timer = setTimeout(async () => {
           try {
+            const pending = writes.get(writeKey(this.file));
+            if (pending) await pending.catch(() => {});
+            if (!this.watcher) return;
             if (!fs.existsSync(this.file)) throw new Error('Profile file is missing');
             if (fs.readFileSync(this.file, 'utf8') !== this.text) this.emit('change', this.load());
           } catch (err) {
@@ -678,9 +726,10 @@ class ProfileStore extends EventEmitter {
   }
 
   findKey(id, page = this.current?.pages[0]) {
-    const key = page?.keys.find((item) => item?.id === id);
+    const key = page?.keys.find((item) => item?.id === id)
+      ?? (page?.generated && page.searchKeys?.find((item) => item.id === id));
     return key ? createProfileKeys(this.current).resolve(key, page) : null;
   }
 }
 
-module.exports = { validateProfile, toView, confirmationMode, ProfileStore, ACTION_TYPES, CATEGORIES };
+module.exports = { validateProfile, toView, confirmationMode, ProfileStore, ACTION_TYPES, CATEGORIES, pendingProfileWrites };

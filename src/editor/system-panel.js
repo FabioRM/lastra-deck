@@ -72,7 +72,7 @@
         <section class="deck-settings-card"><h3 id="diagnostics-heading" tabindex="-1">${text(t('Diagnostics'))}</h3>
           <div class="deck-settings-fields">${touch}
             <button type="button" data-command="export-diagnostics">${text(t('Export diagnostics…'))}</button>
-            <button type="button" data-command="reload">${text(t('Reload interface'))}</button>
+            <button type="button" data-command="reload">${text(t('Reload deck'))}</button>
             <button type="button" data-command="devtools">${text(t('Developer tools'))}</button>
           </div>
           ${measurement}
@@ -115,10 +115,10 @@
       try {
         state = await api.setMaintenance(command);
         render();
-        if (['history', 'interval', 'watch', 'agent-enabled', 'agent-paused'].includes(command.type)) {
-          const next = document.getElementById(statusId);
-          if (next) next.textContent = t('Deck settings saved.');
-        }
+        const message = command.type === 'reload' ? 'Deck reloaded.'
+          : ['history', 'interval', 'watch', 'agent-enabled', 'agent-paused'].includes(command.type) ? 'Deck settings saved.' : '';
+        const next = document.getElementById(statusId);
+        if (next && message) next.textContent = t(message);
       } catch (error) {
         const message = error.message || t('Could not update these settings.');
         render();

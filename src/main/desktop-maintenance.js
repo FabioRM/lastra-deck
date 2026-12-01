@@ -144,9 +144,11 @@ async function runMaintenance(ctx, command) {
     case 'export-diagnostics':
       await ctx.exportDiagnostics();
       break;
-    case 'reload':
-      ctx.win?.reload();
+    case 'reload': {
+      const result = await ctx.reloadDeck();
+      if (!result.ok) throw new Error(result.message);
       break;
+    }
     case 'devtools':
       ctx.win?.webContents.openDevTools({ mode: 'detach' });
       break;

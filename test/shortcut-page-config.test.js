@@ -22,6 +22,29 @@ const select = (profile, context = chrome) => {
   return pages.current(profile);
 };
 
+test('pinned catalog commands keep the local binding, first-sheet position and fixed editing keys', async () => {
+  const {projectShortcutPages}=require('../src/shared/editing-keys');
+  const {shortcutRows,filterShortcutRows}=require('../src/shared/shortcut-library');
+  const available=previewPacks('en-US').find(pack=>pack.id==='chrome');
+  const restore=available.keys.find(key=>key.id==='restore-tab');
+  const profile=validateProfile({...raw,shortcutPins:{chrome:['restore-tab']},
+    shortcutOverrides:{[restore.overrideId]:'Ctrl+Alt+T'}});
+  const page=select(profile);
+  assert.equal(page.keys[0].pinned,true);
+  assert.equal(page.keys[0].action.keys,'Ctrl+Alt+T');
+  assert.equal(page.keys[0].shortcutPage,tabs.id);
+  assert.equal(select(profile,{...chrome,executable:'notepad.exe',path:'notepad.exe'}).keys.some(k=>k.pinned),false);
+  const view=toView(profile,{page});
+  for (const portrait of [false,true]) {
+    const layout=projectShortcutPages(view.grid,view.slots,portrait,false,view.shortcutPages);
+    assert.equal(view.slots[layout.sheets[0].keys[0].index].id,page.keys[0].id);
+    assert.equal(layout.editing.length,5);
+  }
+  const rows=shortcutRows([{id:'chrome',name:page.name,keys:view.slots.filter(Boolean)}]);
+  assert.equal(filterShortcutRows(rows,{query:'riapri scheda'})[0].key.shortcut,'Ctrl+Alt+T');
+  assert.throws(()=>validateProfile({...raw,shortcutPins:{chrome:['restore-tab','restore-tab']}}),/pinned/);
+});
+
 test('configured shortcut pages retain order, metadata, guards and independent shortcut IDs', async () => {
   const profile = validateProfile(JSON.parse(JSON.stringify(raw)));
   const page = select(profile);

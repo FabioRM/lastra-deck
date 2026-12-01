@@ -16,7 +16,8 @@
   function mount({ canvas, status, canFeed = () => true, maxRate = Infinity, editable = false }) {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const resize = new ResizeObserver(start);
-    let settings, location, scene, load, frame, lightTimer, previous, nextFrame;
+    let settings, location, scene, load, frame, alarm, lightTimer, previous, nextFrame;
+    let callbacks = 0;
     let placement;
     let decorationIndex = null;
     let camera = { yaw: 0, pitch: 0, zoom: 1 };
@@ -28,8 +29,10 @@
 
     function stop() {
       clearTimeout(lightTimer);
+      alarm?.cancel();
       if (frame !== undefined) cancelAnimationFrame(frame);
       lightTimer = frame = previous = nextFrame = undefined;
+      callbacks = 0;
     }
 
     function releaseScene() {
@@ -77,12 +80,32 @@
 
     function requestPaint() {
       if (!visible || !canRender() || !scene || failed || frame !== undefined) return;
+      alarm?.cancel();
       frame = requestAnimationFrame(paint);
+    }
+
+    function schedulePaint() {
+      const rate = Math.min(maxRate, rates[settings.quality]);
+      if (rate > 30 || typeof Animation === 'undefined' || nextFrame <= performance.now()) return requestPaint();
+      const period = 1000 / rate;
+      // An empty effect delivers one finish event on the target display refresh.
+      // The tolerance matches the deadline check in paint (RAF timestamps are rounded).
+      if (!alarm) {
+        alarm = new Animation(new KeyframeEffect(canvas, [], { duration: period }), document.timeline);
+        alarm.onfinish = () => {
+          if (alarm.playState !== 'finished') return;
+          alarm.cancel();
+          paint(document.timeline.currentTime);
+        };
+      }
+      alarm.play();
+      alarm.startTime = nextFrame - period - 1;
     }
 
     function paint(now) {
       frame = undefined;
       if (!visible || !canRender() || !scene || failed) return;
+      callbacks++;
       const ratio = canvas.clientWidth / Math.max(1, canvas.clientHeight);
       if (!ratio) return;
       if (Math.abs(Math.log(ratio / scene.ratio)) > .22) {
@@ -92,13 +115,16 @@
       }
       const speed = motion() || (scene.isFeeding() ? 1 : 0);
       if (speed && now + 1 < nextFrame) {
-        requestPaint();
+        schedulePaint();
         return;
       }
       try {
         const interval = 1000 / Math.min(maxRate, rates[settings.quality]);
         const elapsed = Math.min(.085, (now - (previous ?? now)) / 1000);
-        scene.draw(elapsed * speed);
+        const measure = window.LastraPanelMeasurement;
+        const metrics = scene.draw(elapsed * speed, measure?.measuring(), previous === undefined);
+        if (metrics) measure.webgl('aquarium', settings.quality, now, now - previous, callbacks, metrics.simulationMs, metrics.reversals);
+        callbacks = 0;
         previous = now;
         // Anchor to display frames and drop missed deadlines after a slow paint.
         nextFrame = Math.max(now - interval * .50, nextFrame ?? now) + interval;
@@ -106,7 +132,7 @@
         fail(error);
         return;
       }
-      if (speed && (motion() || scene.isFeeding())) requestPaint();
+      if (speed && (motion() || scene.isFeeding())) schedulePaint();
       else previous = nextFrame = undefined;
     }
 
@@ -163,7 +189,8 @@
     function feed(x, y) {
       if (!visible || !scene || failed || !settings.touch || !canFeed()) return;
       if (!scene.feed(x, y)) return;
-      if (!motion() && frame === undefined) previous = nextFrame = undefined;
+      if (!motion() && frame === undefined) previous = undefined;
+      nextFrame = undefined;
       requestPaint();
     }
 

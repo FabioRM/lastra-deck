@@ -74,9 +74,10 @@ function report(entry) {
 }
 
 class AgentProfileApply {
-  constructor({ drafts, approve, readContext, history, timeout = TIMEOUT, openEditor = null }) {
+  constructor({ drafts, approve, readContext, history, timeout = TIMEOUT, openEditor = null, persist = null }) {
     this.drafts = drafts;
     this.approve = approve;
+    this.persist = persist;
     this.readContext = readContext;
     this.history = history;
     this.openEditor = openEditor;
@@ -196,7 +197,10 @@ class AgentProfileApply {
 
     entry.committing = true;
     try {
-      const saved = restoring ? checked.store.restoreBackup(plan.params.backup, checked.baseVersion) : checked.store.save(checked.next, checked.baseVersion);
+      let saved;
+      if (this.persist) saved = await this.persist(checked, restoring ? plan.params.backup : null);
+      else if (restoring) saved = checked.store.restoreBackup(plan.params.backup, checked.baseVersion);
+      else saved = checked.store.save(checked.next, checked.baseVersion);
       this.finish(entry, 'applied', restoring ? 'The validated backup was restored.' : 'The profile was saved.', saved.token);
     } catch {
       const current = checked.store.editorSnapshot();

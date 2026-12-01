@@ -338,33 +338,37 @@ export function makeRays(scene, resources, uniforms, random, count) {
   ray.computeVertexNormals();
   const tail=resources.keep(new THREE.TubeGeometry(curve([[0,-.03,0],[-.33,0,.02],[-.64,-.02,.089],[-.96,.038,.22],[-1.18,.12,.33]]),20,.026,7));
   const dotBody=resources.keep(new THREE.SphereGeometry(1,15,9));
-  const material=resources.keep(new THREE.MeshStandardMaterial({ color:'#b18654', roughness:.72, side:THREE.DoubleSide }));
-  material.onBeforeCompile=(shader)=>{
-    Object.assign(shader.uniforms,uniforms);
-    shader.vertexShader='varying vec3 rayPoint; uniform float tankTime;\n'+shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`
-      #include <begin_vertex>
-      rayPoint=position;
-      transformed.y += pow(abs(position.z)/1.46,1.16)*.40*sin(tankTime*3.2 - position.x*2.1 - abs(position.z)*1.2 + modelMatrix[3].z);
-    `);
-    shader.fragmentShader='varying vec3 rayPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>', /* glsl */`
-      #include <color_fragment>
-      vec2 samplePos = rayPoint.xz * 8.2;
-      samplePos.x += mod(floor(samplePos.y),2.)*.5;
-      vec2 sampleCell=floor(samplePos);
-      vec2 j = vec2(cos(sampleCell.x*4.31+sampleCell.y*7.1),sin(sampleCell.x*3.53-sampleCell.y*5.6))*.23;
-      float d=length(fract(samplePos)-.5+j);
-      float dotBody=1.-smoothstep(.15,.24,d);
-      diffuseColor.rgb *= .82 + .21*sin(rayPoint.z*9.+rayPoint.x*4.);
-      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.035,.27,.52),dotBody*.95);
-    `);
-  };
+  function rayMaterial(stroke) {
+    const material=resources.keep(new THREE.MeshStandardMaterial({ color:'#b18654', roughness:.72, side:THREE.DoubleSide }));
+    material.onBeforeCompile=(shader)=>{
+      Object.assign(shader.uniforms,uniforms,{swimStroke:{value:stroke}});
+      shader.vertexShader='varying vec3 rayPoint; uniform vec2 swimStroke;\n'+shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`
+        #include <begin_vertex>
+        rayPoint=position;
+        transformed.y += pow(abs(position.z)/1.46,1.16)*mix(.12,.40,swimStroke.y)*sin(swimStroke.x - position.x*2.1 - abs(position.z)*1.2);
+      `);
+      shader.fragmentShader='varying vec3 rayPoint;\n'+shader.fragmentShader.replace('#include <color_fragment>', /* glsl */`
+        #include <color_fragment>
+        vec2 samplePos = rayPoint.xz * 8.2;
+        samplePos.x += mod(floor(samplePos.y),2.)*.5;
+        vec2 sampleCell=floor(samplePos);
+        vec2 j = vec2(cos(sampleCell.x*4.31+sampleCell.y*7.1),sin(sampleCell.x*3.53-sampleCell.y*5.6))*.23;
+        float d=length(fract(samplePos)-.5+j);
+        float dotBody=1.-smoothstep(.15,.24,d);
+        diffuseColor.rgb *= .82 + .21*sin(rayPoint.z*9.+rayPoint.x*4.);
+        diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.035,.27,.52),dotBody*.95);
+      `);
+    };
+    return material;
+  }
   const bodyMat=waterLit(resources,uniforms,{color:'#937452',roughness:.72},{grain:'organic'});
   const eyeMat=resources.keep(new THREE.MeshStandardMaterial({color:'#262a28',roughness:.36}));
   return Array.from({length:count},(_,i)=>{
     const node=new THREE.Group();
     node.scale.setScalar(.78+random()*.28);
     scene.add(node);
-    placeMesh(node,ray,material,0,0,0);
+    node.userData.swimStroke=new THREE.Vector2();
+    placeMesh(node,ray,rayMaterial(node.userData.swimStroke),0,0,0);
     placeMesh(node,dotBody,bodyMat,.18,0,0,.61,.141,.36);
     for (const side of [-1,1]) placeMesh(node,dotBody,eyeMat,.36,.101,side*.16,.073,.064,.078);
     const whip=placeMesh(node,tail,bodyMat,-.54,-.025,0);

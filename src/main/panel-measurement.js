@@ -42,6 +42,7 @@ class MeasurementRun {
     this.resources = [];
     this.providerReads = Object.fromEntries(PROVIDERS.map((source) => [source, 0]));
     this.redraws = Object.fromEntries(SURFACES.map((surface) => [surface, 0]));
+    this.webgl = new Map();
   }
 
   get state() { return { id: this.id, startedAt: this.startedAt, endedAt: this.endedAt }; }
@@ -82,6 +83,25 @@ class MeasurementRun {
       if (!event || !Number.isFinite(event.at) || event.at >= this.endedAt + WASHOUT_MS) continue;
       if (event.kind === 'redraw' && this.active(event.at) && Object.hasOwn(this.redraws, event.surface)) {
         this.redraws[event.surface]++;
+      } else if (event.kind === 'webgl' && this.active(event.at)) {
+        const presets = event.surface === 'aquarium' ? ['eco','balanced','high'] : event.surface === 'pet' ? ['ambient','active'] : [];
+        if (!presets.includes(event.quality)) continue;
+        const key = event.surface + '/' + event.quality;
+        if (!this.webgl.has(key)) this.webgl.set(key, {draws:0, callbacks:0, intervals:[], simulation:[], longFrames:[], reversals:[]});
+        const row = this.webgl.get(key);
+        if (row.draws >= 12000) continue;
+        const offsetMs = Math.round(event.at-this.startedAt);
+        row.draws++;
+        if (Number.isInteger(event.callbacks) && event.callbacks>0 && event.callbacks<=600) row.callbacks+=event.callbacks;
+        if (Number.isFinite(event.interval) && event.interval>0 && event.interval<=offsetMs+1) {
+          row.intervals.push(event.interval);
+          if (event.interval>50) row.longFrames.push(offsetMs);
+        }
+        if (Number.isFinite(event.simulationMs) && event.simulationMs>=0) row.simulation.push(event.simulationMs);
+        if (Array.isArray(event.reversals) && event.reversals.length && row.reversals.length<1000) {
+          const fish=event.reversals.slice(0,128).filter(id=>Number.isInteger(id) && id>=0 && id<256);
+          if (fish.length) row.reversals.push({offsetMs,fish});
+        }
       } else if (event.kind === 'touch' && this.active(event.at)) {
         const contact = this.contact(event.id);
         if (contact) contact.at ??= event.at;
@@ -138,6 +158,9 @@ class MeasurementRun {
       phase: this.phase, startedAt: new Date(this.startedAt).toISOString(), durationMs: this.endedAt - this.startedAt,
       setup: this.setup, resources, resourceSampleCount: this.resources.length,
       providerReads: this.providerReads, redrawFrames: this.redraws,
+      webgl: Object.fromEntries([...this.webgl].map(([key,row])=>[key,{draws:row.draws,callbacks:row.callbacks,
+        frameIntervalMs:statistics(row.intervals),simulationMs:statistics(row.simulation),
+        longFrameOffsetsMs:row.longFrames,reversals:row.reversals}])),
       input: { pollMs: INPUT_POLL_MS, samples: measured.length, foregroundTransitions,
         foregroundSamples: windows.length, cursorSamples: measured.filter(({ cursor }) => cursor).length,
         tapsWithoutRequest: taps.filter(({ requests }) => requests === 0).length,

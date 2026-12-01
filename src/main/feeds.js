@@ -81,6 +81,16 @@ function secret(raw, field) {
   catch { return ''; }
 }
 
+function portableFeeds(raw) {
+  const weather = raw.weather ?? {}, quotes = raw.quotes ?? {};
+  const symbols = list(quotes.symbols, SYMBOL, MAX_SYMBOLS);
+  return {version:1, enabled:raw.enabled !== false,
+    views:{dashboard:raw.views?.dashboard !== false, stats:raw.views?.stats !== false},
+    weather:{provider:provider(weather.provider, WEATHER, 'open-meteo'), ...normalizeLocation(weather), place:placeName(weather.place)},
+    quotes:{provider:provider(quotes.provider, QUOTES, 'yahoo'), symbols, labels:quoteLabels(quotes.labels,symbols)},
+    currencies:{pairs:list(raw.currencies?.pairs,PAIR,MAX_PAIRS)}};
+}
+
 function readRaw(file) {
   return readJsonSettings(file, {
     maxBytes: 16_384,
@@ -98,7 +108,9 @@ class Feeds {
     this.fetch = fetchImpl;
     this.onChange = onChange;
     this.log = log;
-    this.refreshRequest = 0;
+    this.inFlight = new Map();
+    this.updatedAt = {};
+    this.attemptedAt = {};
     this.marketCaps = new Map();
     this.raw = readRaw(file);
     if (!this.raw.weather && legacyWeather) {
@@ -149,7 +161,7 @@ class Feeds {
     const settings = this.settings();
     const quotes = this.readings.quotes.filter(({ symbol }) => symbol ? settings.quotes.symbols.includes(symbol) : settings.quotes.symbols.length);
     const currencies = this.readings.currencies.filter(({ pair }) => settings.currencies.pairs.includes(pair));
-    return { ...settings, cycle: this.cycle(), weather: { ...settings.weather, ...this.readings.weather },
+    return { ...settings, updatedAt: {...this.updatedAt}, cycle: this.cycle(), weather: { ...settings.weather, ...this.readings.weather },
       quotes: { ...settings.quotes, rows: quotes },
       currencies: { ...settings.currencies, rows: currencies } };
   }
@@ -192,21 +204,35 @@ class Feeds {
     this.raw = readRaw(this.file);
     if (weather.provider !== oldWeather.provider || (weather.latitude ?? null) !== oldWeather.latitude
       || (weather.longitude ?? null) !== oldWeather.longitude) this.readings.weather = null;
+    this.inFlight.clear();
+    this.updatedAt = {};
+    this.attemptedAt = {};
     this.onChange(this.snapshot());
     return this.snapshot();
   }
 
-  async refresh() {
+  async refresh({ markets = true, staleOnly = false } = {}) {
     const configuration = this.raw;
-    const request = ++this.refreshRequest;
     const settings = this.settings();
-    const [weather, quotes, currencies] = await Promise.all([
-      this.#weather(settings.weather), this.#quotes(settings.quotes).then((rows) => this.#withMarketCaps(settings.quotes.provider, rows)),
-      this.#currencies(settings.currencies.pairs),
-    ]);
-    if (this.refreshRequest !== request || this.raw !== configuration) return this.snapshot();
-    this.readings = { weather, quotes, currencies };
-    this.onChange(this.snapshot());
+    const sources = { weather: () => this.#weather(settings.weather),
+      quotes: () => this.#quotes(settings.quotes).then(rows => this.#withMarketCaps(settings.quotes.provider, rows)),
+      currencies: () => this.#currencies(settings.currencies.pairs) };
+    let changed = false;
+    await Promise.all((markets ? Object.keys(sources) : ['weather']).map(source => {
+      if (this.inFlight.has(source)) return this.inFlight.get(source);
+      if (staleOnly && Date.now() - (this.attemptedAt[source] ?? -Infinity) < 60_000) return;
+      this.attemptedAt[source] = Date.now();
+      const request = sources[source]().then(value => {
+        if (this.raw !== configuration) return;
+        const valid = Array.isArray(value) ? value.some(row => !row.error) : value && !value.error;
+        if (valid || !this.updatedAt[source]) this.readings[source] = value;
+        if (valid) this.updatedAt[source] = Date.now();
+        changed = true;
+      }).finally(() => { if (this.inFlight.get(source) === request) this.inFlight.delete(source); });
+      this.inFlight.set(source, request);
+      return request;
+    }));
+    if (changed && this.raw === configuration) this.onChange(this.snapshot());
     return this.snapshot();
   }
 
@@ -490,4 +516,4 @@ class Feeds {
   }
 }
 
-module.exports = { Feeds, OPTIONAL, MAX_SYMBOLS, MAX_PAIRS };
+module.exports = { Feeds, OPTIONAL, MAX_SYMBOLS, MAX_PAIRS, portableFeeds };

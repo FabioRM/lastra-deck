@@ -85,6 +85,33 @@
   --pet-border: #427c74;
 }
 
+#pet-habitat[data-habitat='workshop'] {
+  --pet-muted: #e4c8b2;
+  --pet-accent: #ffcf91;
+  --pet-night: #241925;
+  --pet-mid: #4b3136;
+  --pet-glow: #8f5140;
+  --pet-border: #805c58;
+}
+
+#pet-habitat[data-habitat='canopy'] {
+  --pet-muted: #c8e8dc;
+  --pet-accent: #eaffbf;
+  --pet-night: #122a30;
+  --pet-mid: #285153;
+  --pet-glow: #618b83;
+  --pet-border: #587e75;
+}
+
+#pet-habitat[data-habitat='archive'] {
+  --pet-muted: #dad1e9;
+  --pet-accent: #ffdb9f;
+  --pet-night: #19182e;
+  --pet-mid: #373551;
+  --pet-glow: #625781;
+  --pet-border: #6b6386;
+}
+
 #pet-habitat::before {
   content: '';
   position: absolute;
@@ -109,6 +136,33 @@
 
 #pet-canvas { display: block; width: 100%; height: 100%; cursor: pointer; mask-image: linear-gradient(to right, transparent, #000 8%); }
 #pet-habitat[data-passive] #pet-canvas { cursor: default; pointer-events: none; }
+#pet-stations { position: absolute; inset: 0; pointer-events: none; }
+#pet-stations button {
+  --station-ink: #c6d9ff;
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+  padding: 4px 12px;
+  translate: -50% 0;
+  border: 1px solid color-mix(in srgb, var(--station-ink) 54%, var(--pet-night));
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--pet-night) 90%, #080b16);
+  color: var(--station-ink);
+  font: 600 calc(16px * var(--text-scale))/1.1 'Barlow', 'Segoe UI', sans-serif;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+#pet-stations button::before { content: ''; inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; }
+#pet-stations [data-pet-station='food'] { --station-ink: #ffda99; }
+#pet-stations [data-pet-station='bath'] { --station-ink: #a4f4eb; }
+#pet-stations button[data-current] {
+  border-color: var(--station-ink);
+  background: color-mix(in srgb, var(--pet-night) 78%, var(--station-ink));
+}
+#pet-stations button:disabled { pointer-events: none; }
+#pet-stations button[data-current]:disabled { opacity: .82; }
 #pet-habitat[data-motion] #pet-canvas:not([hidden]) { animation: pet-scene-appear .52s ease-out both; }
 @keyframes pet-scene-appear {
   from { opacity: 0; }

@@ -250,6 +250,8 @@ async function verifyPreviewSwipe(devtools) {
     const key = document.querySelector('#keys .key');
     if (!key || Number(key.parentElement.style.gridColumn.split('span ').at(-1)) < 2) return null;
     const bounds = key.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0 || bounds.left < -1 || bounds.top < -1 ||
+        bounds.right > innerWidth + 1 || bounds.bottom > innerHeight + 1) throw new Error('Deck key is outside the viewport');
     return { x: Math.floor(bounds.right - 18), y: Math.floor((bounds.top + bounds.bottom) / 2) };
   })()`);
   if (!point || point.x < 130) throw new Error('Swipe verification requires a wide first key.');

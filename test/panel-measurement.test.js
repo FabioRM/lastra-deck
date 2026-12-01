@@ -15,6 +15,24 @@ function fixture() {
   return { run, at, send };
 }
 
+test('panel measurements separate WebGL cadence, simulation and fish reversals by scene and quality', () => {
+  const {run,at,send}=fixture();
+  const frame={kind:'webgl',surface:'aquarium',quality:'eco',at:at+10,interval:4000,callbacks:2,simulationMs:.6};
+  send([frame,{...frame,at:at+75,interval:65,reversals:[0,8,-1,'bad']},
+    {...frame,surface:'pet',quality:'ambient',at:at+100,interval:33,callbacks:1,simulationMs:undefined},
+    {...frame,quality:'invalid'},{...frame,at:at-1}]);
+  const rows=run.summary().webgl;
+  assert.deepEqual(Object.keys(rows),['aquarium/eco','pet/ambient']);
+  const eco=rows['aquarium/eco'];
+  assert.equal(eco.draws,2);
+  assert.equal(eco.callbacks,4);
+  assert.equal(eco.simulationMs.p95,.6);
+  assert.equal(eco.frameIntervalMs.count,1);
+  assert.deepEqual(eco.longFrameOffsetsMs,[75]);
+  assert.deepEqual(eco.reversals,[{offsetMs:75,fish:[0,8]}]);
+  assert.equal(rows['pet/ambient'].simulationMs.count,0);
+});
+
 test('panel measurements separate contact, request, execution, feedback and passive input evidence', () => {
   const { run, at, send } = fixture();
   const trace = (id) => ({ run: 4, id });

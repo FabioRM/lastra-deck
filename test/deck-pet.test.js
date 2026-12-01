@@ -155,6 +155,66 @@ test('habitat actions apply the corresponding benefits and costs, with smaller g
   assert.deepEqual(new DeckPet(file, undefined, () => 100).current, asleep);
 });
 
+test('care stations are selectable in every habitat and apply their action once on arrival', async () => {
+  const { HABITATS, SPECIES } = require('../src/shared/deck-pet');
+  assert.equal(SPECIES.rover.name, 'Rivet');
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { makeWorldInteraction } = await import('../src/renderer/deck-pet-interaction.mjs');
+  const { WORLDS } = await import('../src/renderer/deck-pet-worlds.mjs');
+  function group(parent, x = 0, y = 0, z = 0) {
+    const child = new THREE.Object3D();
+    child.position.set(x, y, z);
+    parent.add(child);
+    return child;
+  }
+  const model = {
+    track: (material) => material,
+    radial: () => ({ opacity: 0 }),
+    group,
+    mesh(parent, shape, material, position, scale) {
+      const child = group(parent, ...position);
+      child.material = material;
+      child.scale.set(...scale);
+      return child;
+    },
+  };
+  const camera = new THREE.OrthographicCamera(-5, 5, 3, -3, .1, 40);
+  camera.position.set(0, 9, 0);
+  camera.up.set(0, 0, -1);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const sky = { bounds: new THREE.Sphere(new THREE.Vector3(0, 12, 0), .25) };
+  const wildlife = { pick: () => null, contact: () => -1 };
+  const companion = { root: new THREE.Object3D() };
+  const needs = { energy: 71 };
+  for (const habitat of Object.keys(HABITATS)) {
+    for (const layout of [{ rx: 4.22, rz: 2.05, scenery: 1.30 }, { rx: 2.81, rz: 1.98, scenery: 1.03 }]) {
+      for (const [id, action, motion] of [['bed', 'sleep', true], ['food', 'feed', true], ['bath', 'wash', false]]) {
+        const world = makeWorldInteraction(model, new THREE.Scene(), habitat, WORLDS[habitat], layout, () => .33);
+        const feature = world.features.find((entry) => entry.id === id);
+        const point = new THREE.Vector3(feature.x, .15, feature.z).project(camera);
+        const hit = world.pick((point.x + 1) * .5, (1 - point.y) * .5, camera, companion, sky, wildlife);
+        assert.equal(hit?.action, action, `${habitat} ${id}`);
+        const draw = (time, sleeping = false) => world.update(time, motion, sleeping, needs, camera, sky, wildlife);
+        world.react(hit, 0, motion, needs);
+        let movement = draw(.06);
+        assert.equal(movement.activeStation, id);
+        if (motion) {
+          assert.equal(movement.effect, undefined);
+          draw(4);
+          movement = draw(4.9);
+        }
+        assert.deepEqual(movement.effect, { action, automatic: false });
+        assert.equal(draw(5.1).effect, undefined);
+        if (action === 'sleep') {
+          const asleep = draw(5.2, true);
+          assert.deepEqual([asleep.x, asleep.z, asleep.elevation], [feature.x, feature.z, feature.elevation]);
+        }
+      }
+    }
+  }
+});
+
 test('needs and sleep determine the resting expression, and startled and affectionate poses differ', async () => {
   const { emotionPose, clipLength } = await import('../src/renderer/deck-pet-behavior.mjs');
   const needs = { fullness: 84, joy: 88, play: 75, energy: 80, hygiene: 90 };

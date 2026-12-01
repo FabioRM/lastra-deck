@@ -25,15 +25,16 @@ function sleepShape() {
   return new THREE.ShapeGeometry(letter);
 }
 
-function movesFruit(apple, age, effect) {
+function movesFruit(apple, age, effect, origin) {
   const travel = easeInOut(age, .13, .91);
   const munch = easeInOut(age, .79, .95);
   apple.visible = age < .96;
   const toss = effect === 'toss';
   const sniff = effect === 'sniff';
   const rise = toss ? 1.18 : sniff ? .06 : .19;
-  const height = .17 + (sniff ? .82 : 1.00) * travel + rise * arc(age, .14, .89);
-  apple.position.set(1.06 - travel * .79, height, 1.24 + .07 * travel);
+  const start = origin ?? { x: 1.06, y: .17, z: 1.24 };
+  const height = THREE.MathUtils.lerp(start.y, sniff ? .99 : 1.17, travel) + rise * arc(age, .14, .89);
+  apple.position.set(THREE.MathUtils.lerp(start.x, .27, travel), height, THREE.MathUtils.lerp(start.z, 1.31, travel));
   apple.rotation.set(.10 - travel * .23, travel * (toss ? 9.75 : 3.30), .17 - travel * .71);
   apple.scale.setScalar(Math.max(.001, easeInOut(age, .02, .23) * (1 - munch)));
 }
@@ -273,10 +274,10 @@ export function makeReactions(model, scene, theme) {
     });
   }
 
-  return (clip, age, camera, sleeping, time, action) => {
+  return (clip, age, camera, sleeping, time, action, snackOrigin) => {
     const effect = clipEffect(clip);
     updateMedicine(effect, clip, age, camera);
-    if (effect === 'snack' || effect === 'toss' || (effect === 'sniff' && action === 'feed')) movesFruit(apple, age, effect);
+    if (effect === 'snack' || effect === 'toss' || (effect === 'sniff' && action === 'feed')) movesFruit(apple, age, effect, snackOrigin);
     else apple.visible = false;
     let impact;
     if (effect === 'ball') impact = updateToy(clip, age, camera);

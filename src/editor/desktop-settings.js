@@ -42,6 +42,9 @@
   const startupStatus = byId('startup-status');
   const exportConfiguration = byId('settings-export-configuration');
   const exportStatus = byId('settings-export-status');
+  const reloadDeck = byId('desktop-reload-deck');
+  const reloadStatus = byId('desktop-reload-status');
+  let reloadFeedbackTimer;
   let savedLanguage;
   let startupState;
   let startupPending = false;
@@ -64,7 +67,7 @@
       ['Deck organization', 'deck-organization-heading', 'favorite pinned pages apps mixer preferiti pagine app fissate'],
     ],
     'deck-shortcut-settings': [['Global keyboard shortcuts', 'global-shortcuts-heading', 'hotkeys keybind ctrl tasti rapidi scorciatoie combinazioni']],
-    'pet-settings': [['Deck pet', 'pet-settings-heading', 'tamagotchi animal habitat name motion animale ambiente nome animazioni']],
+    'pet-settings': [['Deck pet', 'pet-settings-heading', 'tamagotchi animal habitat name motion character preview story animale ambiente nome animazioni personaggio anteprima storia']],
     'aquarium-settings': [
       ['Aquarium preview', 'aquarium-preview-heading', 'preview desktop simulate feeding xeneon anteprima simulazione mangime'],
       ['Habitat preset', 'aquarium-preset-heading', 'gallery images preset defaults galleria immagini predefiniti'],
@@ -103,7 +106,7 @@
       ['Updates', 'desktop-updates-heading', 'version release download aggiornamenti versione scarica'],
       ['Integration setup', 'integrations-heading', 'services providers integrations integrazioni servizi'],
       ['Agent access', 'agent-access-heading', 'mcp grants permissions agenti autorizzazioni'],
-      ['Diagnostics', 'diagnostics-heading', 'troubleshoot logs touch diagnostica problemi'],
+      ['Diagnostics', 'diagnostics-heading', 'troubleshoot logs touch reload refresh deck diagnostica problemi ricarica aggiorna'],
       ['Profile files', 'profile-files-heading', 'profile json files profili file cartella'],
     ],
   };
@@ -112,6 +115,22 @@
     status.textContent = t(source);
     status.classList.toggle('error', error);
   }
+
+  reloadDeck.addEventListener('click', async () => {
+    if (reloadDeck.hasAttribute('aria-disabled')) return;
+    reloadDeck.setAttribute('aria-disabled', 'true');
+    clearTimeout(reloadFeedbackTimer);
+    setStatus(reloadStatus, 'Reloading deck…');
+    try {
+      const result = await api.reloadDeck();
+      setStatus(reloadStatus, result.ok ? 'Deck reloaded.' : result.message, !result.ok);
+      if (result.ok) reloadFeedbackTimer = setTimeout(() => setStatus(reloadStatus, ''), 4200);
+    } catch {
+      setStatus(reloadStatus, 'Could not reload the deck.', true);
+    } finally {
+      reloadDeck.removeAttribute('aria-disabled');
+    }
+  });
 
   async function readStartup(enabled) {
     if (startupPending) return;
@@ -134,6 +153,15 @@
   }
 
   startup.addEventListener('change', () => void readStartup(startup.checked));
+  const restoreConfiguration = byId('settings-restore-configuration');
+  restoreConfiguration.addEventListener('click', async () => {
+    restoreConfiguration.disabled = true;
+    setStatus(exportStatus,'');
+    try {
+      if (await api.restoreConfiguration()) setStatus(exportStatus,'Settings will be restored the next time Lastra starts.');
+    } catch (error) { setStatus(exportStatus,error.message,true); }
+    finally { restoreConfiguration.disabled = false; }
+  });
   exportConfiguration.addEventListener('click', async () => {
     exportConfiguration.disabled = true;
     setStatus(exportStatus, '');

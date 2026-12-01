@@ -8,6 +8,7 @@ const AIR = {
   sand: { count: 35, size: .085, drift: [.65, .09], shape: 2, color: '#ffcf94' },
   dust: { count: 29, size: .105, drift: [.21, .15], shape: 0, color: '#b6e9ff' },
   rain: { count: 47, size: .13, drift: [-.22, -1.26], shape: 4, color: '#b4e6ff' },
+  spark: { count: 35, size: .091, drift: [.17, .29], shape: 0, color: '#ffba77' },
 };
 
 export function particleField(model, scene, random, settings, distant = false) {

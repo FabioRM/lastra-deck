@@ -308,8 +308,8 @@ function terrain(model, scene, id, theme, random, layout) {
   model.batch(island);
   island.updateWorldMatrix(true, true);
   freezeIslandTransforms(island);
-  return { rings, shadow, animate(time, wind) {
-    animateDetails(time);
+  return { rings, shadow, animate(time, wind, landmarkPulse) {
+    animateDetails(time, landmarkPulse);
     for (const [index, crown] of trees.entries()) {
       crown.rotation.z = Math.sin(time * (1.16 + wind * .96) + index * .73) * (.027 + wind * .086) + wind * .065;
     }
@@ -319,6 +319,7 @@ function terrain(model, scene, id, theme, random, layout) {
 export function createPetScene(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 60);
+  const snackOrigin = new THREE.Vector3();
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.NeutralToneMapping;
   let scene;
@@ -399,7 +400,7 @@ export function createPetScene(canvas) {
 
   function pause() { previousTime = undefined; }
 
-  function draw(seconds, motion, reaction, sleeping = false, needs, emotion, climate) {
+  function draw(seconds, motion, reaction, sleeping = false, needs, emotion, climate, showStation) {
     if (!scene) return;
     if (motion && previousTime !== undefined) ambientTime += Math.min(.08, Math.max(0, seconds - previousTime));
     previousTime = seconds;
@@ -418,8 +419,9 @@ export function createPetScene(canvas) {
     const movement = interaction.update(time, motion, sleeping, needs, camera, atmosphere, wildlife);
     const { clip, age, action } = movement;
     poseCompanion(pet, time, motion, clip, age, movement, needs, emotion);
-    ground.shadow.material.opacity = .77 - pet.root.position.y * .62;
+    ground.shadow.material.opacity = .77 - (pet.root.position.y - movement.elevation) * .62;
     ground.shadow.position.x = pet.root.position.x;
+    ground.shadow.position.y = movement.elevation + .057;
     ground.shadow.position.z = pet.root.position.z;
     ground.rings.forEach((ring, index) => {
       const wave = Math.sin(time * 1.05 - index * 1.06);
@@ -427,12 +429,15 @@ export function createPetScene(canvas) {
       ring.scale.set(radius * (tall ? LAYOUTS.tall.water : LAYOUTS.wide.water), radius * .67, 1);
       ring.material.opacity = [.32, .21, .15, .074][index] * (.79 + wave * .21);
     });
-    ground.animate(time, wind);
+    ground.animate(time, wind, movement.landmarkPulse);
     wildlife.paint(time, motion, movement);
     atmosphere.paint(time, camera, pixelsPerUnit, movement.skyPulse, climate, cloud);
     propLayer.position.set(movement.x - .25, 0, movement.z - .57);
-    props(motion ? clip : undefined, age, camera, sleeping, time, action);
+    const bowl = movement.foodBowl;
+    if (bowl) snackOrigin.set(bowl.x - propLayer.position.x, .29, bowl.z - propLayer.position.z);
+    props(motion ? clip : undefined, age, camera, sleeping, time, action, bowl ? snackOrigin : undefined);
     renderer.render(scene, camera);
+    if (showStation) interaction.projectStations(camera, showStation, movement.activeStation);
     return movement.effect;
   }
 

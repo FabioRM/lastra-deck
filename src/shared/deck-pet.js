@@ -10,15 +10,18 @@
     penguin: { label: 'Penguin', name: 'Pip', emoji: '🐧' },
     robodog: { label: 'Robot dog', name: 'K-9', emoji: '🤖' },
     drone: { label: 'Companion drone', name: 'Bip', emoji: '🛸' },
+    rover: { label: 'Survey robot', name: 'Rivet', emoji: '🤖' },
   });
   const HABITATS = Object.freeze({
     grove: 'Lantern Grove', moon: 'Moon Garden', tide: 'Tidal Cove',
     aurora: 'Aurora Peak', oasis: 'Golden Oasis', orbit: 'Orbital Garden',
     neon: 'Neon Alley', cyber: 'Cybergreenhouse',
+    workshop: 'Clockwork Workshop', canopy: 'Cloud Canopy', archive: 'Starlight Library',
   });
   const HABITAT_FEATURES = Object.freeze({
     grove: 'Lantern', moon: 'Moon crystal', tide: 'Tide pool', aurora: 'Ice crystal',
     oasis: 'Spring', orbit: 'Orbital beacon', neon: 'Neon terminal', cyber: 'Bio-reactor',
+    workshop: 'Clockwork dial', canopy: 'Wind chime', archive: 'Star atlas',
   });
   const DEFAULTS = Object.freeze({ species: 'fox', habitat: 'grove', name: '', motion: true });
   const NAME_LIMIT = 20;

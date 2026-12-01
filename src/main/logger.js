@@ -4,6 +4,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { format } = require('node:util');
+let stdoutFailed = false;
+let observingStdout = false;
 
 /**
  * Console logger that also appends to a small rotating file, so a deck started from
@@ -17,6 +19,11 @@ function createLogger({ directory, file = 'lastra.log', maxBytes = 1024 * 1024, 
   const lines = [];
   let target = null;
   let disabled = false;
+  let outputFailed = false;
+  if (output === console && !observingStdout && process.stdout) {
+    observingStdout = true;
+    process.stdout.on('error', () => { stdoutFailed = true; });
+  }
 
   function resolveTarget() {
     if (target || disabled) return target;
@@ -47,7 +54,10 @@ function createLogger({ directory, file = 'lastra.log', maxBytes = 1024 * 1024, 
     const line = `${new Date().toISOString()} ${format(...args)}`;
     lines.push(line);
     if (lines.length > recent) lines.shift();
-    output.log('[lastra]', ...args);
+    if (!outputFailed && (output !== console || !stdoutFailed)) {
+      try { output.log('[lastra]', ...args); }
+      catch { outputFailed = true; }
+    }
     append(line);
   }
 

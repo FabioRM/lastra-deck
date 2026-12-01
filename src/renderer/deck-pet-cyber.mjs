@@ -1,6 +1,7 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 
 export function makeRobot(model, scene, species) {
+  if (species === 'rover') return makeRover(model, scene, species);
   const { group, mesh, link, geometry, radial } = model;
   const drone = species === 'drone';
   const metal = model.custom('robot shell', () => new THREE.MeshStandardMaterial({
@@ -53,6 +54,63 @@ export function makeRobot(model, scene, species) {
     mesh(body, 'ball', light, [0, .193, -.05], [.187, .041, .18], 'glow');
   }
   return { root, body, head, eyes, ears, limbs, tail, mouth, blush: [], faceLight, faceColor: light, species, hover: drone ? .27 : 0 };
+}
+
+function makeRover(model, scene, species) {
+  const { group, mesh, geometry, link } = model;
+  const plate = geometry('rover armor', () => {
+    const bevel = new THREE.Shape();
+    const corners = [[-.46, -.34], [-.34, -.46], [.34, -.46], [.46, -.34],
+      [.46, .34], [.34, .46], [-.34, .46], [-.46, .34]];
+    bevel.moveTo(...corners[0]);
+    for (const corner of corners.slice(1)) bevel.lineTo(...corner);
+    bevel.closePath();
+    return new THREE.ExtrudeGeometry(bevel, { depth: .92, bevelEnabled: true, bevelThickness: .04,
+      bevelSize: .04, bevelSegments: 1, steps: 1 }).translate(0, 0, -.46);
+  });
+  const light = '#bcfccc';
+  const faceLight = model.custom('rover display', () => new THREE.MeshBasicMaterial({ color: light }));
+  const amber = '#ef9c53';
+  const dark = '#364353';
+  const root = group(scene, .25, 0, .57);
+  const body = group(root);
+  mesh(body, plate, dark, [0, .48, -.08], [.82, .76, .67]);
+  mesh(body, plate, '#ced8d5', [0, .51, .27], [.63, .42, .15]);
+  mesh(body, 'box', amber, [0, .63, .36], [.52, .058, .012]);
+  for (const y of [.41, .47, .53]) mesh(body, 'box', dark, [-.11, y, .358], [.24, .027, .014]);
+  mesh(body, 'box', light, [.18, .49, .36], [.10, .105, .016], 'glow');
+  const head = group(body, 0, .94, .10);
+  mesh(head, plate, amber, [0, .28, -.02], [1.20, .79, .82]);
+  mesh(head, plate, '#1a2739', [0, .27, .42], [1.02, .57, .16]);
+  mesh(head, 'box', '#fff0ac', [-.22, .68, .09], [.46, .043, .36]);
+  const antenna = group(head, -.39, .61, -.19);
+  link(antenna, 'column', dark, [0, 0, 0], [-.06, .31, -.03], .027);
+  mesh(antenna, 'facet', light, [-.06, .34, -.03], [.061, .072, .061], 'glow');
+  const eyes = [];
+  const limbs = [];
+  for (const side of [-1, 1]) {
+    mesh(head, plate, dark, [side * .61, .27, -.02], [.17, .37, .42]);
+    mesh(head, 'box', amber, [side * .688, .27, .041], [.024, .23, .16]);
+    const eye = group(head, side * .235, .32, .51);
+    mesh(eye, 'box', faceLight, [0, 0, 0], [.17, .14, .036]);
+    mesh(eye, 'box', '#f2fff7', [-.042, .026, .021], [.047, .046, .008], 'glow');
+    eyes.push(eye);
+    const arm = group(body, side * .45, .68, -.035);
+    mesh(arm, plate, amber, [side * .095, -.03, 0], [.28, .24, .41]);
+    mesh(arm, plate, '#728896', [side * .15, -.23, .038], [.21, .30, .28]);
+    for (const finger of [-1, 1]) mesh(arm, 'box', dark, [side * .15 + finger * .065, -.41, .073], [.066, .15, .15]);
+    mesh(body, plate, '#242f3e', [side * .29, .137, .12], [.40, .27, .66]);
+    for (const z of [-.11, .035, .18, .325]) {
+      mesh(body, 'box', '#526173', [side * .29, .27, z], [.36, .039, .038]);
+    }
+    limbs.push({ rig: arm, side });
+  }
+  const mouth = group(head, 0, .137, .509);
+  mesh(mouth, 'box', faceLight, [0, 0, 0], [.14, .025, .022]);
+  const tail = group(body, 0, .49, -.45);
+  mesh(tail, plate, '#7b8e99', [0, 0, -.07], [.53, .44, .20]);
+  for (const x of [-.14, 0, .14]) mesh(tail, 'box', '#ecab65', [x, 0, -.18], [.067, .16, .04]);
+  return { root, body, head, eyes, ears: [], limbs, tail, mouth, blush: [], faceLight, faceColor: light, species };
 }
 
 function lightStrip(model, parent, color, from, to, width = .025) {

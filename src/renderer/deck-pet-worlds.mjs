@@ -1,5 +1,6 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { makeCyberScenery } from './deck-pet-cyber.mjs';
+import { makeWorkshop, makeCanopy, makeArchive } from './deck-pet-dioramas.mjs';
 
 export const WORLDS = {
   grove: { seed: 2081, grass: '#5c9c76', rim: '#345f50', soil: '#31504a', stone: '#688b81',
@@ -18,6 +19,12 @@ export const WORLDS = {
     plants: ['#65477f', '#a261a5', '#73d4ec'], light: '#ffd3ef', sky: '#e5bdf5', accent: '#fb75c6', air: 'rain' },
   cyber: { seed: 7209, grass: '#60908c', rim: '#365961', soil: '#213f50', stone: '#8bb1a6',
     plants: ['#3e9c8c', '#71bf9f', '#a2dcb6'], light: '#b5ffdb', sky: '#bfeeff', accent: '#71f8c2', air: 'bubble' },
+  workshop: { seed: 3059, grass: '#9a7664', rim: '#684a48', soil: '#483744', stone: '#cb936c',
+    plants: ['#606661', '#a38967', '#cab172'], light: '#ffe2a3', sky: '#e3c4a4', accent: '#ffb66b', air: 'spark' },
+  canopy: { seed: 5117, grass: '#87bc8a', rim: '#518e80', soil: '#406c70', stone: '#b3d6be',
+    plants: ['#3f8f86', '#69b29a', '#aad0a0'], light: '#f6ffd7', sky: '#dbfbff', accent: '#b2f1e5', air: 'petal' },
+  archive: { seed: 9421, grass: '#75729a', rim: '#53496d', soil: '#332d55', stone: '#ac96b5',
+    plants: ['#675989', '#987fa2', '#c7aac9'], light: '#ffe3a8', sky: '#c3ceff', accent: '#ffd093', air: 'dust' },
 };
 
 function ringsAround(model, parent, x, y, z, color, size) {
@@ -225,6 +232,12 @@ export function addWorldDetails(model, island, habitat, theme) {
   const updates = [];
   if (habitat === 'neon' || habitat === 'cyber') {
     return makeCyberScenery(model, island, habitat, theme);
+  } else if (habitat === 'workshop') {
+    return makeWorkshop(model, island, theme);
+  } else if (habitat === 'canopy') {
+    return makeCanopy(model, island, theme);
+  } else if (habitat === 'archive') {
+    return makeArchive(model, island, theme);
   } else if (habitat === 'aurora') {
     for (const [x, z, height, width, rotation] of [[-1.6, -.81, 1.68, .68, .28], [-.89, -1.25, 2.09, .71, -.23],
       [.41, -1.50, 1.38, .67, .38], [1.30, -.92, 1.87, .89, 1.4], [1.76, -.41, 1.03, .58, -.25]]) {

@@ -8,6 +8,34 @@ const test = require('node:test');
 const { Feeds } = require('../src/main/feeds');
 const { tempDir } = require('./helpers/temp-dir');
 
+test('Gaming skips markets for ten ticks, shares a stale refresh and keeps the last successful rate', async t => {
+  const file=path.join(tempDir(t),'feeds.json');
+  fs.writeFileSync(file,JSON.stringify({version:1,weather:{latitude:45,longitude:9},quotes:{provider:'stooq',symbols:['AAA']},currencies:{pairs:['EURUSD']}}));
+  let now=1_000_000;
+  t.mock.method(Date,'now',()=>now);
+  const counts={weather:0,quotes:0,currencies:0};
+  let offline=false;
+  const feeds=new Feeds(file,{fetch:async address=>{
+    const url=new URL(address);
+    if (url.hostname.includes('meteo') || url.hostname.includes('sunrise')) {
+      counts.weather++; return {ok:true,json:async()=>({current:{temperature_2m:18,weather_code:0},results:{}})};
+    }
+    if(url.hostname.includes('stooq')) {counts.quotes++;return {ok:true,text:async()=>'Symbol,Close\nAAA,5'};}
+    counts.currencies++;
+    if(offline) throw Error('offline');
+    return {ok:true,json:async()=>({chart:{result:[{meta:{regularMarketPrice:1.04}}]}})};
+  }});
+  for(let i=0;i<10;i++){await feeds.refresh({markets:false,staleOnly:true});now+=60_000;}
+  assert.ok(counts.weather>=10);assert.equal(counts.quotes,0);assert.equal(counts.currencies,0);
+  await Promise.all([feeds.refresh({staleOnly:true}),feeds.refresh({staleOnly:true}),feeds.refresh({staleOnly:true})]);
+  assert.equal(counts.quotes,1);assert.equal(counts.currencies,1);
+  const timestamp=feeds.snapshot().updatedAt.currencies;
+  now+=60_000;offline=true;
+  await feeds.refresh();
+  assert.equal(feeds.snapshot().currencies.rows[0].rate,1.04);
+  assert.equal(feeds.snapshot().updatedAt.currencies,timestamp);
+});
+
 function directory() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'lastra-feeds-'));
 }

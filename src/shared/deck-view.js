@@ -69,6 +69,7 @@
         confirmMs: key.confirm?.holdMs,
         onBusy: key.onBusy ?? 'ignore',
         ...(shortcut ? { shortcut } : {}),
+        ...(key.pinned ? { pinned: true } : {}),
         ...(reason ? { unavailable: reason } : {}),
         ...(key.span ? { span: key.span } : {}),
         ...(shortcutPack && !prefix && key.shortcutPage ? { shortcutPage: key.shortcutPage } : {}),

@@ -5,6 +5,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const { expandEnv } = require('./actions');
+const { randomUUID } = require('node:crypto');
+const { writeAtomicAsync } = require('./write-atomic');
+const { occupiedCells } = require('../shared/widget-layout');
 
 const WORKSPACE_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const WINDOW_TIMEOUT = 6500;
@@ -74,10 +77,29 @@ function confirmedBounds(actual, destination) {
   return actual && Object.keys(destination).every((key) => Math.abs(actual[key] - destination[key]) <= 2);
 }
 
+function assignWorkspaceKey(profile, preferred, entry) {
+  const candidates = profile.pages.filter(page => page.id === preferred || (page.id.startsWith('ws-') && page.name === 'Workspaces'));
+  candidates.sort((a,b) => Number(b.id === preferred) - Number(a.id === preferred));
+  const key = {id:entry.id, label:entry.name.slice(0,40), icon:'panels-top-left', action:{type:'workspace',workspace:entry.id}};
+  for (const page of candidates) {
+    const grid = page.grid ?? profile.grid;
+    const occupied = occupiedCells(grid,page.keys,page.widgets);
+    for (let slot = 0; slot < grid.cols * grid.rows; slot++) {
+      if (occupied.has(slot)) continue;
+      while (page.keys.length < slot) page.keys.push(null);
+      page.keys[slot] = key;
+      return;
+    }
+  }
+  profile.pages.push({id:entry.id,name:'Workspaces',keys:[key]});
+}
+
 class Workspaces {
   constructor(file, { windows, displays, toScreenRect, run, openConfig, openShortcut = null, readShortcutLink,
-    now = () => performance.now(), sleep = wait }) {
+    now = () => performance.now(), sleep = wait, activity = () => '', assign = null }) {
     this.file = file;
+    this.activity = activity;
+    this.assign = assign;
     this.windows = windows;
     this.displays = displays;
     this.toScreenRect = toScreenRect;
@@ -109,8 +131,17 @@ class Workspaces {
     }
   }
 
-  /** @param {{ action?: string, id?: string }} [command] */
-  async change({ action, id } = {}) {
+  /** @param {{ action?: string, id?: string, name?: string, windows?: string[], assignKey?: boolean, activity?: string }} [command] */
+  async change(command = {}) {
+    const {action,id} = command;
+    if (action === 'list-windows') return { ok: true, activity: this.activity(),
+      windows: this.candidates().map(({ id, title, path: file }) => ({ id, title, app: path.win32.basename(file) })) };
+    if (action === 'capture') {
+      if (this.saving) throw new Error('A workspace is being saved.');
+      this.saving = true;
+      try { return await this.capture(command); }
+      finally { this.saving = false; }
+    }
     if (action === 'apply') return this.apply(id);
     if (action !== 'configure') throw new Error('Unknown workspace command');
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -120,6 +151,54 @@ class Workspaces {
       if (error.code !== 'EEXIST') throw error;
     }
     return this.openConfig(this.file);
+  }
+
+  candidates() {
+    const windows = this.windows();
+    if (!windows?.captureWindows) throw new Error('Windows workspace placement is unavailable');
+    return windows.captureWindows();
+  }
+
+  /** @param {{ name?: string, windows?: string[], assignKey?: boolean, activity?: string }} command */
+  async capture({ name, windows: ids, assignKey, activity }) {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 8 || new Set(ids).size !== ids.length) throw new Error('Choose 1 to 8 windows');
+    if (assignKey && activity !== this.activity()) throw new Error('The activity profile changed.');
+    const candidates = this.candidates();
+    const displays = this.displays().map(display => ({ id: display.id, area: this.toScreenRect(display.workArea) }));
+    const apps = ids.map(id => {
+      const item = candidates.find(window => window.id === id);
+      if (!item) throw new Error('A selected window closed or was minimized');
+      const bounds = item.bounds;
+      let best, largest = 0;
+      for (const {id: display, area} of displays) {
+        const left = Math.max(bounds.x, area.x), top = Math.max(bounds.y, area.y);
+        const right = Math.min(bounds.x + bounds.width, area.x + area.width);
+        const bottom = Math.min(bounds.y + bounds.height, area.y + area.height);
+        const overlap = Math.max(0,right-left) * Math.max(0,bottom-top);
+        if (overlap <= largest) continue;
+        largest = overlap;
+        const x = (left-area.x)/area.width, y = (top-area.y)/area.height;
+        best = {display, x, y, width: (right-area.x)/area.width-x, height: (bottom-area.y)/area.height-y};
+      }
+      if (!best) throw new Error('The selected window is outside the available displays');
+      return {target: item.path, placement: best};
+    });
+    const entry = { id: 'ws-' + randomUUID(), name, apps };
+    let data;
+    try { data = JSON.parse(fs.readFileSync(this.file,'utf8').replace(/^\uFEFF/,'')); }
+    catch (err) { if (err.code !== 'ENOENT') throw err; data = {version:1,workspaces:[]}; }
+    normalizeWorkspaces(data);
+    data.workspaces.push(entry);
+    normalizeWorkspaces(data);
+    await writeAtomicAsync(this.file, JSON.stringify(data,null,2) + '\n');
+    if (assignKey) {
+      try {
+        if (activity !== this.activity()) throw new Error('The activity profile changed.');
+        await this.assign(entry);
+      }
+      catch (error) { return { ok:true, message:'Workspace saved. ' + error.message }; }
+    }
+    return {ok:true, message: assignKey ? 'Workspace and activity key saved' : 'Workspace saved'};
   }
 
   async apply(id) {
@@ -354,4 +433,4 @@ class Workspaces {
   }
 }
 
-module.exports = { Workspaces, normalizeWorkspaces, windowRect };
+module.exports = { Workspaces, normalizeWorkspaces, windowRect, assignWorkspaceKey };

@@ -13,6 +13,8 @@ function subscribe(channel, callback) {
 
 contextBridge.exposeInMainWorld('lastra', {
   getProfile: () => ipcRenderer.invoke('profile:get'),
+  searchShortcuts: (revision) => ipcRenderer.invoke('shortcuts:search', revision),
+  pinShortcut: (revision, id, enabled, capacity) => ipcRenderer.invoke('shortcuts:pin', revision, id, enabled, capacity),
   onLanguage: (callback) => subscribe('ui-language', callback),
   setDeckView: (view) => ipcRenderer.invoke('view:set', view),
   getEmojiCatalog: () => ipcRenderer.invoke('emoji:catalog'),
@@ -79,6 +81,7 @@ contextBridge.exposeInMainWorld('lastra', {
   changeAudioApp: (id, level) => ipcRenderer.invoke('audio:apps:change', id, level),
   onWeather: (callback) => subscribe('weather', callback),
   onFeeds: (callback) => subscribe('feeds', callback),
+  setFeedsVisible: visible => ipcRenderer.send('feeds:visibility',visible === true),
   readFeeds: () => ipcRenderer.invoke('feeds:read'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   onUpdateStatus: (callback) => subscribe('update:status', callback),

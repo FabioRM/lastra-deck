@@ -7,12 +7,13 @@
 const { app, BrowserWindow, clipboard, desktopCapturer, dialog, screen, ipcMain, Tray, Menu, nativeImage, powerMonitor, session, shell,
   WebContentsView, protocol, net, safeStorage, globalShortcut } = require('electron');
 const path = require('node:path');
+const { writeAtomicAsync, pendingAtomicWrites } = require('./write-atomic');
 const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 
 const { Feeds } = require('./feeds');
-const { readSettings } = require('./configuration-backup');
+const { exportSettings, readBundle, stageRestore, restoreOnStart } = require('./configuration-backup');
 const { findEdgeDisplay, describeDisplay } = require('./display');
 const { DisplayBacklight } = require('./display-backlight');
 const { DisplayBacklightWidgets } = require('./display-backlight-widgets');
@@ -25,7 +26,7 @@ const { readTouchDevices } = require('./touch-win32');
 const { buildDiagnostics, saveDiagnostics } = require('./diagnostics');
 const { PanelMeasurements } = require('./panel-measurement');
 const { createPanelPointerReader } = require('./panel-pointer-win32');
-const { toView, confirmationMode } = require('./profile');
+const { toView, confirmationMode, pendingProfileWrites } = require('./profile');
 const { isRetiredStockPageId } = require('./retired-stock-pages');
 const { profileTemplates } = require('./profile-templates');
 const { declarePreviewScheme, servePreviewAssets } = require('./preview-protocol');
@@ -88,7 +89,7 @@ const { AudioPresets } = require('./audio-presets');
 const { PushToTalk } = require('./push-to-talk');
 const { startMicGuard } = require('./ptt-guard');
 const { AppMixerPins } = require('./app-mixer-pins');
-const { createForegroundReader } = require('./foreground-win32');
+const { createForegroundReader, watchForeground } = require('./foreground-win32');
 const { createLinuxDesktop, linuxForeground, linuxInput, DECK_WINDOW_TITLE } = require('./desktop-linux');
 const { createWindowShortcutMode } = require('./window-shortcut-mode');
 const { Obs } = require('./obs');
@@ -102,7 +103,7 @@ const { IntegrationSetup, integrationSetupActions, cachedSpotifySetup } = requir
 const { VscodeView } = require('./app-view-vscode');
 const { ProjectPalette } = require('./app-view-projects');
 const { createAppWindowReader } = require('./app-windows-win32');
-const { Workspaces } = require('./workspaces');
+const { Workspaces, assignWorkspaceKey } = require('./workspaces');
 const { GitHubChecksView } = require('./app-view-github');
 const { createAppWindowIcons } = require('./app-window-icons');
 const { WslProvider } = require('./app-view-wsl');
@@ -204,6 +205,8 @@ const disposables = createDisposables(log);
 const startup = createWindowsStartup(app, { appId: APP_ID, executable: process.execPath, root: ROOT });
 
 let win = null;
+let deckLoad;
+let deckReload;
 let editor = null;
 let trayMenu = null;
 let updater = null;
@@ -221,6 +224,7 @@ let runner = null;
 let obs = null;
 let productionTimers = null;
 let productionModes = null;
+let streamActivity = null;
 let navigationBadges = null;
 let nowPlaying = null;
 let appViews = null;
@@ -271,6 +275,7 @@ let appearance = null;
 let deckPet = null;
 let aquarium = null;
 let feeds = null;
+let feedsVisible = false;
 let interfaceLanguage = null;
 let activities = null;
 let agentAccess = null;
@@ -762,6 +767,7 @@ function createDeckWindow(display = deckDisplay()) {
   const resetDeckPage = () => {
     cancelDeckActions();
     if (win === deck) {
+      feedsVisible = false;
       stats?.stop();
       kubernetesView?.stop();
       agentActivitySwitch?.interrupt();
@@ -818,7 +824,8 @@ function createDeckWindow(display = deckDisplay()) {
       agentSpotifyActions?.checkPending();
     }
   });
-  win.loadFile(RENDERER, { query: { language: interfaceLanguage.language } });
+  deckLoad = loadDeckRenderer(deck);
+  void deckLoad.catch((error) => log('Could not load the deck interface:', error.message));
   hardware?.start();
   refreshTray();
 }
@@ -831,12 +838,11 @@ function restoreDeck(display = deckDisplay(), force = false) {
     refreshTray();
     return;
   }
-  if (opts.windowed) {
-    if (win && !win.isDestroyed()) win.showInactive();
-    else createDeckWindow();
+  if (opts.windowed && win && !win.isDestroyed() && !win.webContents.isCrashed()) {
+    win.showInactive();
     return;
   }
-  if (!display) {
+  if (!opts.windowed && !display) {
     quitWithoutEdge();
     return;
   }
@@ -903,6 +909,32 @@ function showDeck(display = deckDisplay()) {
   restoreDeck(display, true);
   refreshTray();
   return true;
+}
+
+function loadDeckRenderer(deck) {
+  return deck.loadFile(RENDERER, { query: { language: interfaceLanguage.language } });
+}
+
+function reloadDeck() {
+  return deckReload ??= (async () => {
+    if (deckSession.blocked) return SESSION_BLOCKED;
+    const display = deckDisplay();
+    if (edgeExit || (!opts.windowed && !display)) return { ok: false, message: 'XENEON EDGE not found' };
+    const previous = win;
+    try {
+      showDeck(display);
+      const deck = win;
+      if (!deck || deck.isDestroyed()) return { ok: false, message: 'Could not reload the deck.' };
+      if (deck === previous) await loadDeckRenderer(deck);
+      else await deckLoad;
+      if (deck.isDestroyed() || deck !== win) return { ok: false, message: 'Could not reload the deck.' };
+      log('Reloaded the deck interface.');
+      return { ok: true };
+    } catch (error) {
+      log('Could not reload the deck:', error.message);
+      return { ok: false, message: 'Could not reload the deck.' };
+    }
+  })().finally(() => { deckReload = undefined; });
 }
 
 // ---------------------------------------------------------------- tray
@@ -1093,13 +1125,15 @@ function activateActivity(id) {
   }
 }
 
-function switchActivity(id) {
+function switchActivity(id, automatic = false) {
+  if (!automatic) streamActivity?.manual();
   if (activities.current.id !== id) {
     activateActivity(id);
     agentApply?.checkPending();
     agentChoices?.checkPending();
     agentActivitySwitch?.checkPending();
     navigation.setActivity(id);
+    refreshFeeds(true);
     refreshPage(true);
     publishAgentEvent('profile', { revision: pages.revision });
     refreshTray();
@@ -1160,11 +1194,18 @@ function setAquariumLightingPreview(value) {
   return Boolean(current);
 }
 
+function refreshFeeds(staleOnly = false) {
+  const markets = navigation.current.activity !== 'gaming' ||
+    (feedsVisible && navigation.current.view === 'feeds' && win?.isVisible() && !win.isMinimized() && !deckSession.blocked && !deckReveal.active);
+  return feeds?.refresh({ markets, staleOnly }).catch(() => log('Could not refresh Feeds.'));
+}
+
 function setDeckView(view) {
   if (view === 'obs' && !obs.enabled) throw new Error('Enable OBS in Lastra Settings.');
   if (!deckViewAllowed(view)) throw new Error('That deck view is turned off.');
   const before = navigation.current.view;
   navigation.setView(view);
+  if (before !== view && view === 'feeds') refreshFeeds(true);
   setAquariumLightingPreview(null);
   if (before === 'stats' && navigation.current.view !== 'stats') processTelemetry?.stop();
   if (before === 'apps' && navigation.current.view !== 'apps') kubernetesView?.stop();
@@ -1300,6 +1341,7 @@ function deckBehavior() {
   return {
     activity,
     activities: ACTIVITIES,
+    autoStreaming: navigation.current.autoStreaming === true,
     viewOnly: viewOnly.enabled,
     contextReturn: navigation.current.contextReturn,
     contextReturns: CONTEXT_RETURN_CHOICES,
@@ -1349,9 +1391,9 @@ function deckOrganizationItems() {
   return [
     { label: 'Favorite pages', submenu: configuredPages.map(({ id, name }) => ({
       label: name, type: 'checkbox', checked: pagePins.includes(id),
-      click: apply((checked) => {
+      click: apply(async (checked) => {
         if (activity !== activities.current.id) throw new Error('The activity profile changed.');
-        pageLists.favorite(activity, id, checked, store.current.pages);
+        await pageLists.favorite(activity, id, checked, store.current.pages);
         send('profile', currentView());
       }),
     })) },
@@ -1529,6 +1571,32 @@ function registerIpc() {
     return callback(...args);
   });
   const edit = (channel, callback) => handle(channel, () => editor, EDITOR, callback);
+  function shortcutPage(revision) {
+    observeDeckForeground();
+    const page = pages.current(store.current);
+    if (revision !== pages.revision || !page.generated || !page.pack || !pages.binding(page).active
+        || navigation.current.view !== 'keys') throw new Error('The deck page or target window changed.');
+    return page;
+  }
+  deck('shortcuts:search', (revision) => {
+    const page = shortcutPage(revision);
+    const extra = toView(store.current, {page:{...page,keys:page.searchKeys}, unavailable:key=>shortcutUnavailableHere(key.action)});
+    return { app:page.pack, slots:extra.slots.filter(Boolean) };
+  });
+  deck('shortcuts:pin', async (revision, id, enabled, capacity) => {
+    const page = shortcutPage(revision);
+    const key = store.findKey(id, page);
+    if (!key || typeof enabled !== 'boolean' || !Number.isInteger(capacity) || capacity < 1) throw new Error('Invalid shortcut.');
+    const source = key.id.split(':').at(-1);
+    const pins = store.current.shortcutPins ?? {};
+    const before = pins[page.pack] ?? [];
+    if (before.includes(source) === enabled) return {ok:true};
+    if (enabled && before.length >= Math.min(capacity,64)) throw new Error('The first screen is full of pinned shortcuts.');
+    const next = enabled ? [...before,source] : before.filter(item=>item!==source);
+    await store.writeInBackground('save',{...store.current, shortcutPins:{...pins,[page.pack]:next}}, store.loadedVersion());
+    return {ok:true};
+  });
+  edit('editor:deck:reload', reloadDeck);
   ipcMain.on('panel-preview:close', (event) => {
     if (fromWindow(event, panelPreviewWindow, RENDERER)) closePanelPreview();
   });
@@ -1625,10 +1693,10 @@ function registerIpc() {
     return dashboardAgenda.request(command, () => deck.sameOwner() && navigation.current === selected && selected.view === 'dashboard'
       && !deckSession.blocked && !deck.sessionChanged() && !deck.blocked());
   });
-  const inEditor = (snapshot) => {
-    const active = editorProfile.store === store;
+  const inEditor = (snapshot, owner = editorProfile) => {
+    const active = owner.store === store;
     const page = active ? pages.current(store.current) : null;
-    return { ...snapshot, active, activity: opts.profile ? null : ACTIVITIES[editorProfile.id],
+    return { ...snapshot, active, activity: opts.profile ? null : ACTIVITIES[owner.id],
       deckPage: page && !page.generated ? page.id : null, deckSheet };
   };
   edit('editor:load', () => inEditor(editorProfile.store.editorSnapshot()));
@@ -1709,30 +1777,55 @@ function registerIpc() {
       setDeckView('keys');
       sendDeckNavigation();
     }
-    void feeds.refresh().catch(() => log('Could not refresh Feeds.'));
+    refreshFeeds();
     return feeds.settings();
   });
   edit('editor:feeds:places', (query) => feeds.searchPlaces(query));
   edit('editor:feeds:locate', () => feeds.locate());
   edit('editor:feeds:symbols', (query) => feeds.searchSymbols(query));
-  deck('feeds:read', () => feeds?.snapshot() ?? null);
+  deck('feeds:read', () => {
+    if (navigation?.current.view === 'feeds') refreshFeeds(true);
+    return feeds?.snapshot() ?? null;
+  });
+  ipcMain.on('feeds:visibility', (event, visible) => {
+    if (!fromWindow(event, win, RENDERER)) return;
+    feedsVisible = visible === true;
+    if (feedsVisible) refreshFeeds(true);
+  });
   deck('update:status', updateStatus);
   deck('update:command', (action, version) => action !== 'check' && updateCommand(action, version));
   edit('editor:update:status', updateStatus);
   edit('editor:update:command', updateCommand);
   edit('editor:configuration:export', async () => {
     const owner = editor;
-    const bundle = readSettings(app.getPath('userData'));
     const choice = await dialog.showSaveDialog(owner, { title: 'Export Lastra configuration',
       defaultPath: 'lastra-configuration.json', filters: [{ name: 'Lastra JSON', extensions: ['json'] }] });
     if (choice.canceled || !choice.filePath || editor !== owner || owner.isDestroyed()) return false;
-    writeExchangeFile(choice.filePath, JSON.stringify(bundle, null, 2), []);
+    await navigation.pending;
+    exportSettings(app.getPath('userData'),choice.filePath,[editorProfile.store.file,store.file]);
+    return true;
+  });
+  edit('editor:configuration:restore', async () => {
+    const owner = editor;
+    const choice = await dialog.showOpenDialog(owner, {title:'Restore Lastra configuration',properties:['openFile'],
+      filters:[{name:'Lastra JSON',extensions:['json']}]});
+    if (choice.canceled || editor !== owner || owner.isDestroyed()) return false;
+    const bundle = readBundle(choice.filePaths[0]);
+    const confirmation = await dialog.showMessageBox(owner,{type:'question',buttons:['Cancel','Restore on next launch'],
+      defaultId:0, cancelId:0, message:'Replace these settings at the next Lastra launch?',
+      detail:Object.keys(bundle.files).join('\n')});
+    if (confirmation.response !== 1 || editor !== owner || owner.isDestroyed()) return false;
+    stageRestore(app.getPath('userData'),bundle);
     return true;
   });
   edit('editor:deck-behavior:get', () => deckBehavior());
   edit('editor:deck-behavior:set', async (command) => {
     if (!command || typeof command !== 'object') throw new Error('Invalid deck option.');
     if (command.type === 'activity') switchActivity(command.id);
+    else if (command.type === 'autoStreaming') {
+      navigation.save({autoStreaming: command.enabled === true});
+      streamActivity.observe(obs.view);
+    }
     else if (command.type === 'viewOnly') setViewOnly(command.enabled === true);
     else if (command.type === 'contextReturn') {
       navigation.setContextReturn(command.mode);
@@ -1754,7 +1847,7 @@ function registerIpc() {
     } else if (command.type === 'reveal') revealDesktop();
     else if (command.type === 'show') showDeck();
     else if (command.type === 'favorite') {
-      pageLists.favorite(activities.current.id, command.id, command.enabled === true, store.current.pages);
+      await pageLists.favorite(activities.current.id, command.id, command.enabled === true, store.current.pages);
       send('profile', currentView());
     } else if (command.type === 'pinView') {
       const result = await appViews.change({ type: 'pin', viewId: command.id, pinned: command.enabled === true });
@@ -1839,13 +1932,17 @@ function registerIpc() {
   });
   edit('editor:shortcut-webapp', (value) => normalizeWebApp(value));
   edit('editor:action-test', (request) => simulateAction(request));
-  edit('editor:save', (profile, token) => {
-    const snapshot = inEditor(editorProfile.store.save(profile, token));
+  edit('editor:save', async (profile, token) => {
+    const owner = editorProfile;
+    const snapshot = inEditor(await owner.store.writeInBackground('save',profile,token), owner);
     closePanelPreview();
     return snapshot;
   });
   edit('editor:backups:list', () => editorProfile.store.editorBackups());
-  edit('editor:backups:restore', (id, token) => inEditor(editorProfile.store.restoreBackup(id, token)));
+  edit('editor:backups:restore', async (id, token) => {
+    const owner = editorProfile;
+    return inEditor(await owner.store.writeInBackground('restore',id,token),owner);
+  });
   const imageLibrary = new ImageLibrary({
     choose: (options) => dialog.showOpenDialog(editor, options),
     getFileIcon: (file) => app.getFileIcon(file, { size: 'large' }),
@@ -2105,7 +2202,11 @@ function start() {
     closePanelPreview();
   });
   const userData = app.getPath('userData');
-  navigation = new DeckNavigation(path.join(userData, 'deck-navigation.json'), log);
+  restoreOnStart(userData,message => {
+    log('Configuration restore failed:',message);
+    dialog.showErrorBox('Configuration restore',message);
+  });
+  navigation = new DeckNavigation(path.join(userData, 'deck-navigation.json'), log, writeAtomicAsync);
   preferredDisplay = opts.display ?? navigation.current.preferredDisplay;
   const display = deckDisplay();
   if (!opts.windowed && !display) {
@@ -2142,7 +2243,7 @@ function start() {
     open: (url) => shell.openExternal(url),
   });
   const profileSuffix = opts.profile ? '-' + createHash('sha256').update(opts.profile.toLowerCase()).digest('hex').slice(0, 16) : '';
-  pageLists = new DeckPageLists(path.join(userData, `deck-page-lists${profileSuffix}.json`), log);
+  pageLists = new DeckPageLists(path.join(userData, `deck-page-lists${profileSuffix}.json`), log, writeAtomicAsync);
   deckReveal = new DeckReveal({ BrowserWindow, ipcMain, restore: () => showDeck() });
   disposables.add('desktop reveal', () => deckReveal.dispose());
   viewOnly = new DeckViewOnly(path.join(userData, 'deck-view-only.json'), log);
@@ -2159,9 +2260,9 @@ function start() {
     },
     log,
   });
-  const feedsTimer = setInterval(() => { void feeds.refresh(); }, 60 * 1000);
+  const feedsTimer = setInterval(() => { refreshFeeds(navigation.current.activity === 'gaming'); }, 60 * 1000);
   disposables.add('feeds', () => clearInterval(feedsTimer));
-  void feeds.refresh();
+  refreshFeeds();
   activities = new ActivityProfiles({ directory: userData, stockDirectory: path.dirname(DEFAULT_PROFILE), explicitFile: opts.profile });
   activateActivity(opts.profile ? 'main' : navigation.current.activity);
   deckShortcuts = new DeckShortcuts({ file: path.join(userData, `deck-shortcuts${profileSuffix}.json`),
@@ -2198,7 +2299,12 @@ function start() {
     send('production:modes:update', state);
     if (editor && !editor.isDestroyed() && !editor.webContents.isDestroyed()) editor.webContents.send('editor:production:modes', state);
   });
+  const { StreamActivity } = require('./stream-activity');
+  streamActivity = new StreamActivity({ enabled: () => !opts.profile && navigation.current.autoStreaming,
+    current: () => activities.current.id, locked: () => pages.locked, select: id => switchActivity(id,true) });
+  disposables.add('OBS activity', () => streamActivity.stop());
   obs.on('update', (view) => {
+    streamActivity.observe(view);
     agentObsActions?.checkPending();
     agentObsOutputs?.checkPending();
     send('obs', view);
@@ -2285,6 +2391,13 @@ function start() {
   }
   const openExternal = (url) => shell.openExternal(url);
   const workspaces = new Workspaces(path.join(userData, 'workspaces.json'), {
+    activity: () => activities.current.id,
+    assign(entry) {
+      const {profile, token, warning} = store.editorSnapshot();
+      if (warning) throw new Error(warning);
+      assignWorkspaceKey(profile, pages.manualPage(store.current).id, entry);
+      return store.writeInBackground('save',profile,token);
+    },
     windows, openConfig, openShortcut: (file) => shell.openPath(file), run: runner.run,
     displays() {
       const primary = screen.getPrimaryDisplay().id;
@@ -2532,6 +2645,7 @@ function start() {
       return { x: area.x + Math.round((area.width - width) / 2), y: area.y + Math.round((area.height - height) / 2), width, height };
     } });
     agentApply = new AgentProfileApply({
+      persist: (plan, backup) => plan.store.writeInBackground(backup ? 'restore' : 'save', backup ?? plan.next, plan.baseVersion),
       drafts: agentDrafts, history: actionHistory, approve, openEditor: offerEditorDraft,
       readContext: () => ({ activity: activities.current.id, store, label: ACTIVITIES[activities.current.id] + ' profile' }),
     });
@@ -2775,6 +2889,11 @@ function start() {
         }));
       },
       selectDisplay: selectDeckDisplay,
+      reloadDeck: async () => {
+        const result = await reloadDeck();
+        if (!result.ok) dialog.showErrorBox(translate(interfaceLanguage.language, 'Reload deck'),
+          translate(interfaceLanguage.language, result.message));
+      },
       showDeck: () => showDeck(), revealDesktop: () => revealDesktop(), quit: () => app.quit(),
     },
   });
@@ -2791,7 +2910,7 @@ function start() {
     store, monitoring, retainedTelemetry, watchlist, serviceHealth, panelMeasurement, win,
     activity: () => activities.current.id,
     setMonitoringInterval: (source, intervalMs) => resources.change({ action: 'refresh', source, intervalMs }),
-    exportDiagnostics,
+    exportDiagnostics, reloadDeck,
     agent: agentAccess ? {
       access: agentAccess, service: agentService, drafts: agentDrafts, gestureFixtures: agentGestureFixtures,
       runs: agentRuns, apply: agentApply, projects: agentProjects,
@@ -2845,16 +2964,24 @@ function start() {
   telemetryThresholds.start();
   sensors.start();
   serviceHealth.start();
-  foregroundTimer = setInterval(guarded(log, 'Foreground check', () => {
+  const updateForeground = guarded(log, 'Foreground check', () => {
     if (deckSession.blocked) return;
     const foreground = readForeground.context?.();
     observeDeckForeground(foreground);
-    pollAgentPlayback();
     if (deckReveal.active) return;
     const appViewContext = foreground?.shell ? '' : foreground?.executable ?? null;
     if (appViews.observe(appViewContext, !pages.locked && !foreground?.shell) !== undefined) {
       send('app-views:focus', appViews.snapshot());
     }
+  });
+  let unwatch;
+  try { unwatch = watchForeground(updateForeground); }
+  catch (error) { log('Foreground notifications unavailable:',error.message); }
+  if (unwatch) disposables.add('foreground notifications',unwatch);
+  // Keep the existing cadence for layout, title, mode and playback changes inside the same window.
+  foregroundTimer = setInterval(guarded(log, 'Foreground polling', () => {
+    updateForeground();
+    if (!deckSession.blocked) pollAgentPlayback();
   }), 300);
   disposables.add('foreground check', () => clearInterval(foregroundTimer));
 }
@@ -2885,7 +3012,8 @@ function reloadFrontend() {
   for (const window of [win, editor]) {
     const contents = window && !window.isDestroyed() ? window.webContents : null;
     if (!contents || contents.isDestroyed()) continue;
-    contents.reloadIgnoringCache();
+    if (window === editor) contents.send('editor:reload-if-saved');
+    else contents.reloadIgnoringCache();
     reloaded += 1;
   }
   log(reloaded ? 'Reloaded the deck interface.' : 'No deck window is open to reload.');
@@ -2920,6 +3048,12 @@ if (opts.preview) {
     keyConfirmation.clear();
   });
   app.on('will-quit', (event) => {
+    const writes = [pendingAtomicWrites(), pendingProfileWrites()].filter(Boolean);
+    if (writes.length) {
+      event.preventDefault();
+      void Promise.allSettled(writes).then(() => app.quit());
+      return;
+    }
     // Never leave a push-to-talk microphone open: hold the quit until Windows confirms the mute.
     if (pushToTalk?.lease && microphoneQuit !== 'ready') {
       event.preventDefault();

@@ -23,6 +23,10 @@
       <button type="button" data-desktop-tab="settings" aria-pressed="true" aria-keyshortcuts="Control+,">Settings</button>
       <button type="button" data-desktop-tab="about" aria-pressed="false">About</button>
     </nav>
+    <div class="deck-reload">
+      <button id="desktop-reload-deck" type="button" title="Reload the deck display">Reload deck</button>
+      <p id="desktop-reload-status" class="settings-status" role="status"></p>
+    </div>
     <div class="toolbar-actions" id="profile-toolbar" hidden>
       <div class="history-actions" role="group" aria-label="Edit history">
         <button id="undo" type="button" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled>Undo</button>
@@ -109,6 +113,7 @@
         <section class="deck-settings-card settings-option" aria-labelledby="configuration-heading">
           <div><h3 id="configuration-heading" tabindex="-1">Configuration backup</h3><p class="muted">Save your settings and activity profiles in one JSON file. Credentials stay on this PC.</p></div>
           <button type="button" id="settings-export-configuration">Export configuration…</button>
+          <button type="button" id="settings-restore-configuration">Restore configuration…</button>
           <p class="settings-status" id="settings-export-status" role="status"></p>
         </section>
       </section>
@@ -117,14 +122,28 @@
           <h2 id="pet-settings-heading" tabindex="-1">Deck pet</h2>
           <p>Tap the paw button above the shortcuts to visit your pet.</p>
         </div>
-        <form id="pet-preferences" class="deck-settings-card" inert>
-          <div class="deck-settings-fields">
-            <label class="field">Animal<select name="species"></select></label>
-            <label class="field">Habitat<select name="habitat"></select></label>
+        <form id="pet-preferences" inert>
+          <div class="pet-choices">
+            <div class="deck-settings-card">
+              <label class="field">Animal<select name="species"></select></label>
+              <figure id="pet-character-preview" class="pet-preview">
+                <img width="768" height="416" alt="" loading="lazy">
+                <figcaption></figcaption>
+              </figure>
+            </div>
+            <div class="deck-settings-card">
+              <label class="field">Habitat<select name="habitat"></select></label>
+              <figure id="pet-habitat-preview" class="pet-preview">
+                <img width="768" height="416" alt="" loading="lazy">
+                <figcaption></figcaption>
+              </figure>
+            </div>
           </div>
-          <label class="field">Pet name<input name="petName" type="text" autocomplete="off"></label>
-          <label class="check"><input type="checkbox" name="motion">Animate the habitat</label>
-          <p id="pet-settings-status" class="settings-status" role="status"></p>
+          <div class="deck-settings-card">
+            <label class="field">Pet name<input name="petName" type="text" autocomplete="off"></label>
+            <label class="check"><input type="checkbox" name="motion">Animate the habitat</label>
+            <p id="pet-settings-status" class="settings-status" role="status"></p>
+          </div>
         </form>
       </section>
       <section id="aquarium-settings" data-settings-panel aria-labelledby="aquarium-settings-heading" hidden>

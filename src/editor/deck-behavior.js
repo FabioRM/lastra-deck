@@ -72,6 +72,7 @@
           <div class="deck-settings-fields">
             <label class="field">${escapeText(t('After an app page'))}<select data-command="contextReturn">${returns}</select></label>
           </div>
+          <label class="check"><input type="checkbox" data-command="autoStreaming"${current.autoStreaming ? ' checked' : ''}>${escapeText(t('Switch activity when OBS goes live'))}</label>
           <label class="check"><input type="checkbox" data-command="revealGesture"${current.revealGesture ? ' checked' : ''}>${escapeText(t('Swipe up from the bottom of Deck Keys to reveal desktop'))}</label>
           <div class="deck-settings-fields">
             ${current.revealed

@@ -448,6 +448,25 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--app); outli
 }
 #page-directory[open] { display: flex; flex-direction: column; gap: 10px; }
 #page-directory::backdrop { background: var(--overlay); }
+#shortcut-search-dialog {
+  margin: auto; width: min(1120px, 94vw); max-height: 92vh; overflow: auto; padding: 18px;
+  border: 1px solid var(--border); border-radius: 18px; background: var(--surface); color: var(--text);
+}
+#shortcut-search-dialog::backdrop { background: var(--overlay); }
+#shortcut-search-dialog header, .shortcut-search-row { display: flex; align-items: center; gap: 12px; }
+#shortcut-search-dialog h2 { margin: 0 auto 12px 0; font-size: 1.35rem; }
+.shortcut-search-body { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 16px; }
+.shortcut-search-body input { width: 100%; padding: 10px; font: inherit; margin-bottom: 8px; }
+#shortcut-search-dialog button { min-height: 38px; font: inherit; }
+#shortcut-search-dialog .app-views-keyboard-row { display: flex; gap: 3px; margin-bottom: 4px; }
+#shortcut-search-dialog .app-views-keyboard-row button { min-width: 0; flex: 1; padding-inline: 2px; }
+#shortcut-search-dialog [data-results] { max-height: 52vh; overflow-y: auto; touch-action: pan-y; }
+.shortcut-search-row { margin-bottom: 5px; }
+.shortcut-search-row .key-cell { flex: 1; }
+.shortcut-search-row .key { display: flex; padding: 8px 12px; gap: 8px; align-items: center; min-height: 45px; }
+.shortcut-search-row .glyph { width: 22px; height: 22px; }
+.shortcut-search-row .label { font-size: 1rem; }
+@media (orientation: portrait) { .shortcut-search-body { grid-template-columns: 1fr; } }
 #page-directory header, .page-directory-row { display: flex; align-items: center; gap: 10px; }
 #page-directory-title { margin-inline-end: auto; overflow-wrap: anywhere; }
 #page-directory-path:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; overflow-wrap: anywhere; }

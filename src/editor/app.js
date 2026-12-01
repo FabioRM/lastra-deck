@@ -956,7 +956,7 @@ function renderShortcutPack() {
   });
   const shown = visible.find((row) => shortcutIdentity(row) === selectedShortcut);
   renderShortcutDetail(shown);
-  packKeys.replaceChildren(...visible.map((row) => {
+  function entry(row) {
     const { key, pack: owner } = row;
     const item = node('li');
     const open = button('', () => selectShortcutRow(row, open), { className: 'shortcut-entry' });
@@ -969,7 +969,20 @@ function renderShortcutPack() {
     if (key.shortcutOverride) open.append(node('span', 'muted', t('Local override')));
     item.append(open);
     return item;
-  }));
+  }
+  packKeys.replaceChildren();
+  let offset = 0;
+  function appendBatch() {
+    const batch = visible.slice(offset, offset + 60);
+    packKeys.append(...batch.map(entry));
+    offset += batch.length;
+    if (offset < visible.length) {
+      const more = node('li');
+      more.append(button(t('Show more'), () => { more.remove(); appendBatch(); }, { className: 'quiet' }));
+      packKeys.append(more);
+    }
+  }
+  appendBatch();
   const size = draft.grid.cols * draft.grid.rows;
   packCopy.hidden = !pack || Boolean(pack.referenceOnly);
   packCopy.disabled = !pack || draft.pages.length >= 16 || !pack.keys.slice(0, size).some((key) => copyableShortcut(key));
@@ -1009,7 +1022,7 @@ async function showShortcutPacks() {
   try {
     ({ packs: availablePacks, icons: packIcons } = await api.shortcutPacks(draft.shortcutLanguage));
     if (!packDialog.open) return;
-    catalogRows = shortcutRows(availablePacks);
+    catalogRows = shortcutRows(availablePacks, t);
     const apps = [...availablePacks].sort((a, b) => a.name.localeCompare(b.name));
     fillShortcutFilter(packChoice, 'All apps', apps.map(({ id, name }) => [id, name]));
     fillShortcutFilter(shortcutPlatform, 'All platforms', [...new Set(catalogRows.map(({ platform }) => platform))]
@@ -2268,7 +2281,8 @@ function makeDraft(profile) {
     controlBindings: profile.controlBindings ?? [],
     macros: profile.macros ?? [],
     ...(profile.variables?.length ? { variables: profile.variables } : {}),
-    webApps: webApps ?? [], shortcutOverrides: shortcutOverrides ?? {}, shortcutLayouts: shortcutLayouts ?? {}, widgetPresets: widgetPresets ?? [] };
+    webApps: webApps ?? [], shortcutOverrides: shortcutOverrides ?? {}, shortcutLayouts: shortcutLayouts ?? {},
+    ...(profile.shortcutPins ? { shortcutPins: profile.shortcutPins } : {}), widgetPresets: widgetPresets ?? [] };
 }
 
 function readSnapshot(snapshot, savedFrom = null) {
@@ -2630,6 +2644,9 @@ window.addEventListener('beforeunload', (e) => {
     e.preventDefault();
     e.returnValue = false;
   }
+});
+api.onSafeReload(() => {
+  if (!dirty && !busy && !document.querySelector('dialog[open]')) location.reload();
 });
 
 load();

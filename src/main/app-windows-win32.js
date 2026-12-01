@@ -121,6 +121,16 @@ function createAppWindowReader() {
 
   return {
     foreground: (options) => describe(foreground(), options),
+    captureWindows() {
+      const entries = [];
+      for (const { window, item } of matchingWindows((entry) => /^[a-z]:\\.*\.exe$/i.test(entry.path),
+        { appId: false, title: true })) {
+        if (isMinimized(window)) continue;
+        const bounds = readBounds(window);
+        if (bounds?.width > 0 && bounds.height > 0) entries.push({ ...item, bounds });
+      }
+      return entries;
+    },
     list(matches, appId) {
       const entries = [];
       for (const { item } of matchingWindows(matches, { appId })) {

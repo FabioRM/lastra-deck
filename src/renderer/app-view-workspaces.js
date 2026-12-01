@@ -48,15 +48,64 @@
       signature = next;
       const workspaces = state.entries ?? [];
       notice.textContent = state.error ?? (state.status === 'loading' ? 'Reading workspaces…'
-        : workspaces.length ? '' : 'Add a group of apps or a PowerToys workspace shortcut in the configuration file.');
+        : workspaces.length ? '' : window.LastraI18n.t('Save the current layout to create your first workspace.'));
       displays.textContent = (state.displays ?? []).map((display) =>
         `${display.label || 'Display'} · ${display.id}${display.primary ? ' · Primary' : ''}`).join(' / ');
       entries.replaceChildren(...workspaces.map((entry) => card(entry, state.running, state.last)));
     }
 
     const toolbar = element('header');
+    const form = element('form', 'workspace-capture');
+    form.hidden = true;
+    const name = element('input');
+    name.maxLength = 80;
+    name.required = true;
+    name.setAttribute('aria-label', window.LastraI18n.t('Workspace name'));
+    name.placeholder = name.getAttribute('aria-label');
+    const keyboard = element('div');
+    window.mountLastraTouchKeyboard(keyboard, {getValue:()=>name.value, setValue:value=>{name.value=value.slice(0,80);}, done:()=>{keyboard.hidden=true;}});
+    name.onfocus = () => { keyboard.hidden=false; };
+    const options = element('div');
+    const assign = element('input');
+    assign.type = 'checkbox';
+    const label = element('label');
+    label.append(assign, window.LastraI18n.t('Add a key to this activity'));
+    const save = element('button','',window.LastraI18n.t('Save'));
+    save.type = 'submit';
+    let activity;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (submitting) return;
+      submitting = true;
+      save.disabled = true;
+      try {
+        const windows = [...options.querySelectorAll('input:checked')].map(input=>input.value);
+        const result = await dispatch({action:'capture', name:name.value.trim(), windows, assignKey:assign.checked, activity});
+        if (result) { form.hidden=true; await feed.reload(); notice.textContent=window.LastraI18n.t(result.message); }
+      } finally { submitting=false; save.disabled=false; }
+    };
+    const cancel = dom.button(window.LastraI18n.t('Cancel'), () => { form.hidden=true; });
+    cancel.type = 'button';
+    form.append(name,keyboard,options,label,save,cancel);
+    toolbar.append(dom.button(window.LastraI18n.t('Save current layout'), async () => {
+      const result = await dispatch({ action:'list-windows' });
+      if (!result) return;
+      keyboard.hidden=true;
+      assign.checked=false;
+      name.value='';
+      activity=result.activity;
+      save.disabled = !result.windows.length;
+      options.replaceChildren(...result.windows.map(item=>{
+        const row=element('label'), check=element('input');
+        check.type='checkbox'; check.value=item.id;
+        row.append(check, `${item.app} · ${item.title}`);
+        return row;
+      }));
+      form.hidden=false;
+      if (!result.windows.length) notice.textContent=window.LastraI18n.t('Open a window to save its position.');
+    }));
     toolbar.append(button('Edit workspaces', { action: 'configure' }));
-    root.append(toolbar, notice, displays, entries);
+    root.append(toolbar, form, notice, displays, entries);
     container.replaceChildren(root);
     const feed = window.createVisibleFeed(read, render, { error: 'Could not read workspaces.' });
     return feed;

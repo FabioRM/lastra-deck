@@ -30,3 +30,21 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
+
+  electron:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - if: runner.os == 'Windows'
+        run: npm run check:electron
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a env XDG_SESSION_TYPE=x11 npm run check:electron

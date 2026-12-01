@@ -151,6 +151,9 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   let lastHeight;
   let lastPixelWidth;
   let elapsed = 0;
+  let firstDraw = true;
+  const targetStep = new THREE.Vector3();
+  let previousSample;
   let light = 1;
   let appearance = settings;
   let placementHalo;
@@ -249,8 +252,9 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       ripple.quaternion.copy(camera.quaternion);
       return true;
     },
-    draw(delta) {
+    draw(delta, measuring = false, firstFrame = false) {
       if (!resize()) return;
+      const started = measuring ? performance.now() : 0;
       const steps=Math.max(1,Math.ceil(delta/(1/40)));
       const step=delta/steps;
       for (let i=0; i<steps; i++) {
@@ -261,8 +265,31 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
         animateFish(step,light);
         animateInhabitants(elapsed,step,light);
       }
+      const simulationMs = measuring ? performance.now()-started : 0;
+      let reversals;
+      if (measuring) {
+        reversals=[];
+        let index=0;
+        for (const [mesh,fish] of swimmingContacts) {
+          if (mesh.visible) {
+            const sample=fish.frameSample ??= {position:mesh.position.clone(),direction:new THREE.Vector3(),at:-1};
+            const step=targetStep.subVectors(mesh.position,sample.position);
+            if (!firstFrame && previousSample!==undefined && sample.at===previousSample && delta>0 && step.lengthSq()>(delta*.36)**2) {
+              step.normalize();
+              if (sample.direction.dot(step)<-.5) reversals.push(index);
+              sample.direction.copy(step);
+            } else sample.direction.set(0,0,0);
+            sample.position.copy(mesh.position);
+            sample.at=started;
+          }
+          index++;
+        }
+      }
+      previousSample=measuring ? started : undefined;
       tap.strength=Math.max(0,tap.strength-delta*1.26);
-      ripple.visible=tap.strength>0;
+      // Draw the fully transparent ripple once so its shader is ready at the first touch.
+      ripple.visible=firstDraw || tap.strength>0;
+      firstDraw=false;
       strength.value=tap.strength;
       if (!editable) {
         const sway=Math.sin(elapsed*.102);
@@ -273,6 +300,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       }
       paintFood();
       renderer.render(scene,camera);
+      if (measuring) return {simulationMs,reversals};
     },
     dispose() {
       scene.traverse((object) => { if (object.isInstancedMesh) object.dispose(); });
