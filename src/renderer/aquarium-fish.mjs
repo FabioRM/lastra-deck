@@ -31,11 +31,12 @@ const FISH = {
 
 function fishGeometry(species, detailed) {
   const [height, thickness, tailLength, dorsal, tailWidth] = species.shape;
-  const positions = [], pieces = [], indices = [];
-  const register = (point, kind) => {
+  const positions = [], pieces = [], finUv = [], indices = [];
+  const register = (point, kind, u = 0, v = 0) => {
     const index = positions.length/3;
     positions.push(...point);
     pieces.push(kind);
+    finUv.push(u,v);
     return index;
   };
   const ringCount = detailed ? 30 : 21, sideCount = detailed ? 26 : 18;
@@ -55,9 +56,9 @@ function fishGeometry(species, detailed) {
   }
 
   function membrane(origin, points, kind) {
-    const center = register(origin, kind);
-    const ridge = points.map((point) => register(point.map((component, i) => component*.56+origin[i]*.44+Number(i===2)*.036),kind));
-    const outer = points.map((point)=>register(point,kind));
+    const center = register(origin,kind,.5,0);
+    const ridge = points.map((point,j) => register(point.map((component, i) => component*.56+origin[i]*.44+Number(i===2)*.036),kind,j/(points.length-1),.56));
+    const outer = points.map((point,j)=>register(point,kind,j/(points.length-1),1));
     for (let i=0; i<points.length-1; i++) indices.push(center,ridge[i],ridge[i+1],ridge[i],outer[i],outer[i+1],ridge[i],outer[i+1],ridge[i+1]);
   }
 
@@ -109,6 +110,7 @@ function fishGeometry(species, detailed) {
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setAttribute('fishPart',new THREE.Float32BufferAttribute(pieces,1));
+  geometry.setAttribute('finUv',new THREE.Float32BufferAttribute(finUv,2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
@@ -233,23 +235,52 @@ const pigmentShader = /* glsl */`
 
 const nightFishShader = /* glsl */`
   uniform float tankNight;
+  uniform vec2 bodySize;
+  uniform vec2 swimStroke;
+  varying vec2 finCoord;
   vec3 nightMarkings(vec3 body, float region) {
-    if (region>.5 || tankNight<=.001) return vec3(0.);
-    float x=body.x, y=body.y, z=body.z;
-    float flank=smoothstep(.03,.11,abs(z)) * (1.-smoothstep(.35,.64,abs(x)));
-    float pulse=.84+.16*sin(tankTime*.87+x*5.+z*2.);
-    #if FISH_PATTERN == 2
-      float flecks=smoothstep(.58,.94,sin(x*48.+y*15.) * sin(y*57.-x*13.));
-      float stripeDistance=(y-.04-x*.11)*19.;
-      float ribbon=exp(-stripeDistance*stripeDistance);
-      return vec3(.82,.31,.16)*flank*(flecks*.19+ribbon*.13)*tankNight*pulse;
-    #elif FISH_PATTERN == 3 || FISH_PATTERN == 6 || FISH_PATTERN == 11
-      float stripeDistance=(y-.025-.025*sin(x*11.))*29.;
-      float ribbon=exp(-stripeDistance*stripeDistance);
-      return vec3(.12,.63,.76)*flank*ribbon*tankNight*pulse*.39;
+    if (tankNight<=0.) return vec3(0.);
+    float x=body.x, h=body.y/bodySize.x;
+    #if FISH_PATTERN == 2 || FISH_PATTERN == 12 || FISH_PATTERN == 17 || FISH_PATTERN == 19
+      vec3 core=vec3(1.37,.16,.73), tip=vec3(.39,.30,1.56);
+    #elif FISH_PATTERN == 0 || FISH_PATTERN == 8 || FISH_PATTERN == 9 || FISH_PATTERN == 21
+      vec3 core=vec3(.10,1.34,.75), tip=vec3(.12,.55,1.43);
+    #elif FISH_PATTERN == 5 || FISH_PATTERN == 7 || FISH_PATTERN == 11 || FISH_PATTERN == 13
+      vec3 core=vec3(.26,.64,1.52), tip=vec3(1.32,.19,.70);
     #else
-      return vec3(0.);
+      vec3 core=vec3(.08,1.10,1.43), tip=vec3(.49,.29,1.55);
     #endif
+    float pulse=tankNight*(.9+.1*sin(tankTime*.76+swimStroke.x*.17+x*3.1));
+    if (region>2.5) return region<3.5 ? core*pulse*.42 : vec3(0.);
+    if (region>.5) {
+      float rays=pow(.5+.5*cos(finCoord.x*(region<1.5 ? 63. : 53.)),5.);
+      float edge=smoothstep(.84,.98,finCoord.y);
+      float ribs=rays*smoothstep(.32,.68,finCoord.y);
+      return mix(core,tip,finCoord.y)*pulse*(edge*.95+ribs*.55);
+    }
+    float flank=smoothstep(.19,.62,abs(body.z)/bodySize.y);
+    float trunk=smoothstep(-.73,-.55,x)*(1.-smoothstep(.43,.67,x));
+    float mid=.07+.085*sin(x*4.3);
+    float ribbon, beads;
+    #if FISH_PATTERN == 0
+      float band=x+body.y*.19+cos(body.y*10.+x*4.)*.04;
+      float rim=min(abs(abs(band-.46)-.099),min(abs(abs(band+.03)-.111),abs(abs(band+.61)-.081)));
+      ribbon=1.-smoothstep(.016,.039,rim);
+    #elif FISH_PATTERN == 3 || FISH_PATTERN == 7 || FISH_PATTERN == 10 || FISH_PATTERN == 13 || FISH_PATTERN == 14 || FISH_PATTERN == 15 || FISH_PATTERN == 20
+      float band=.5+.5*cos(x*(FISH_PATTERN==7 || FISH_PATTERN==10 ? 25. : 17.)+h*1.35+.66*sin(h*3.6));
+      ribbon=smoothstep(.78,.97,band)*smoothstep(-.5,.12,h);
+    #elif FISH_PATTERN == 5 || FISH_PATTERN == 11 || FISH_PATTERN == 16 || FISH_PATTERN == 21
+      float maze=sin(x*14.+sin(h*4.6)*1.6)+.61*cos(h*8.3+2.1*sin(x*6.));
+      ribbon=1.-smoothstep(.10,.36,abs(maze));
+    #else
+      ribbon=1.-smoothstep(.047,.16,abs(h-mid));
+    #endif
+    // Paired lateral photophores and a crescent on the gill cover are common to each family.
+    float row=abs(h-mid+.31+.055*cos(x*14.));
+    beads=(1.-smoothstep(.052,.15,row))*smoothstep(.13,.74,cos(x*34.));
+    float gill=(1.-smoothstep(.015,.048,abs(x+.28*body.y+1.2*body.y*body.y-.53)))
+      *(1.-smoothstep(.24,.70,abs(h)));
+    return pulse*flank*(core*(ribbon*trunk+gill*.8)+tip*beads*trunk*1.45);
   }
 `;
 
@@ -259,9 +290,12 @@ function fishMaterial(resources, species, uniforms, stroke) {
   material.defines={ FISH_PATTERN:species.pattern };
   material.customProgramCacheKey=()=>`aquarium-fish-${species.pattern}-${species.speed}`;
   material.onBeforeCompile=(shader)=>{
-    Object.assign(shader.uniforms,uniforms,{ baseColor,paleColor,darkColor, swimStroke:{value:stroke} });
+    Object.assign(shader.uniforms,uniforms,{ baseColor,paleColor,darkColor, swimStroke:{value:stroke},
+      bodySize:{value:new THREE.Vector2(...species.shape.slice(0,2))} });
     shader.vertexShader = /* glsl */`
       attribute float fishPart;
+      attribute vec2 finUv;
+      varying vec2 finCoord;
       varying float fishRegion;
       varying vec3 fishBody;
       uniform vec2 swimStroke;
@@ -269,6 +303,7 @@ function fishMaterial(resources, species, uniforms, stroke) {
       #include <begin_vertex>
       fishBody = position;
       fishRegion = fishPart;
+      finCoord = finUv;
       float swing = pow(1.-smoothstep(-1.13,.52,position.x),1.8);
       transformed.z += swing*mix(.042,.225,swimStroke.y)*sin(swimStroke.x - position.x*5.7);
       if (fishPart>1.5 && fishPart<2.5) transformed.y -= mix(.026,.046,swimStroke.y)*sin(swimStroke.x + position.x*3.)*abs(position.z)*3.;

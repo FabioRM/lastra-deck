@@ -56,15 +56,18 @@ test('the custom schedule follows the local clock and can run past midnight', ()
 test('night brightness and glow keep separate values in legacy settings, presets, and saved profiles', (t) => {
   const legacy = normalizeAquarium({ brightness: 64 });
   assert.deepEqual([legacy.brightness, legacy.nightBrightness, legacy.glowIntensity], [64, 64, 80]);
+  assert.equal(legacy.nightBioluminescence, true);
   const defaults = normalizeAquarium();
   assert.deepEqual([defaults.nightBrightness, defaults.glowIntensity], [100, 100]);
   const file = path.join(tempDir(t, 'lastra-night-lighting-'), 'aquarium.json');
-  const settings = new AquariumSettings(file).configure({ ...legacy, nightBrightness: 250, glowIntensity: 0 });
+  const settings = new AquariumSettings(file).configure({ ...legacy, nightBrightness: 250, nightBioluminescence: false, glowIntensity: 73 });
   const stored = new AquariumSettings(file).current;
-  assert.deepEqual([stored.brightness, stored.nightBrightness, stored.glowIntensity], [64, 200, 0]);
+  assert.deepEqual([stored.brightness, stored.nightBrightness, stored.nightBioluminescence, stored.glowIntensity], [64, 200, false, 73]);
   assert.deepEqual(stored, settings);
   const preset = applyAquariumPreset({ ...stored, brightness: 135, previewLighting: 'day' }, 'atoll');
-  assert.deepEqual([preset.brightness, preset.nightBrightness, preset.glowIntensity], [135, 200, 0]);
+  assert.deepEqual([preset.brightness, preset.nightBrightness, preset.nightBioluminescence, preset.glowIntensity], [135, 200, false, 73]);
+  assert.equal(normalizeAquarium({ ...preset, nightBioluminescence: true }).glowIntensity, 73);
+  assert.equal(normalizeAquarium({ glowIntensity: 0 }).glowIntensity, 0);
   assert.equal(Object.hasOwn(preset, 'previewLighting'), false);
   const clamped = normalizeAquarium({ nightBrightness: 0, glowIntensity: 420 });
   assert.deepEqual([clamped.nightBrightness, clamped.glowIntensity], [20, 200]);
@@ -73,12 +76,15 @@ test('night brightness and glow keep separate values in legacy settings, presets
 test('lighting preview changes stay in memory and roll back to the most recent saved settings', (t) => {
   const file = path.join(tempDir(t, 'lastra-lighting-preview-'), 'aquarium.json');
   const settings = new AquariumSettings(file);
-  const saved = settings.configure({ nightBrightness: 95, glowIntensity: 42, lighting: 'schedule', dawn: '09:15', dusk: '21:45' });
+  const saved = settings.configure({ nightBrightness: 95, nightBioluminescence: false, glowIntensity: 42, lighting: 'schedule', dawn: '09:15', dusk: '21:45' });
   const before = fs.readFileSync(file, 'utf8');
   assert.deepEqual(settings.previewLighting({ mode: 'day', nightBrightness: 300, glowIntensity: 0, dawn: '00:00' }),
-    { mode: 'day', nightBrightness: 200, glowIntensity: 0 });
-  assert.deepEqual(settings.previewLighting({ mode: 'night', nightBrightness: 300, glowIntensity: 0 }),
-    { mode: 'night', nightBrightness: 200, glowIntensity: 0 });
+    { mode: 'day', nightBrightness: 200, nightBioluminescence: false, glowIntensity: 0 });
+  const preview = { mode: 'night', nightBrightness: 120, nightBioluminescence: true, glowIntensity: 73 };
+  assert.deepEqual(settings.previewLighting(preview), preview);
+  assert.deepEqual(settings.previewLighting({ ...preview, nightBioluminescence: false }),
+    { ...preview, nightBioluminescence: false });
+  assert.throws(() => settings.previewLighting({ ...preview, nightBioluminescence: 'false' }), /Invalid aquarium lighting preview/);
   assert.throws(() => settings.previewLighting({ mode: 'auto', nightBrightness: 100, glowIntensity: 80 }), /Invalid aquarium lighting preview/);
   assert.throws(() => settings.previewLighting({ mode: 'night', glowIntensity: 80 }), /Invalid aquarium lighting preview/);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
@@ -87,8 +93,8 @@ test('lighting preview changes stay in memory and roll back to the most recent s
   assert.deepEqual(settings.current, saved);
 
   settings.previewLighting({ mode: 'day', nightBrightness: 64, glowIntensity: 71 });
-  const updated = settings.configure({ ...saved, nightBrightness: 65, glowIntensity: 70 });
-  assert.deepEqual(settings.lightingPreview, { mode: 'day', nightBrightness: 65, glowIntensity: 70 });
+  const updated = settings.configure({ ...saved, nightBrightness: 65, nightBioluminescence: true, glowIntensity: 70 });
+  assert.deepEqual(settings.lightingPreview, { mode: 'day', nightBrightness: 65, nightBioluminescence: true, glowIntensity: 70 });
   settings.previewLighting({ mode: 'night', nightBrightness: 120, glowIntensity: 50 });
   settings.previewLighting(null);
   assert.deepEqual(settings.current, updated);

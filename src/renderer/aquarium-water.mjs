@@ -37,6 +37,16 @@ export const waterColourShader = /* glsl */`
     float shaft = (ribbons + .11*broad) * (.13+.87*pools) * (1.-smoothstep(.12,.93,depth)) * exp(-depth*1.22);
     float intensity = .085 + .54*tankLight;
     water += shaftColor*shaft*.31*intensity;
+    if (tankNight>0.) {
+      // Folds of light near the surface break into shafts behind the reef.
+      float drift=time*.073;
+      float bend=px.x+.23*depth+.10*sin(px.x*3.1+depth*4.4-drift);
+      float fold=.5+.5*cos(bend*13.+1.7*sin(bend*4.3+drift));
+      float veil=pow(fold,4.)*fade*(.45+.55*pools);
+      float curtain=pow(fold,16.)*(.55+.45*cos(bend*47.+depth*2.7))*exp(-depth*4.2);
+      vec3 hue=mix(vec3(.015,.42,.37),vec3(.21,.045,.58),smoothstep(-.45,.78,bend+.18*sin(drift)));
+      water+=hue*(veil*.28+curtain*.22)*tankNight;
+    }
     water += (waterGrain(gl_FragCoord.xy)-.5)*.009*max(.27,fade);
     return max(water,vec3(0.));
   }
@@ -46,6 +56,7 @@ export function makeWaterBackdrop(scene, resources, uniforms, profile) {
   const geometry = resources.keep(new THREE.PlaneGeometry(2, 2));
   const top = new THREE.Color(profile.top), deep = new THREE.Color(profile.deep);
   const night = new THREE.Color(profile.night).lerp(top,.22), dark = new THREE.Color(profile.dark).lerp(deep,.27);
+  const nightSurface = new THREE.Color('#244b70'), nightDepth = new THREE.Color('#132845');
   const warm = new THREE.Color('#dc9a66');
   Object.assign(uniforms, { surfaceColor: { value: top.clone() }, deepColor: { value: deep.clone() },
     shaftColor: { value: new THREE.Color(profile.light) }, tankAspect: { value: 1 }, tankViewport: { value: new THREE.Vector2(1,1) } });
@@ -62,6 +73,7 @@ export function makeWaterBackdrop(scene, resources, uniforms, profile) {
       varying vec2 vUv;
       uniform float tankTime;
       uniform float tankLight;
+      uniform float tankNight;
       uniform float tankFlow;
       ${waterColourShader}
       void main() {
@@ -81,8 +93,9 @@ export function makeWaterBackdrop(scene, resources, uniforms, profile) {
       uniforms.tankViewport.value.set(width,height);
     },
     light(day, twilight, brightness) {
-      uniforms.surfaceColor.value.copy(night).lerp(top, day).lerp(warm, .24*twilight).multiplyScalar(brightness);
-      uniforms.deepColor.value.copy(dark).lerp(deep, day).lerp(warm, .045*twilight).multiplyScalar(brightness);
+      const glow = Math.min(1,uniforms.tankNight.value);
+      uniforms.surfaceColor.value.copy(night).lerp(top, day).lerp(warm, .24*twilight).lerp(nightSurface,glow*.68).multiplyScalar(brightness);
+      uniforms.deepColor.value.copy(dark).lerp(deep, day).lerp(warm, .045*twilight).lerp(nightDepth,glow*.72).multiplyScalar(brightness);
     },
   };
 }
@@ -107,6 +120,7 @@ export function makeWaterSurface(scene,resources,uniforms,waterline) {
       uniform float tankTime;
       uniform float tankFlow;
       uniform float tankLight;
+      uniform float tankNight;
       uniform vec3 surfaceColor;
       uniform vec3 deepColor;
       uniform vec3 shaftColor;
@@ -131,6 +145,12 @@ export function makeWaterSurface(scene,resources,uniforms,waterline) {
         float folds=pow(max(abs(surfA),abs(surfB)),8.)*pow(1.-min(abs(surfA),abs(surfB)),5.);
         float gleam=(.03+.22*folds+.46*sparkle)*(.18+.82*tankLight);
         vec3 colour=mix(deepColor,surfaceColor,.47+.28*r)+shaftColor*gleam;
+        if (tankNight>0.) {
+          float wake=.5+.5*cos(q.x*.62+q.y*.37+sin(q.y*.53+t*.14));
+          vec3 reefLight=mix(vec3(.018,.58,.47),vec3(.29,.060,.76),wake);
+          float driftLight=.54+.46*sin(q.x*.32+sin(q.y*.42-t*.12)+t*.11);
+          colour+=reefLight*(.025+(.10+.58*driftLight)*folds+sparkle*.19)*tankNight;
+        }
         gl_FragColor=vec4(colour,clamp((.22+.28*r+.25*folds)*fading,0.,.63));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -209,10 +229,13 @@ export function makeWaterParticles(scene, resources, uniforms, random, settings,
     vertexShader: /* glsl */`
       uniform float tankTime;
       uniform float tankFlow;
+      uniform float tankNight;
+      uniform vec4 tankDisturbance;
       uniform float surfaceHeight;
       uniform float viewportScale;
       attribute vec4 particle;
       varying vec3 vParticle;
+      varying vec2 plankton;
       void main() {
         float kind = particle.z;
         float phase = particle.x*6.283;
@@ -230,11 +253,22 @@ export function makeWaterParticles(scene, resources, uniforms, random, settings,
         float depthFade=1.-smoothstep(19.,47.,-p.z);
         vParticle=vec3(kind,.66+.34*sin(phase+tankTime*.74),
           smoothstep(.02,.57,age)*(1.-smoothstep(column-.49,column,age))*depthFade);
+        plankton=vec2(0.);
+        if (tankNight>0. && kind<.5) {
+          float flash=.5+.5*sin(phase+drift.x*.41+drift.z*.26+tankTime*(.42+.24*particle.y));
+          float since=tankTime-tankDisturbance.w;
+          float wake=1.-smoothstep(.2,1.4,abs(length(drift-tankDisturbance.xyz)-since*3.6));
+          wake*=1.-smoothstep(0.,3.2,since);
+          float charge=(.12+.75*pow(flash,3.)+wake)*tankNight*(.53+.47*depthFade);
+          plankton=vec2(charge,particle.x);
+          gl_PointSize=clamp(gl_PointSize*(1.+3.*min(charge,1.)),1.,17.);
+        }
       }
     `,
     fragmentShader: /* glsl */`
       uniform float tankLight;
       varying vec3 vParticle;
+      varying vec2 plankton;
       void main() {
         vec2 uv = gl_PointCoord - .5;
         float r = length(uv);
@@ -243,6 +277,11 @@ export function makeWaterParticles(scene, resources, uniforms, random, settings,
         bubble*=.27+.73*smoothstep(-.16,.29,(-uv.x+uv.y)*.94);
         bubble+=.37*exp(-dot(uv-vec2(-.20,.245),uv-vec2(-.20,.245))*139.);
         gl_FragColor=vec4(.67,.91,1.,mix(mote,bubble,vParticle.x)*vParticle.y*vParticle.z*(.31+.58*tankLight));
+        if (plankton.x>0.) {
+          float core=exp(-r*r*69.), halo=exp(-r*r*16.)*(1.-smoothstep(.36,.5,r));
+          vec3 pigment=mix(vec3(.06,1.45,1.12),vec3(.95,.26,1.65),smoothstep(.55,.93,plankton.y));
+          gl_FragColor=vec4(mix(pigment,vec3(1.,1.35,1.25),core*.28),(.8*core+.28*halo)*plankton.x*vParticle.z);
+        }
       }
     `,
   }));

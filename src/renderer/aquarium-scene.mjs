@@ -1,5 +1,6 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { aquariumResources, seededRandom } from './aquarium-materials.mjs';
+import { makeAquariumBloom } from './aquarium-bloom.mjs';
 import { makeTankGlass, makeWaterBackdrop, makeWaterParticles, makeWaterSurface, WATERS } from './aquarium-water.mjs';
 import { floorAt, makeHabitat } from './aquarium-habitat.mjs';
 import { makeFish } from './aquarium-fish.mjs';
@@ -94,11 +95,15 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const flow = CURRENTS[settings.current];
   const depth = DEPTHS[settings.depth];
   const uniforms = { tankTime: { value: 0 }, tankLight: { value: .76 }, tankNight: { value: 0 }, tankFlow: { value: flow },
+    tankDisturbance: { value: new THREE.Vector4(0,0,0,-10) },
     tankRockMap: { value: textures.rock }, tankSandMap: { value: textures.sand }, surfaceHeight: { value: depth.waterline } };
   const daylight = new THREE.Color(LIGHT_TONES[settings.lightTone]), moonlight = new THREE.Color('#b1d2f7'), evening = new THREE.Color('#ffd29b');
   const dayFloor = new THREE.Color('#92c2c6'), nightFloor = new THREE.Color('#7299b6');
   const water = WATERS[settings.water];
   const dayFog = new THREE.Color(water.deep), darkFog = new THREE.Color(water.dark).lerp(dayFog,.32);
+  const reefFog = new THREE.Color('#102344'), reefMoon = new THREE.Color('#7caee7'), reefRim = new THREE.Color('#7770ff');
+  const dayRim = new THREE.Color('#319eb7');
+  const bloom = makeAquariumBloom(renderer,resources,settings.quality);
   const backdrop = makeWaterBackdrop(scene,resources,uniforms,water);
   makeTankGlass(scene, resources, uniforms, settings.tank);
   makeWaterSurface(scene,resources,uniforms,depth.waterline);
@@ -172,6 +177,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       const resolution=Math.min(pixelWidth/w,1.6,Math.sqrt(PIXEL_BUDGET[settings.quality]/(w*h)));
       const renderWidth=Math.max(1,Math.round(w*resolution)), renderHeight=Math.max(1,Math.round(h*resolution));
       renderer.setSize(renderWidth,renderHeight,false);
+      bloom.resize(renderWidth,renderHeight);
       camera.aspect=w/h;
       camera.updateProjectionMatrix();
       backdrop.resize(camera.aspect,renderWidth,renderHeight);
@@ -225,15 +231,18 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       const brightness = THREE.MathUtils.lerp(appearance.brightness / 100, nightBrightness, night);
       const waterBrightness = THREE.MathUtils.lerp(1, nightBrightness, night);
       light=day;
-      uniforms.tankNight.value=night*lighting.glowIntensity/100;
+      const emission=lighting.nightBioluminescence === false ? 0 : night*lighting.glowIntensity/100;
+      const adaptation=Math.min(1,emission);
+      uniforms.tankNight.value=emission;
       uniforms.tankLight.value=.12+day*.88;
-      sky.color.copy(moonlight).lerp(daylight,day).lerp(evening,twilight*.21);
+      sky.color.copy(moonlight).lerp(daylight,day).lerp(evening,twilight*.21).lerp(reefMoon,adaptation*.70);
       sky.groundColor.copy(nightFloor).lerp(dayFloor,day);
-      sky.intensity=(.37 + (.54+moon*.19)*(1-day) + day*1.28 + twilight*.31) * brightness;
+      sky.intensity=(.37 + (.54+moon*.19)*(1-day) + day*1.28 + twilight*.31) * brightness*(1.-adaptation*.37);
       sun.color.copy(moonlight).lerp(daylight,day).lerp(evening,twilight*.70);
       sun.intensity=(.17 + (.22+moon*.19)*(1-day) + day*2.21 + twilight*.58) * brightness;
-      rim.intensity=(.31+day*.31)*brightness;
-      scene.fog.color.copy(darkFog).lerp(dayFog,day).multiplyScalar(waterBrightness);
+      rim.color.copy(dayRim).lerp(reefRim,adaptation);
+      rim.intensity=(.31+day*.31+adaptation*.43)*brightness;
+      scene.fog.color.copy(darkFog).lerp(dayFog,day).lerp(reefFog,adaptation*.72).multiplyScalar(waterBrightness);
       scene.fog.density=water.fog*(1.21-day*.04);
       backdrop.light(day,twilight,waterBrightness);
     },
@@ -247,6 +256,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       if (!ray.ray.intersectPlane(tapPlane,tap.point)) return false;
       const x = THREE.MathUtils.clamp(tap.point.x, -visibleWidth(z)*.96, visibleWidth(z)*.96);
       if (!food.drop(x,z,depth.waterline,appearance.feedType,appearance.portion)) return false;
+      uniforms.tankDisturbance.value.set(tap.point.x,tap.point.y,tap.point.z,elapsed);
       tap.strength=1;
       ripple.position.copy(tap.point);
       ripple.quaternion.copy(camera.quaternion);
@@ -299,13 +309,16 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
         camera.lookAt(target);
       }
       paintFood();
-      renderer.render(scene,camera);
+      if (uniforms.tankNight.value > 0) bloom.draw(scene,camera,uniforms.tankNight.value);
+      else renderer.render(scene,camera);
       if (measuring) return {simulationMs,reversals};
     },
     dispose() {
       scene.traverse((object) => { if (object.isInstancedMesh) object.dispose(); });
       resources.dispose();
       sun.shadow.dispose();
+      // A rebuilt scene reuses this canvas and its WebGL context, including pixel-store state.
+      renderer.resetState();
       renderer.dispose();
     },
   };

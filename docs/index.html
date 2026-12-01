@@ -27,10 +27,10 @@
     "url": "https://fabiorm.github.io/lastra-deck/",
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": ["Windows 10 x64", "Windows 11 x64", "Linux x86-64"],
-    "softwareVersion": "1.6.0",
+    "softwareVersion": "1.7.0",
     "author": {"@type": "Person", "name": "Fabio Angeletti", "url": "https://github.com/FabioRM"},
     "license": "https://github.com/FabioRM/lastra-deck/blob/main/LICENSE",
-    "downloadUrl": "https://github.com/FabioRM/lastra-deck/releases/tag/v1.6.0",
+    "downloadUrl": "https://github.com/FabioRM/lastra-deck/releases/tag/v1.7.0",
     "screenshot": "https://fabiorm.github.io/lastra-deck/deck-home-1536.webp",
     "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
   }
@@ -52,15 +52,15 @@
   <main id="main">
     <section class="hero shell" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="platform">Version 1.6.0 <span aria-hidden="true">/</span> Windows and Linux</p>
+        <p class="platform">Version 1.7.0 <span aria-hidden="true">/</span> Windows and Linux</p>
         <h1 id="hero-title">Lastra Deck for<br>XENEON EDGE</h1>
-        <p>A free macro deck for the CORSAIR XENEON EDGE touchscreen. Open an app on your main monitor and its shortcuts appear on the panel. Pin a command, recall a window layout on Windows, or tap the aquarium to feed the fish.</p>
-        <div class="hero-links" id="downloads" aria-label="Lastra 1.6.0 downloads">
-          <a class="button" href="https://github.com/FabioRM/lastra-deck/releases/download/v1.6.0/Lastra-Setup-1.6.0.exe">Windows installer</a>
-          <a class="button button-secondary" href="https://github.com/FabioRM/lastra-deck/releases/download/v1.6.0/Lastra-1.6.0-linux-amd64.deb">Linux .deb</a>
-          <a class="button button-secondary" href="https://github.com/FabioRM/lastra-deck/releases/download/v1.6.0/Lastra-1.6.0-linux-x86_64.AppImage">Linux AppImage</a>
+        <p>A free macro deck for the CORSAIR XENEON EDGE touchscreen. Open an app on your main monitor and its shortcuts appear on the panel. Pin a command, recall a window layout on Windows, or tap the aquarium to feed the fish. <a href="#night-aquarium">See the new bioluminescent night aquarium</a>.</p>
+        <div class="hero-links" id="downloads" aria-label="Lastra 1.7.0 downloads">
+          <a class="button" href="https://github.com/FabioRM/lastra-deck/releases/download/v1.7.0/Lastra-Setup-1.7.0.exe">Windows installer</a>
+          <a class="button button-secondary" href="https://github.com/FabioRM/lastra-deck/releases/download/v1.7.0/Lastra-1.7.0-linux-amd64.deb">Linux .deb</a>
+          <a class="button button-secondary" href="https://github.com/FabioRM/lastra-deck/releases/download/v1.7.0/Lastra-1.7.0-linux-x86_64.AppImage">Linux AppImage</a>
         </div>
-        <p class="requirements">Windows 10 or 11 · Linux x86-64 · MIT · <a href="https://github.com/FabioRM/lastra-deck/releases/tag/v1.6.0">Release notes and checksums for v1.6.0</a> · <a href="usage-notice.html">Usage and warranty notice</a></p>
+        <p class="requirements">Windows 10 or 11 · Linux x86-64 · MIT · <a href="https://github.com/FabioRM/lastra-deck/releases/tag/v1.7.0">Release notes and checksums for v1.7.0</a> · <a href="usage-notice.html">Usage and warranty notice</a></p>
       </div>
       <figure class="deck">
         <a href="preview-home.png"><img src="deck-home-1536.webp" srcset="deck-home-768.webp 768w, deck-home-1536.webp 1536w" sizes="(max-width: 48rem) calc(100vw - 2rem), (max-width: 75rem) calc(100vw - 3rem), 72rem" width="1536" height="432" fetchpriority="high" alt="Lastra Home showing touchscreen shortcut keys, Windows audio controls, and CPU, RAM, and GPU readings."></a>
@@ -93,23 +93,36 @@
         </figure>
         <ul class="pet-guide">
           <li><h3>Place decorations in 3D</h3><p>Drag coral, rocks, and other decorations on the map or in the always-visible preview. Orbit and zoom to check their placement.</p></li>
-          <li><h3>Preview day and night live</h3><p>Switch the desktop preview and XENEON EDGE together. Adjust night brightness and animal glow independently. Leaving Settings restores the saved light cycle.</p></li>
+          <li><h3>Preview day and night live</h3><p>Switch the desktop preview and XENEON EDGE together. Adjust night brightness and bioluminescence independently. Leaving Settings restores the saved light cycle.</p></li>
           <li><h3>Feed by touch</h3><p>Tap the water to drop flakes, pellets, or bottom wafers. Fish turn toward the food and follow it as it drifts.</p></li>
         </ul>
         <figure class="pet-demo aquarium-configurator">
           <a class="feature-image" href="preview-aquarium-settings.webp"><img src="preview-aquarium-settings.webp" width="1400" height="870" loading="lazy" alt="The Aquarium settings show illustrated sliders for night brightness and glow beside the pinned 3D preview and its day and night controls."></a>
           <figcaption>Adjust the lighting beside the 3D preview. Try settings on the panel before saving.</figcaption>
         </figure>
-        <div class="pet-gallery aquarium-light-gallery">
+        <section id="night-aquarium" aria-labelledby="night-aquarium-title">
+          <h3 id="night-aquarium-title">New in 1.7.0 · The aquarium after dark</h3>
+          <p>Across seven habitats, all 53 species carry luminous markings that move with their bodies. Look for light along fin rays, jellyfish canals, shells and turtle scutes. Kelp veins, sponge openings, coral rims and decorations glow in the current. Living colonies cast colour onto nearby rocks and sand, and the water surface picks up the light. Tap to feed and watch a wave of light pass through the plankton.</p>
           <figure>
-            <a class="feature-image" href="preview-aquarium-day.webp"><img src="preview-aquarium-day.webp" width="2560" height="720" loading="lazy" alt="A daylight reef scene with fish, coral, a sunken boat and a bright sandy floor."></a>
-            <figcaption><strong>Day</strong> · Daylight preview on the XENEON EDGE</figcaption>
+            <a class="feature-image" href="aquarium-170-panel.webp"><img src="aquarium-170-panel.webp" width="2560" height="720" loading="lazy" alt="A school swims between turquoise kelp blades while pink fin rays, jellyfish and violet corals light up the canyon."></a>
+            <figcaption>Kelp forest on the XENEON EDGE, captured from the running deck.</figcaption>
+          </figure>
+          <p>In <strong>Settings → Aquarium → Circadian lighting</strong>, switch <strong>Night bioluminescence</strong> off for moonlight alone. It starts enabled and remembers your intensity when you turn it back on. Night brightness has its own slider. Preview either light on the desktop and panel, then choose <strong>Save aquarium</strong> to keep your settings across restarts and habitat changes. The preview also redraws correctly when you rebuild the habitat after a layout change.</p>
+          <div class="pet-gallery aquarium-light-gallery">
+          <figure>
+            <a class="feature-image" href="aquarium-170-daylight.webp"><img src="aquarium-170-daylight.webp" width="2560" height="720" loading="lazy" alt="Daylight reveals yellow tangs and striped reef fish above a sandy channel and stone arch."></a>
+            <figcaption>Daylight · Turquoise atoll</figcaption>
           </figure>
           <figure>
-            <a class="feature-image" href="preview-aquarium-night.webp"><img src="preview-aquarium-night.webp" width="2560" height="720" loading="lazy" alt="The same reef at night, with blue water and luminous details on small marine animals."></a>
-            <figcaption><strong>Night</strong> · Separate controls for brightness and glow</figcaption>
+            <a class="feature-image" href="aquarium-170-moon.webp"><img src="aquarium-170-moon.webp" width="2560" height="720" loading="lazy" alt="The same fish and arch in dim moonlight with the luminous markings switched off."></a>
+            <figcaption>Night · Bioluminescence off</figcaption>
           </figure>
-        </div>
+          <figure>
+            <a class="feature-image" href="aquarium-170-glow.webp"><img src="aquarium-170-glow.webp" width="2560" height="720" loading="lazy" alt="The same night scene with glowing fin rays, coral branches and light scattered across the seabed."></a>
+            <figcaption>Night · Bioluminescence on</figcaption>
+          </figure>
+          </div>
+        </section>
         <div class="pet-gallery">
           <figure>
             <a class="feature-image" href="preview-aquarium-atoll.webp"><img src="preview-aquarium-atoll.webp" width="2560" height="720" loading="lazy" alt="Reef fish swim among coral colonies and a limestone arch in shallow turquoise water."></a>
@@ -320,7 +333,7 @@
     <section class="setup shell" id="linux" aria-labelledby="linux-title">
       <div>
         <h2 id="linux-title">Set up Lastra on Linux</h2>
-        <p>Install the x86-64 Debian package with <code>sudo apt install ./Lastra-1.6.0-linux-amd64.deb</code> or run the AppImage. The Deck follows the active application on X11 and supported Wayland desktops.</p>
+        <p>Install the x86-64 Debian package with <code>sudo apt install ./Lastra-1.7.0-linux-amd64.deb</code> or run the AppImage. The Deck follows the active application on X11 and supported Wayland desktops.</p>
       </div>
       <ol>
         <li><strong>GNOME.</strong> Install the Lastra GNOME extension ZIP from the release, enable it, and install the GNOME Remote Desktop portal.</li>

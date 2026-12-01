@@ -23,10 +23,13 @@ class AquariumSettings {
       this.lightingPreview = null;
     } else {
       if ((value?.mode !== 'day' && value?.mode !== 'night')
-        || !Number.isFinite(value.nightBrightness) || !Number.isFinite(value.glowIntensity)) {
+        || !Number.isFinite(value.nightBrightness) || !Number.isFinite(value.glowIntensity)
+        || (value.nightBioluminescence !== undefined && typeof value.nightBioluminescence !== 'boolean')) {
         throw new Error('Invalid aquarium lighting preview.');
       }
-      this.lightingPreview = { mode: value.mode, ...normalizeNightLighting(value) };
+      this.lightingPreview = { mode: value.mode, ...normalizeNightLighting({
+        ...value, nightBioluminescence: value.nightBioluminescence ?? this.current.nightBioluminescence,
+      }) };
     }
     return this.lightingPreview;
   }

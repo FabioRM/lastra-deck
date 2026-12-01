@@ -3,6 +3,7 @@ import { placeInstances, placeMesh, waterLit } from './aquarium-materials.mjs';
 import { makeAlgaePatch, makeSpongePatch } from './aquarium-growth.mjs';
 import { makeMusselBed } from './aquarium-molluscs.mjs';
 import { makeCoralThicket } from './aquarium-habitat.mjs';
+import { HABITAT_LIGHT } from './aquarium-habitat-light.mjs';
 
 const HORIZONTAL_LIMIT = .88;
 const FRONT = 5.5;
@@ -25,10 +26,10 @@ export function decorationCoordinates(x, z, width) {
 export function makeDecorations(scene, resources, uniforms, floorAt, width, decorations, random, quality, obstacles) {
   const vents = [], nodes = [];
   if (!decorations.length) return { vents, nodes };
-  const stone = waterLit(resources,uniforms,{color:'#fff',roughness:.91},{grain:'rock'});
-  const wood = waterLit(resources,uniforms,{color:'#725c48',roughness:.96,side:THREE.DoubleSide},{grain:'rock'});
-  const iron = waterLit(resources,uniforms,{color:'#686953',roughness:.78,metalness:.32},{grain:'organic'});
-  const clay = waterLit(resources,uniforms,{color:'#a76b53',roughness:.83,side:THREE.DoubleSide},{grain:'organic'});
+  const stone = waterLit(resources,uniforms,{color:'#fff',roughness:.91},{grain:'rock',nightPattern:HABITAT_LIGHT.stone});
+  const wood = waterLit(resources,uniforms,{color:'#725c48',roughness:.96,side:THREE.DoubleSide},{grain:'rock',nightPattern:HABITAT_LIGHT.wood});
+  const iron = waterLit(resources,uniforms,{color:'#686953',roughness:.78,metalness:.32},{grain:'organic',nightPattern:HABITAT_LIGHT.stone});
+  const clay = waterLit(resources,uniforms,{color:'#a76b53',roughness:.83,side:THREE.DoubleSide},{grain:'organic',nightPattern:HABITAT_LIGHT.pottery});
   const pebble = resources.keep(new THREE.IcosahedronGeometry(1,2));
   const box = resources.keep(new THREE.BoxGeometry(1,1,1));
   const branch = (group, points, radius, material = wood) => {
@@ -79,7 +80,7 @@ export function makeDecorations(scene, resources, uniforms, floorAt, width, deco
   }
 
   function wreck(group) {
-    const lightWood=waterLit(resources,uniforms,{color:'#8b7658',roughness:.94,side:THREE.DoubleSide},{grain:'rock'});
+    const lightWood=waterLit(resources,uniforms,{color:'#8b7658',roughness:.94,side:THREE.DoubleSide},{grain:'rock',nightPattern:HABITAT_LIGHT.wood});
     placeMesh(group,resources.keep(hullGeometry()),wood,0,0,0);
     group.rotation.x=.22;
     for (let i=0; i<8; i++) {
@@ -136,7 +137,8 @@ export function makeDecorations(scene, resources, uniforms, floorAt, width, deco
       : [[0,0],[.33,0],[.51,.21],[.69,.54],[.64,.88],[.40,1.13],[.33,1.22],[.35,1.34],[.27,1.36],[.25,1.22],[.49,.70],[.47,.19],[0,.12]];
     const geometry=resources.keep(new THREE.LatheGeometry(profile.map(([x,y])=>new THREE.Vector2(x,y)),26));
     const count=sponge?7:1;
-    const material=sponge ? waterLit(resources,uniforms,{color:'#b78363',roughness:.9,side:THREE.DoubleSide},{grain:'organic'}) : clay;
+    const material=sponge ? waterLit(resources,uniforms,{color:'#b78363',roughness:.9,side:THREE.DoubleSide},
+      {grain:'organic',nightPattern:HABITAT_LIGHT.sponge}) : clay;
     for (let i=0;i<count;i++) {
       const size=sponge?.38+random()*.63:1.13;
       const angle=i*2.4;

@@ -35,11 +35,11 @@ The deck comes with 14 themes and five quick looks. [Deck look](docs/deck-look.m
 
 ## Getting started
 
-Download Lastra 1.6.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v1.6.0/Lastra-Setup-1.6.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v1.6.0/Lastra-1.6.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v1.6.0/Lastra-1.6.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v1.6.0)
+Download Lastra 1.7.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v1.7.0/Lastra-Setup-1.7.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v1.7.0/Lastra-1.7.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v1.7.0/Lastra-1.7.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v1.7.0)
 
 Set the XENEON EDGE to **Extend these displays** in Windows Display settings. The panel runs at 2560 × 720 in landscape and 720 × 2560 in portrait.
 
-**Install the app.** Run `Lastra-Setup-1.6.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
+**Install the app.** Run `Lastra-Setup-1.7.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
 
 **Run from source.** Install **Node.js 22.12.0 or later**, as required by the Electron installer, then run these commands from the project directory. Source runs never check for updates. To build the installer yourself, see [Releasing](docs/releasing.md).
 
@@ -94,6 +94,8 @@ The tank can follow local daylight or your own dawn and dusk schedule. Animation
 Open **Settings → Aquarium** to try your changes on the desktop. The 3D preview stays visible while you scroll the controls. Start with `npm run dev -- --settings` when the XENEON EDGE is disconnected. Use **Feed the aquarium** to try feeding, then choose **Save aquarium** to apply the setup to the deck.
 
 The Aquarium settings include snapshots of the habitats and visual examples beside the sliders. Drag a decoration on the overhead map or in the 3D preview. Both views update as you move it. Drag the water to orbit the tank, scroll or use **−** and **+** to zoom, and choose **Reset view** to return to the front.
+
+Under **Circadian lighting**, **Night bioluminescence** lights the markings of all 53 species, the leaf veins, corals and sponges. Nearby rocks and sand catch their colours, and plankton flashes when you tap to feed. The effect starts enabled. Switch it off for a moonlit tank and switch it back on to restore your chosen intensity. [Compare the lighting modes](https://fabiorm.github.io/lastra-deck/#night-aquarium)
 
 Adjust **Night brightness** and **Glow intensity** independently. **Day** and **Night** change the desktop preview and the XENEON EDGE together. Moving either night slider switches both previews to **Night**. Choose **Live cycle** or leave the Aquarium settings to restore the panel’s previous view and saved light schedule. **Save aquarium** keeps the values.
 

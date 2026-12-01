@@ -289,13 +289,14 @@
               <label class="field"><span>Day brightness <output data-aquarium-range="brightness"></output></span>
                 <input name="brightness" type="range" min="35" max="145"></label>
             </div>
+            <label class="check"><input name="nightBioluminescence" type="checkbox" aria-describedby="aquarium-panel-light-help">Night bioluminescence</label>
             <div class="aquarium-options">
               <label class="field"><span>Night brightness <output data-aquarium-range="nightBrightness"></output></span>
                 <input name="nightBrightness" type="range" min="20" max="200" aria-describedby="aquarium-panel-light-help"></label>
               <label class="field"><span>Glow intensity <output data-aquarium-range="glowIntensity"></output></span>
                 <input name="glowIntensity" type="range" min="0" max="200" aria-describedby="aquarium-panel-light-help"></label>
             </div>
-            <p id="aquarium-panel-light-help" class="muted">Day, Night and the night sliders update the XENEON EDGE preview. Save to keep the values.</p>
+            <p id="aquarium-panel-light-help" class="muted">The night controls preview your changes on the XENEON EDGE. Save to keep them.</p>
             <div class="deck-settings-fields">
               <label class="field">Sunrise<input name="dawn" type="time" required></label>
               <label class="field">Sunset<input name="dusk" type="time" required></label>

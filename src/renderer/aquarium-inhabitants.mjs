@@ -3,6 +3,7 @@ import { floorAt } from './aquarium-habitat.mjs';
 import { placeInstances, placeMesh, waterLit } from './aquarium-materials.mjs';
 import { makeMollusc } from './aquarium-molluscs.mjs';
 import { aquariumInvertebrateMotion } from './aquarium-invertebrate-motion.mjs';
+import { addFaunaEmission } from './aquarium-fauna-glow.mjs';
 
 const CRUSTACEANS = {
   cleaner: { body:'#dd704e', edge:'#ffeae5', shrimp:true },
@@ -19,13 +20,27 @@ const CRUSTACEANS = {
 };
 const BOTTOM_DWELLERS = ['star','urchin','nerite','turbo','conch','cowrie','nudibranch','clam','scallop',
   'octopus','cuttlefish','cucumber','featherStar','mussel','oyster'];
-const NIGHT_COLORS = { star:'#63e1e0', cleaner:'#b6f0ff', cherry:'#ff9478', blueShrimp:'#83c8ff' };
+const NIGHT_COLORS = { star:'#75ffe4', cleaner:'#8cf7ff', cherry:'#ff89b6', blueShrimp:'#789eff',
+  pistol:'#d596ff', hermit:'#75eac7', kelpCrab:'#8ce8af', porcelain:'#bad9ff', emerald:'#59f1bd',
+  lobster:'#cb88f8', crayfish:'#64dffa', pomPom:'#f59dd6' };
 const UP = new THREE.Vector3(0,1,0);
 const curve = (points) => new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
 
-function line(parent, resources, coordinates, color, opacity = 1) {
+function strandMaterial(resources, uniforms, color, nightColor, opacity) {
+  const material=resources.keep(new THREE.LineBasicMaterial({ color,opacity,transparent:opacity<1,depthWrite:opacity===1 }));
+  material.onBeforeCompile=(shader)=>{
+    Object.assign(shader.uniforms,uniforms,{strandTint:{value:new THREE.Color(nightColor)}});
+    shader.fragmentShader='uniform float tankNight; uniform float tankLight; uniform vec3 strandTint;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',/* glsl */`
+        #include <color_fragment>
+        diffuseColor.rgb=diffuseColor.rgb*(.18+.82*tankLight)+strandTint*tankNight*1.52;
+      `);
+  };
+  return material;
+}
+
+function line(parent, resources, coordinates, material) {
   const geometry = resources.keep(new THREE.BufferGeometry().setFromPoints(coordinates.map((v) => new THREE.Vector3(...v))));
-  const material = resources.keep(new THREE.LineBasicMaterial({ color, opacity, transparent: opacity < 1, depthWrite: opacity === 1 }));
   const object = new THREE.Line(geometry,material);
   parent.add(object);
   return object;
@@ -47,6 +62,11 @@ function shell(resources, uniforms, color, markings) {
       float striae=sin(spiral+sin(a*12.+p.y*5.)*.45);
       float ridges=smoothstep(.18,.57,striae)* ${markings.toFixed(3)};
       diffuseColor.rgb *= 1.04 - ridges + sin(spiral*2.3)*.10;
+    `);
+    addFaunaEmission(shader,uniforms,/* glsl */`
+      float crest=smoothstep(.72,.98,striae);
+      vec3 nacre=mix(vec3(.12,1.26,.85),vec3(.32,.43,1.35),.5+.5*cos(a+p.y*2.9));
+      totalEmissiveRadiance+=faunaNight*crest*nacre;
     `);
   };
   return material;
@@ -70,15 +90,21 @@ function smallParts(resources, uniforms, random) {
     bevelSize:.033, bevelThickness:.037, bevelSegments:3, steps:1 }));
   starGeometry.rotateX(-Math.PI/2);
   function pigment(color, options = {}) {
-    const key=options.emissive ? `${color}/${options.emissive}` : color;
+    const key=options.emissive ? `${color}/${options.emissive}/${options.emissiveIntensity}` : color;
     if (!styles.has(key)) styles.set(key,waterLit(resources,uniforms,{ color,roughness:.64,...options },
       { grain:'organic',nightGlow:Boolean(options.emissive) }));
+    return styles.get(key);
+  }
+  const luminous=(color,emissive,emissiveIntensity=1.6)=>pigment(color,{emissive,emissiveIntensity});
+  function strand(color,nightColor,opacity=1) {
+    const key=`strand/${color}/${nightColor}/${opacity}`;
+    if (!styles.has(key)) styles.set(key,strandMaterial(resources,uniforms,color,nightColor,opacity));
     return styles.get(key);
   }
   const eyes=pigment('#141d21',{ roughness:.22 });
   const sandShadow=resources.keep(new THREE.MeshBasicMaterial({ color:'#202e32', opacity:.35, transparent:true, depthWrite:false }));
   const shadowDisc=resources.keep(new THREE.CircleGeometry(1,18).rotateX(-Math.PI/2));
-  return { hull, pebble, limb, tip, thinTail, starGeometry, pigment, eyes, random, shadowDisc, sandShadow };
+  return { hull, pebble, limb, tip, thinTail, starGeometry, pigment, luminous, strand, eyes, random, shadowDisc, sandShadow };
 }
 
 function bottomAnimal(parent, parts, resources, uniforms, id) {
@@ -97,7 +123,7 @@ function bottomAnimal(parent, parts, resources, uniforms, id) {
           color:j%2 ? '#e7a572' : '#e3b374' });
       }
     }
-    placeInstances(parent,pebble,pigment('#ffffff',{emissive:NIGHT_COLORS.star,emissiveIntensity:.92}),markings);
+    placeInstances(parent,pebble,parts.luminous('#ffffff',NIGHT_COLORS.star,2.1),markings);
     return (t,_day,feeding) => { parent.rotation.x=.025*Math.sin(t*.8)+(feeding ? .045 : 0); };
   }
   if (id==='urchin') {
@@ -112,7 +138,20 @@ function bottomAnimal(parent, parts, resources, uniforms, id) {
       spines.push({position:[end.x,.19+end.y,end.z],scale:[needle,length,needle],
         quaternion:new THREE.Quaternion().setFromUnitVectors(UP,direction),color:i%4===0?'#8d596e':'#534656'});
     }
-    placeInstances(parent,tip,pigment('#ffffff'),spines);
+    const needles=waterLit(resources,uniforms,{color:'#fff',roughness:.65},{grain:'organic'});
+    const base=needles.onBeforeCompile;
+    needles.customProgramCacheKey=()=>'aquarium-urchin-spines';
+    needles.onBeforeCompile=(shader)=>{
+      base(shader);
+      shader.vertexShader='varying float spineHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n spineHeight=position.y;');
+      shader.fragmentShader='varying float spineHeight;\n'+shader.fragmentShader;
+      addFaunaEmission(shader,uniforms,/* glsl */`
+        float tip=smoothstep(.03,.38,spineHeight), ring=1.-smoothstep(.028,.075,abs(spineHeight+.12));
+        totalEmissiveRadiance+=faunaNight*(vec3(.58,.27,1.44)*tip+vec3(.22,.91,1.3)*ring);
+      `);
+    };
+    placeInstances(parent,tip,needles,spines);
     return (t) => { parent.rotation.z=.027*Math.sin(t*.47); };
   }
   const body=placeMesh(parent,hull,pigment('#878879'),.085,.111,0,.31,.081,.128);
@@ -122,7 +161,7 @@ function bottomAnimal(parent, parts, resources, uniforms, id) {
     const group=new THREE.Group();
     group.position.set(.272,.176,.065*side);
     parent.add(group);
-    line(group,resources,[[0,0,0],[.11,.068,.023*side],[.142,.122,.061*side]],'#c5aa85');
+    line(group,resources,[[0,0,0],[.11,.068,.023*side],[.142,.122,.061*side]],parts.strand('#c5aa85','#90d9ff'));
     placeMesh(group,hull,eyes,.13,.11,.055*side,.022);
     return group;
   });
@@ -142,7 +181,7 @@ function crustacean(parent, parts, resources, uniforms, id) {
   const { body:bodyColor, edge:edgeColor, shrimp, claws, large } = CRUSTACEANS[id];
   const hermit=id==='hermit';
   const back=pigment(bodyColor);
-  const edge=NIGHT_COLORS[id] ? pigment(edgeColor,{emissive:NIGHT_COLORS[id],emissiveIntensity:.49}) : pigment(edgeColor);
+  const edge=parts.luminous(edgeColor,NIGHT_COLORS[id]);
   const scale=shrimp?.78:1;
   const body=placeMesh(parent,hull,back,0,.228,0,large?.36:shrimp?.255:.31,shrimp?.122:.146,large?.20:shrimp?.135:.244);
   let tailFan;
@@ -174,7 +213,7 @@ function crustacean(parent, parts, resources, uniforms, id) {
       tiles.push({position:[Math.cos(angle)*r*.283,.27+Math.sqrt(1-r*r)*.099,Math.sin(angle)*r*.21],
         scale:[ratio,.018,ratio],color:id==='porcelain'?(i%3===0?'#936b5a':'#ded3b1'):edgeColor});
     }
-    placeInstances(parent,hull,pigment('#fff'),tiles);
+    placeInstances(parent,hull,parts.luminous('#fff',NIGHT_COLORS[id],1.2),tiles);
   }
   for (const side of [-1,1]) {
     placeMesh(parent,hull,eyes,shrimp?.20:.235,.30,side*(shrimp?.105:.155),shrimp?.037:.048);
@@ -185,8 +224,8 @@ function crustacean(parent, parts, resources, uniforms, id) {
     whisker.position.set(.203,.282,side*.077);
     parent.add(whisker);
     line(whisker,resources,curve([[0,0,0],[.26,.12,side*.13],[.42,.28,side*.26],[.67,.38,side*.43]]).getPoints(13).map((q)=>q.toArray()),
-      id==='cleaner'?'#ffefe2':'#deaa89',.84);
-    line(whisker,resources,[[0,0,0],[.25,.03,side*.098],[.54,.14,side*.22]],'#e6bd87',.75);
+      parts.strand(id==='cleaner'?'#ffefe2':'#deaa89',NIGHT_COLORS[id],.84));
+    line(whisker,resources,[[0,0,0],[.25,.03,side*.098],[.54,.14,side*.22]],parts.strand('#e6bd87',NIGHT_COLORS[id],.75));
     whiskers.push(whisker);
   }
   const clawGroups=[];
@@ -209,7 +248,7 @@ function crustacean(parent, parts, resources, uniforms, id) {
         frond.push({position:[.40+(pompoms?.035:.087)*Math.cos(a),.058+r*Math.sin(a),.06*side+r*Math.cos(a)],
           scale:[pompoms?.054:.082,.011,.011],rotation:[0,a,.69*Math.sin(a)],color:i%2?'#d9ac86':'#ebbaae'});
       }
-      placeInstances(arm,hull,pigment('#fff'),frond);
+      placeInstances(arm,hull,parts.luminous('#fff',NIGHT_COLORS[id]),frond);
     }
     clawGroups.push(arm);
   }
@@ -264,10 +303,27 @@ function makeJellies(scene, resources, uniforms, random, count, width, movement)
   const bell=resources.keep(new THREE.SphereGeometry(1,26,16,0,Math.PI*2,0,Math.PI*.57));
   const ring=resources.keep(new THREE.TorusGeometry(1,.014,6,40).rotateX(Math.PI/2));
   const blob=resources.keep(new THREE.TorusGeometry(.19,.035,8,24,Math.PI*1.65).rotateX(Math.PI/2));
-  const membrane=resources.keep(new THREE.MeshPhysicalMaterial({ color:'#a4cdd9', emissive:'#557eab', emissiveIntensity:.18,
+  const membrane=resources.keep(new THREE.MeshPhysicalMaterial({ color:'#a4cdd9',
     roughness:.42, metalness:0, clearcoat:.6, transparent:true, opacity:.56, side:THREE.DoubleSide, depthWrite:false }));
-  const rim=resources.keep(new THREE.MeshBasicMaterial({ color:'#d1f6ff', transparent:true, opacity:.49, depthWrite:false }));
-  const organs=resources.keep(new THREE.MeshBasicMaterial({ color:'#ccaad9', transparent:true, opacity:.52, depthWrite:false }));
+  membrane.onBeforeCompile=(shader)=>{
+    Object.assign(shader.uniforms,uniforms);
+    shader.vertexShader='varying vec3 bellPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n bellPoint=position;');
+    shader.fragmentShader='varying vec3 bellPoint; uniform float tankTime;\n'+shader.fragmentShader;
+    addFaunaEmission(shader,uniforms,/* glsl */`
+      float a=atan(bellPoint.z,bellPoint.x+.00001), radius=length(bellPoint.xz);
+      float canal=pow(.5+.5*cos(a*8.+sin(radius*8.)*.23),8.)*smoothstep(.08,.38,radius);
+      float wave=1.-smoothstep(.065,.24,abs(fract(radius*.85-tankTime*.19)-.5));
+      vec3 vein=mix(vec3(.40,.27,1.64),vec3(.04,1.40,1.23),radius);
+      totalEmissiveRadiance+=faunaNight*(vein*canal*(.9+.9*wave)+vec3(.20,.24,.63)*wave*.32);
+    `);
+  };
+  const tissue=(color,emissive,emissiveIntensity,opacity)=>waterLit(resources,uniforms,
+    {color,emissive,emissiveIntensity,transparent:true,opacity,depthWrite:false,roughness:.48},{nightGlow:true});
+  const rim=tissue('#d1f6ff','#71f9fc',2.2,.65);
+  const organs=tissue('#ccaad9','#ef83ee',2.1,.65);
+  const oralArms=tissue('#a4cdd9','#9b9eff',1.25,.57);
+  const filaments=strandMaterial(resources,uniforms,'#c3e8f2','#99e8ff',.41);
   for (let i=0;i<count;i++) {
     const object=new THREE.Group();
     const scale=.48+random()*.38;
@@ -293,8 +349,8 @@ function makeJellies(scene, resources, uniforms, random, count, width, movement)
       });
       if (j<4) {
         const appendage=resources.keep(new THREE.TubeGeometry(curve(trace),21,.026,5));
-        placeMesh(pendulum,appendage,membrane,0,0,0);
-      } else line(pendulum,resources,trace,'#c3e8f2',.41);
+        placeMesh(pendulum,appendage,oralArms,0,0,0);
+      } else line(pendulum,resources,trace,filaments);
       tentacles.push(pendulum);
     }
     const offset=random()*Math.PI*2, x=(i/Math.max(1,count-1)*1.12-.56)*width;
@@ -311,7 +367,6 @@ function makeJellies(scene, resources, uniforms, random, count, width, movement)
     };
     movement.add('jelly',object,pose,null,x,-3.22-i%4*1.2);
   }
-  return () => { membrane.emissiveIntensity=.18+.64*(uniforms.tankNight?.value ?? 0); };
 }
 
 export function makeRays(scene, resources, uniforms, random, count) {
@@ -358,6 +413,14 @@ export function makeRays(scene, resources, uniforms, random, count) {
         diffuseColor.rgb *= .82 + .21*sin(rayPoint.z*9.+rayPoint.x*4.);
         diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.035,.27,.52),dotBody*.95);
       `);
+      addFaunaEmission(shader,uniforms,/* glsl */`
+        float span=clamp(abs(rayPoint.z)/1.46,0.,1.);
+        float leading=-.47*span-.13*sin(span*3.)+.82*pow(1.-span,.52);
+        float ridge=1.-smoothstep(.019,.065,abs(rayPoint.x-leading+.045));
+        float ocellus=1.-smoothstep(.057,.14,abs(d-.18));
+        vec3 blue=mix(vec3(.24,.43,1.58),vec3(.03,1.32,1.17),span);
+        totalEmissiveRadiance+=faunaNight*blue*(ridge+ocellus*(.70+.30*cos(sampleCell.y*1.71)));
+      `);
     };
     return material;
   }
@@ -376,61 +439,9 @@ export function makeRays(scene, resources, uniforms, random, count) {
   });
 }
 
-function nightHalos(resources, uniforms) {
-  const halos=[], materials=new Map();
-  const geometry=resources.keep(new THREE.PlaneGeometry(1,1));
-  return {
-    add(node,id) {
-      const color=NIGHT_COLORS[id];
-      if (!color) return;
-      if (!materials.has(color)) materials.set(color,resources.keep(new THREE.ShaderMaterial({
-        uniforms:{ tint:{value:new THREE.Color(color)}, tankNight:uniforms.tankNight, tankTime:uniforms.tankTime },
-        transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-        vertexShader:/* glsl */`
-          varying vec2 haloUv;
-          varying float glowDistance;
-          varying float phase;
-          void main() {
-            vec4 point=modelViewMatrix*vec4(0.,0.,0.,1.);
-            haloUv=uv*2.-1.;
-            glowDistance=-point.z;
-            phase=modelMatrix[3].x*.81+modelMatrix[3].z*.52;
-            point.xy+=position.xy*vec2(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz));
-            gl_Position=projectionMatrix*point;
-          }
-        `,
-        fragmentShader:/* glsl */`
-          uniform vec3 tint;
-          uniform float tankNight;
-          uniform float tankTime;
-          varying vec2 haloUv;
-          varying float glowDistance;
-          varying float phase;
-          void main() {
-            float radius=dot(haloUv,haloUv);
-            float halo=exp(-radius*4.5)*(1.-smoothstep(.36,1.,radius));
-            float pulse=.86+.14*sin(tankTime*1.21+phase);
-            gl_FragColor=vec4(tint,halo*tankNight*pulse*.21*exp(-glowDistance*.018));
-            #include <colorspace_fragment>
-          }
-        `,
-      })));
-      const star=id==='star';
-      const halo=placeMesh(node,geometry,materials.get(color),star ? 0 : -.23,star ? .13 : .24,0,star ? 1.72 : 1.42,star ? .91 : .77,1);
-      halo.visible=false;
-      halos.push(halo);
-    },
-    refresh() {
-      const visible=(uniforms.tankNight?.value ?? 0)>.01;
-      for (const halo of halos) halo.visible=visible;
-    },
-  };
-}
-
 export function makeInhabitants(scene, resources, uniforms, settings, random, width, rocks, food, options) {
   const parts=smallParts(resources,uniforms,random);
   const movement=aquariumInvertebrateMotion(random,width,rocks,food,options);
-  const glow=nightHalos(resources,uniforms);
   const anchored=[];
   let population=0;
   for (const [kind,list] of [['crustacean',Object.keys(CRUSTACEANS)],['bottom',BOTTOM_DWELLERS]]) for (const id of list) {
@@ -442,7 +453,6 @@ export function makeInhabitants(scene, resources, uniforms, settings, random, wi
       const pose=kind==='crustacean' ? crustacean(node,parts,resources,uniforms,id)
         : ['star','urchin','nerite'].includes(id) ? bottomAnimal(node,parts,resources,uniforms,id)
           : makeMollusc(node,parts,resources,uniforms,id);
-      glow.add(node,id);
       const shadow=placeMesh(node,parts.shadowDisc,parts.sandShadow,0,-.016,0,id==='star'?.35:.28,1,.22);
       const bank=rocks[(i*2+population)%rocks.length] ?? {x:0,z:-4,size:0};
       const sign=population++%2 ? 1 : -1;
@@ -456,10 +466,8 @@ export function makeInhabitants(scene, resources, uniforms, settings, random, wi
     }
   }
 
-  const lightJellies=makeJellies(scene,resources,uniforms,random,settings.stock.jelly,width,movement);
+  makeJellies(scene,resources,uniforms,random,settings.stock.jelly,width,movement);
   return (time,delta,day) => {
-    glow.refresh();
-    lightJellies?.();
     const feeding=food.active();
     for (const animal of anchored) {
       const {node,pose,phase}=animal;

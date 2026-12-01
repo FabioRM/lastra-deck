@@ -1,5 +1,6 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { placeInstances, placeMesh, waterLit } from './aquarium-materials.mjs';
+import { HABITAT_LIGHT } from './aquarium-habitat-light.mjs';
 
 const ALGAE_COLOURS = {
   kelp: ['#887545','#69754a','#504d32'],
@@ -8,7 +9,7 @@ const ALGAE_COLOURS = {
 };
 
 function algaeGeometry(kind, random) {
-  const positions=[], colors=[], indices=[];
+  const positions=[], colors=[], uvs=[], indices=[];
   const palette=ALGAE_COLOURS[kind].map(value=>new THREE.Color(value));
   const colour=new THREE.Color();
   function ribbon(rootX, rootY, rootZ, angle, height, breadth, curl, index) {
@@ -24,6 +25,7 @@ function algaeGeometry(kind, random) {
         const side=2*j/(cross-1)-1;
         const frill=wide*((1-side*side)*.18+side*.24*Math.sin(t*24+index));
         positions.push(rootX+dx*arc-dz*side*wide,y+frill,rootZ+dz*arc+dx*side*wide);
+        uvs.push(j/(cross-1),t);
         colour.copy(palette[index%3]).multiplyScalar(.68 + t*.48 + .15*(1-Math.abs(side))
           + .10*Math.sin(t*46+side*.6+index));
         colors.push(colour.r,colour.g,colour.b);
@@ -50,6 +52,7 @@ function algaeGeometry(kind, random) {
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs,2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
@@ -57,7 +60,7 @@ function algaeGeometry(kind, random) {
 
 function algaeMaterial(resources, uniforms, kind) {
   return waterLit(resources,uniforms,{color:'#fff',roughness:.78,side:THREE.DoubleSide,vertexColors:true},
-    {grain:'organic',sway:kind==='kelp'?.143:.245});
+    {grain:'organic',sway:kind==='kelp'?.143:.245,nightPattern:HABITAT_LIGHT.leaf});
 }
 
 export function makeAlgaePatch(scene,resources,uniforms,random,kind) {
@@ -75,7 +78,7 @@ function growSites(random, visibleWidth, floor, banks, amount) {
   });
 }
 
-export function makeSeaweed(scene,resources,uniforms,random,settings,banks,visibleWidth,floor) {
+export function makeSeaweed(scene,resources,uniforms,random,settings,banks,visibleWidth,floor,addLight) {
   const amount=Math.round(settings.algaeDensity*(settings.quality==='eco'?.30:.48));
   if (!amount) return;
   const types=settings.algae==='mixed' ? ['green','red','kelp','green','red'] : [settings.algae];
@@ -84,6 +87,7 @@ export function makeSeaweed(scene,resources,uniforms,random,settings,banks,visib
     const kind=types[i%types.length];
     const base=kind==='kelp' ? .32 : .66;
     const size=base+random()*(kind==='kelp'?.43:.47);
+    addLight?.(position[0],position[2],.80+size*(kind==='kelp'?3.4:2.55),.32,kind==='red'?'red':'leaf');
     const tint=['#fff8e7','#c8cbb3','#d7ded0','#f2e6bc'][i%4];
     const group=batches.get(kind) ?? [];
     group.push({position,scale:[size*(.8+random()*.28),size,size],rotation:[0,random()*6.28,0],color:tint});
@@ -131,11 +135,11 @@ function addSpongeCluster(target, random, type, position, size, palette, floor) 
 export function makeSpongePatch(scene,resources,uniforms,random,type) {
   const instances=[];
   addSpongeCluster(instances,random,type,[0,0,0],1.28,['#d99d65','#c37c56','#d89c80']);
-  const material=waterLit(resources,uniforms,{color:'#fff',roughness:.88,side:THREE.DoubleSide},{grain:'sponge'});
+  const material=waterLit(resources,uniforms,{color:'#fff',roughness:.88,side:THREE.DoubleSide},{grain:'sponge',nightPattern:HABITAT_LIGHT.sponge});
   placeInstances(scene,resources.keep(spongeShape(type)),material,instances);
 }
 
-export function makeSponges(scene,resources,uniforms,random,settings,banks,visibleWidth,floor) {
+export function makeSponges(scene,resources,uniforms,random,settings,banks,visibleWidth,floor,addLight) {
   const amount=Math.round(settings.spongeDensity*(settings.quality==='eco'?.14:.25));
   if (!amount) return;
   const types=settings.spongeStyle==='mixed' ? ['tube','barrel','fan'] : [settings.spongeStyle];
@@ -143,8 +147,9 @@ export function makeSponges(scene,resources,uniforms,random,settings,banks,visib
   const hues=[['#e0aa66','#bb8457','#dfad81'],['#a57591','#be8892','#d7a092'],['#bc775c','#a67069','#d89470']];
   for (const [i,position] of growSites(random,visibleWidth,floor,banks,amount).entries()) {
     const type=types[i%types.length], scale=.44+random()*.74;
+    addLight?.(position[0],position[2],.7+scale*2.1,.35);
     addSpongeCluster(groups[type],random,type,position,scale,hues[i%hues.length],floor);
   }
-  const material=waterLit(resources,uniforms,{color:'#fff',roughness:.88,side:THREE.DoubleSide},{grain:'sponge'});
+  const material=waterLit(resources,uniforms,{color:'#fff',roughness:.88,side:THREE.DoubleSide},{grain:'sponge',nightPattern:HABITAT_LIGHT.sponge});
   for (const [kind,group] of Object.entries(groups)) placeInstances(scene,resources.keep(spongeShape(kind)),material,group);
 }

@@ -1,6 +1,7 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { placeMesh, waterLit } from './aquarium-materials.mjs';
 import { fishContact, fishContactsOverlap, poseFishContact } from './aquarium-fish-contact.mjs';
+import { addFaunaEmission } from './aquarium-fauna-glow.mjs';
 
 export function turtlePass(time, mode, index) {
   const elapsed = time - 1.8 - index*8.3;
@@ -36,6 +37,14 @@ function shellMaterial(resources, uniforms, hawksbill) {
       float gloss=.72+.31*shade+.10*lines;
       diffuseColor.rgb *= gloss * mix(vec3(1.),vec3(.43,.40,.35),seam*.86);
       diffuseColor.rgb += ${hawksbill ? 'vec3(.12,.058,.018)' : 'vec3(.044,.044,.018)'}*smoothstep(.69,.95,shade)*(1.-seam);
+    `);
+    addFaunaEmission(shader,uniforms,/* glsl */`
+      float innerRim=(1.-smoothstep(.016,.047,abs(edge-.36)))*smoothstep(.19,.62,shade);
+      float growthRing=(1.-smoothstep(.012,.036,abs(edge-.22)))*smoothstep(.58,.85,shade);
+      vec3 crest=${hawksbill ? 'vec3(.49,.26,1.37)' : 'vec3(.07,1.16,.77)'};
+      vec3 enamel=${hawksbill ? 'vec3(.96,.24,.68)' : 'vec3(.12,.69,1.36)'};
+      float pulse=.9+.1*sin(tankTime*.65+cell.x*.61+cell.y*.92);
+      totalEmissiveRadiance+=faunaNight*pulse*(crest*seam*.85+enamel*(innerRim+growthRing*.6));
     `);
   };
   return material;

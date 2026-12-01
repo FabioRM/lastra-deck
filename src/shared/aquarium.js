@@ -136,6 +136,7 @@
   function normalizeNightLighting(value, brightness = 100) {
     return {
       nightBrightness: bounded(value.nightBrightness, 20, 200, brightness),
+      nightBioluminescence: value.nightBioluminescence !== false,
       glowIntensity: bounded(value.glowIntensity, 0, 200, Math.round(Math.sqrt(brightness / 100) * 100)),
     };
   }

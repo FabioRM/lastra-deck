@@ -1183,7 +1183,7 @@ function setAquariumLightingPreview(value) {
     || !win.isVisible() || win.isMinimized() || !editor?.isVisible() || editor.isMinimized())) return false;
   const current = aquarium.previewLighting(value);
   if (current?.mode !== before?.mode || current?.nightBrightness !== before?.nightBrightness
-    || current?.glowIntensity !== before?.glowIntensity) {
+    || current?.glowIntensity !== before?.glowIntensity || current?.nightBioluminescence !== before?.nightBioluminescence) {
     send('deck:aquarium-lighting-preview', current);
   }
   if (Boolean(before) !== Boolean(current)) {

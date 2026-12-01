@@ -1,5 +1,6 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { placeInstances, placeMesh, waterLit } from './aquarium-materials.mjs';
+import { addFaunaEmission } from './aquarium-fauna-glow.mjs';
 
 const UP = new THREE.Vector3(0,1,0);
 const vector = (p) => new THREE.Vector3(...p);
@@ -34,6 +35,11 @@ function snail(node, parts, resources, uniforms, id) {
       float band=sin(a*10.+shellLocal.y*26.);
       float spots=sin(a*21.+shellLocal.y*4.)*cos(shellLocal.y*25.+a*4.);
       diffuseColor.rgb *= ${cowrie ? '1.1-.78*smoothstep(.48,.75,spots)' : '.91+.17*band+.13*spots'};
+    `);
+    addFaunaEmission(shader,uniforms,/* glsl */`
+      float growth=${cowrie ? '1.-smoothstep(.06,.23,abs(spots-.57))' : 'smoothstep(.66,.95,band)'};
+      vec3 nacre=mix(vec3(.09,1.26,.78),vec3(.27,.44,1.39),.5+.5*cos(a+shellLocal.y*5.));
+      totalEmissiveRadiance+=nacre*growth*faunaNight;
     `);
   };
   if (cowrie) {
@@ -99,8 +105,8 @@ function bivalve(node, parts, resources, uniforms, id) {
   const shellColour=mussel ? '#424c60' : oyster ? '#9b8b75' : scallop ? '#b98765' : '#b2a186';
   const shellMat=waterLit(resources,uniforms,{color:shellColour,roughness:mussel?.53:.74,side:THREE.DoubleSide},{grain:'organic'});
   const mantleColour=mussel||oyster ? '#d9ae82' : scallop?'#e46135':'#436e95';
-  const mantle=waterLit(resources,uniforms,{color:mantleColour,roughness:.56,emissive:scallop?'#bb512b':'#315a92',
-    emissiveIntensity:.24},{grain:'organic'});
+  const mantle=waterLit(resources,uniforms,{color:mantleColour,roughness:.56,
+    emissive:scallop?'#ff7ac4':mussel||oyster?'#8b9bff':'#55f9de',emissiveIntensity:1.55},{grain:'organic',nightGlow:true});
   const top=placeMesh(node,shell,shellMat,-.57,.22,0,.98,-1,1.11);
   placeMesh(node,shell,shellMat,-.57,.105,0,1.02,1,1.11);
   const lips=new THREE.Group();
@@ -139,7 +145,7 @@ export function makeMusselBed(scene, resources, uniforms, random) {
 }
 
 function slug(node, parts, id) {
-  const { hull,pigment,random }=parts;
+  const { hull,pigment,luminous,random }=parts;
   const cucumber=id==='cucumber';
   const body=placeMesh(node,hull,pigment(cucumber?'#918460':'#3e78a9'),0,.16,0,cucumber?.69:.49,.13,cucumber?.31:.22);
   const marks=[];
@@ -154,18 +160,18 @@ function slug(node, parts, id) {
     const a=i/24*Math.PI*2;
     marks.push({position:[Math.cos(a)*.47,.133,Math.sin(a)*.204],scale:[.096,.039,.048],color:'#ead18a',rotation:[0,-a,0]});
   }
-  placeInstances(node,hull,pigment('#fff'),marks);
+  placeInstances(node,hull,luminous('#fff',cucumber?'#8addbd':'#70d6ff'),marks);
   const fringe=new THREE.Group();
   fringe.position.set(cucumber ? .57 : -.25,.18,0);
   node.add(fringe);
   const arms=cucumber?8:7;
   for (let i=0;i<arms;i++) {
     const a=i/arms*Math.PI*2;
-    const plume=placeMesh(fringe,hull,pigment(cucumber?'#8d8e73':'#e0b747'),Math.cos(a)*.069,.092,Math.sin(a)*.075,.023,.12,.023);
+    const plume=placeMesh(fringe,hull,luminous(cucumber?'#8d8e73':'#e0b747',cucumber?'#63ecc5':'#f892da'),Math.cos(a)*.069,.092,Math.sin(a)*.075,.023,.12,.023);
     plume.rotation.set(Math.sin(a)*.54,0,Math.cos(a)*.56);
   }
   if(!cucumber) for (const side of [-1,1]) {
-    const horn=placeMesh(node,hull,pigment('#e3aa45'),.31,.235,side*.091,.027,.113,.029);
+    const horn=placeMesh(node,hull,luminous('#e3aa45','#fc9bd8'),.31,.235,side*.091,.027,.113,.029);
     horn.rotation.z=-.29;
   }
   return (time,_day,bite,mode,speed=.5)=>{
@@ -176,7 +182,7 @@ function slug(node, parts, id) {
 }
 
 function featherStar(node, parts) {
-  const { hull,limb,pigment }=parts;
+  const { hull,limb,pigment,luminous }=parts;
   const crown=new THREE.Group();
   crown.position.y=.18;
   node.add(crown);
@@ -199,7 +205,7 @@ function featherStar(node, parts) {
       }
     }
   }
-  placeInstances(crown,limb,pigment('#fff'),feathers);
+  placeInstances(crown,limb,luminous('#fff','#b38bfa'),feathers);
   return (time,_day,feeding,mode,speed=0)=>{
     crown.rotation.y=.19*Math.sin(time*1.2);
     const height=mode==='retreat' || mode==='shelter' ? .52 : mode==='roam' ? .68+.11*speed : feeding ? 1.08 : .92;
@@ -220,6 +226,13 @@ function cephalopod(node, parts, resources, uniforms, id) {
       #include <color_fragment>
       float skinWave=sin(skinLocal.x*13.+sin(skinLocal.y*11.)*1.6 + tankTime*.48)*sin(skinLocal.z*14.-skinLocal.y*6.);
       diffuseColor.rgb *= .85 + .20*skinWave + .16*sin(skinLocal.x*31.+skinLocal.y*13.);
+    `);
+    addFaunaEmission(shader,uniforms,/* glsl */`
+      float wave=sin(skinLocal.x*12.+sin(skinLocal.y*6.)*1.6+tankTime*.48);
+      float spots=smoothstep(.48,.87,skinWave);
+      float band=1.-smoothstep(.1,.4,abs(wave));
+      totalEmissiveRadiance+=faunaNight*(${octopus ? 'vec3(.31,.28,1.38)*spots+vec3(.10,.99,.96)*band*.54'
+        : 'vec3(.08,1.24,.81)*band+vec3(.44,.34,1.40)*spots*.62'});
     `);
   };
   const head=placeMesh(node,hull,mantle,-.13,octopus?.47:.19,0,octopus?.48:.81,octopus?.40:.23,octopus?.41:.37);
@@ -253,14 +266,14 @@ function cephalopod(node, parts, resources, uniforms, id) {
         for (const z of [-1,1]) cups.push({position:[p.x,p.y-.05*(1-t*.76),p.z+z*s*.61],scale:[s,s*.36,s],
           color:j%2?'#dab194':'#c98d7a'});
       }
-      placeInstances(arm,hull,pigment('#fff'),cups);
+      placeInstances(arm,hull,parts.luminous('#fff','#73eeee'),cups);
     }
     arms.push({arm,angle,phase:random()*6});
   }
   const fins=[];
   if (!octopus) for (const side of [-1,1]) {
     const geometry=resources.keep(new THREE.SphereGeometry(1,26,12));
-    const blade=placeMesh(node,geometry,pigment('#d6b991'),-.20,.14,side*.30,.82,.042,.21);
+    const blade=placeMesh(node,geometry,parts.luminous('#d6b991','#9866ed'),-.20,.14,side*.30,.82,.042,.21);
     fins.push(blade);
   }
   return (time,_day,bite,mode,speed=0) => {

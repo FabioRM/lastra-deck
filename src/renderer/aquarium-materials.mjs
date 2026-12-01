@@ -22,6 +22,7 @@ export function aquariumResources() {
 const causticShader = /* glsl */`
   uniform float tankTime;
   uniform float tankLight;
+  uniform float tankNight;
   uniform float tankFlow;
   uniform float surfaceHeight;
   varying vec3 tankWorld;
@@ -36,17 +37,20 @@ const causticShader = /* glsl */`
   }
 `;
 
-export function waterLit(resources, uniforms, options, { grain = 'none', sway = 0, nightGlow = false } = {}) {
+export function waterLit(resources, uniforms, options, { grain = 'none', sway = 0, nightGlow = false, nightPattern = '', habitatBounce = false } = {}) {
   const material = resources.keep(new THREE.MeshStandardMaterial({ ...options, fog: grain !== 'sand' }));
   const rockMap=grain==='rock' && Boolean(uniforms.tankRockMap?.value);
   const sandMap=grain==='sand' && Boolean(uniforms.tankSandMap?.value);
-  material.customProgramCacheKey = () => `aquarium-surface-${grain}-${sway}-${rockMap || sandMap}-${nightGlow}`;
+  const key = `aquarium-surface-${grain}-${sway}-${rockMap || sandMap}-${nightGlow}-${habitatBounce}-${nightPattern}`;
+  material.customProgramCacheKey = () => key;
+  const patternCoordinates = nightPattern ? 'varying vec3 tankLocal; varying vec2 tankUv;' : '';
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = /* glsl */`
       uniform float tankTime;
       uniform float tankFlow;
       varying vec3 tankWorld;
+      ${patternCoordinates}
     ` + shader.vertexShader.replace('#include <project_vertex>', /* glsl */`
       vec4 tankPosition = vec4(transformed, 1.);
       #ifdef USE_INSTANCING
@@ -56,6 +60,7 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
       #include <project_vertex>
     `).replace('#include <begin_vertex>', /* glsl */`
       #include <begin_vertex>
+      ${nightPattern ? 'tankLocal=position; tankUv=uv;' : ''}
       float drift=tankTime*(.42+tankFlow*.73);
       vec2 anchor=modelMatrix[3].xz;
       #ifdef USE_INSTANCING
@@ -132,9 +137,20 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
       vec3 gradient=sign(det)*(dFdx(rockRelief)*r1+dFdy(rockRelief)*r2);
       normal=normalize(max(.000001,abs(det))*normal-gradient*.083);
     `) : litSurface;
-    const litFragment = nightGlow ? 'uniform float tankNight;\n' + rockBump.replace('#include <emissivemap_fragment>', /* glsl */`
+    const bounceUniforms = habitatBounce ? 'uniform sampler2D habitatLightMap; uniform vec4 habitatLightUV;' : '';
+    const litFragment = nightGlow || nightPattern || habitatBounce ? patternCoordinates + bounceUniforms + '\n' + rockBump.replace('#include <emissivemap_fragment>', /* glsl */`
       #include <emissivemap_fragment>
-      totalEmissiveRadiance*=tankNight*(.87+.13*sin(tankTime*1.21+tankWorld.x*.73+tankWorld.z*.40));
+      ${nightGlow ? 'totalEmissiveRadiance*=tankNight*(.87+.13*sin(tankTime*1.21+tankWorld.x*.73+tankWorld.z*.40));' : ''}
+      ${nightPattern || habitatBounce ? `if (tankNight > 0.) {
+        vec3 baseEmission=totalEmissiveRadiance;
+        ${nightPattern}
+        ${habitatBounce ? `vec3 irradiance=texture2D(habitatLightMap,tankWorld.xz*habitatLightUV.xy+habitatLightUV.zw).rgb;
+          // Colonies light the bed and the foot of a boulder. Its crest still catches moonlight.
+          float heightAboveBed=max(0.,tankWorld.y-.45);
+          vec3 reflectance=.085+.70*sqrt(clamp(diffuseColor.rgb,0.,1.));
+          totalEmissiveRadiance+=irradiance*reflectance/(1.+.45*heightAboveBed*heightAboveBed);` : ''}
+        totalEmissiveRadiance=mix(baseEmission,totalEmissiveRadiance,tankNight);
+      }` : ''}
     `) : rockBump;
     shader.fragmentShader = causticShader + texSampling + (grain === 'sand' ? waterColourShader
       + litFragment.replace('#include <tonemapping_fragment>', /* glsl */`

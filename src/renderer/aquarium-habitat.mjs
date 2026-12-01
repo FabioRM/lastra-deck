@@ -1,6 +1,8 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { placeInstances, placeMesh, seededRandom, waterLit } from './aquarium-materials.mjs';
 import { makeSeaweed, makeSponges } from './aquarium-growth.mjs';
+import { HABITAT_LIGHT } from './aquarium-habitat-light.mjs';
+import { colonyLightMap } from './aquarium-colony-light.mjs';
 
 const BEDS = {
   aragonite: { sand: '#cbb79a', rock: '#737c6c', pebbles: ['#a5a391', '#778e85', '#e0c5a3', '#697572', '#8c8277'] },
@@ -95,6 +97,7 @@ function shadowTexture(resources) {
 
 export function makeHabitat(scene, resources, uniforms, settings, random, visibleWidth, textures, obstacles) {
   const bed = BEDS[settings.substrate];
+  const bounce = colonyLightMap(resources,uniforms);
   const ridges = landforms(settings, random, visibleWidth);
   const sand = resources.keep(new THREE.PlaneGeometry(Math.max(105,visibleWidth(-35)*2.45),87,183,127));
   sand.rotateX(-Math.PI/2).translate(0, 0, -29);
@@ -102,10 +105,11 @@ export function makeHabitat(scene, resources, uniforms, settings, random, visibl
   for (let i=0; i<vertex.count; i++) vertex.setY(i, floorAt(vertex.getX(i), vertex.getZ(i)));
   sand.computeVertexNormals();
   const sandMaterial = waterLit(resources, uniforms, { color:bed.sand, roughness:.93, normalMap:textures.sandNormal,
-    normalScale:new THREE.Vector2(.39,.39) }, { grain:'sand' });
+    normalScale:new THREE.Vector2(.39,.39) }, { grain:'sand', nightPattern:HABITAT_LIGHT.sand, habitatBounce:true });
   placeMesh(scene,sand,sandMaterial,0,0,0);
 
-  const stoneMaterial = waterLit(resources, uniforms, { color: '#ffffff', roughness: .95 }, { grain: 'rock' });
+  const stoneMaterial = waterLit(resources, uniforms, { color: '#ffffff', roughness: .95 },
+    { grain: 'rock', nightPattern: HABITAT_LIGHT.stone, habitatBounce:true });
   const stones = [], shadows = [], scanned = [];
   const shadow = (x,z,size) => shadows.push({ position:[x, floorAt(x,z)+.054, z+.16],
     scale:[size*1.28,size*.89,1], rotation:[-Math.PI/2,0,0] });
@@ -161,7 +165,8 @@ export function makeHabitat(scene, resources, uniforms, settings, random, visibl
     obstacles.add(rocks);
   }
   if (scanned.length) {
-    const scannedMaterial=waterLit(resources,uniforms,{color:'#fff',map:textures.boulderMap,roughness:.94});
+    const scannedMaterial=waterLit(resources,uniforms,{color:'#fff',map:textures.boulderMap,roughness:.94},
+      {nightPattern:HABITAT_LIGHT.stone,habitatBounce:true});
     const rocks = placeInstances(scene,textures.boulderGeometry,scannedMaterial,scanned);
     rocks.castShadow=true;
     obstacles.add(rocks);
@@ -193,20 +198,21 @@ export function makeHabitat(scene, resources, uniforms, settings, random, visibl
       const clusters=banks.slice(0,fill).map(({x,z,size,plane},i)=>({
         x:x+Math.sin(i*2.39996)*size*.83,z:z+size*.64+.31,size:size*(.41+(i%3)*.08),plane,
       }));
-      makeReef(scene,resources,uniforms,[...banks,...clusters],seededRandom(settings.seed^1447),settings.quality,settings.coralStyle,density,obstacles);
+      makeReef(scene,resources,uniforms,[...banks,...clusters],seededRandom(settings.seed^1447),settings.quality,settings.coralStyle,density,obstacles,bounce.add);
   }
   if (settings.plants) {
     const reef=settings.growth==='corals'||settings.growth==='coralGarden';
     makePlants(scene,resources,uniforms,ridges,seededRandom(settings.seed^6157),reef?'meadow':settings.growth,
-      visibleWidth,reef?settings.plants*.46:settings.plants);
+      visibleWidth,reef?settings.plants*.46:settings.plants,bounce.add);
   }
-  makeSeaweed(scene,resources,uniforms,seededRandom(settings.seed^7139),settings,ridges,visibleWidth,floorAt);
-  makeSponges(scene,resources,uniforms,seededRandom(settings.seed^95959),settings,ridges,visibleWidth,floorAt);
+  makeSeaweed(scene,resources,uniforms,seededRandom(settings.seed^7139),settings,ridges,visibleWidth,floorAt,bounce.add);
+  makeSponges(scene,resources,uniforms,seededRandom(settings.seed^95959),settings,ridges,visibleWidth,floorAt,bounce.add);
+  bounce.bake();
   return settings.rocks ? ridges : ridges.map(({ x,z })=>({x,z,size:.08}));
 }
 
 function makeRoots(scene, resources, uniforms, ridges, random, obstacles) {
-  const bark = waterLit(resources, uniforms, { color: '#6d5040', roughness: .97 }, { grain: 'rock' });
+  const bark = waterLit(resources, uniforms, { color: '#6d5040', roughness: .97 }, { grain: 'rock', nightPattern:HABITAT_LIGHT.wood });
   for (const { x, z, size } of ridges.filter((_, index) => index%2===0)) {
     const base = floorAt(x,z);
     for (let j=0; j<6; j++) {
@@ -242,17 +248,18 @@ function connect(parts, a, b, radius, color) {
     quaternion:new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize()), color });
 }
 
-function makeReef(scene, resources, uniforms, ridges, random, quality, style, density, obstacles) {
+function makeReef(scene, resources, uniforms, ridges, random, quality, style, density, obstacles, addLight) {
   const branches=[], polyps=[], shelves=[], colonies=[], brains=[];
   const stems=[], tips=[], mounds=[];
   const colors=[['#a5644e','#d59c73'],['#a45a69','#dc9ba5'],['#6b638e','#bb9fd4'],['#9d8657','#dcc079'],
     ['#668173','#a5b686'],['#995c54','#dca196']];
-  const coral=waterLit(resources,uniforms,{color:'#ffffff',roughness:.84},{grain:'coral'});
+  const coral = (nightPattern) => waterLit(resources,uniforms,{color:'#ffffff',roughness:.84},{grain:'coral',nightPattern});
   const detailed = quality !== 'eco';
   for (const [index, { x, z, size, plane }] of ridges.entries()) {
     const height = floorAt(x,z) + size*.52;
     const [base, pink] = colors[index%colors.length];
     const start = new THREE.Vector3(x-.39, height, z+.45);
+    addLight?.(start.x,start.z,1.5+size*2.42,.51);
     const fan=style==='soft'||(style==='mixed'&&index%3===1);
     const foreground=plane==='front';
     const primaryScale=size*(foreground ? .68 : fan ? 1.00 : 1.05);
@@ -298,6 +305,7 @@ function makeReef(scene, resources, uniforms, ridges, random, quality, style, de
       const px=x+size*(.29+.38*colony), pz=z+size*(.66+.21*colony);
       const at=floorAt(px,pz)+size*(colony===0?.28:.14);
       const mound=size*(.37+random()*.16);
+      addLight?.(px,pz,1.1+mound*2.81,.36);
       const lobes=detailed ? 34+Math.round(density*.19) : 26;
       if (style==='plates' || (style==='mixed' && colony%3===0)) brains.push({
         position:[px,at,pz],scale:[mound*.93,mound*.71,mound*.92],rotation:[0,random()*6.28,0],color:pink,
@@ -314,24 +322,26 @@ function makeReef(scene, resources, uniforms, ridges, random, quality, style, de
   }
   const cylinder = resources.keep(new THREE.CylinderGeometry(.61,1,1,6));
   const bulb = resources.keep(new THREE.IcosahedronGeometry(1,1));
-  const skeletons=placeInstances(scene,cylinder,coral,branches);
+  const skeletons=placeInstances(scene,cylinder,coral(HABITAT_LIGHT.branch),branches);
   if (skeletons) skeletons.castShadow=true;
   obstacles.add(skeletons,stems);
-  obstacles.add(placeInstances(scene,bulb,coral,polyps),tips);
-  obstacles.add(placeInstances(scene,bulb,coral,colonies),mounds);
-  obstacles.add(placeInstances(scene,resources.keep(new THREE.SphereGeometry(1,17,12)),coral,brains));
-  obstacles.add(placeInstances(scene,resources.keep(shelfGeometry()),coral,shelves));
+  const polypMaterial = coral(HABITAT_LIGHT.polyp);
+  obstacles.add(placeInstances(scene,bulb,polypMaterial,polyps),tips);
+  obstacles.add(placeInstances(scene,bulb,polypMaterial,colonies),mounds);
+  obstacles.add(placeInstances(scene,resources.keep(new THREE.SphereGeometry(1,17,12)),coral(HABITAT_LIGHT.brain),brains));
+  obstacles.add(placeInstances(scene,resources.keep(shelfGeometry()),coral(HABITAT_LIGHT.plate),shelves));
   for (const [index, { x,z,size }] of ridges.entries()) {
     if (index%(style==='soft' ? 1:3)) continue;
     const px=x-size*.55, pz=z+size*1.27;
     const base = floorAt(px,pz);
+    addLight?.(px,pz,2.1,.29);
     const anemone = new THREE.Group();
     anemone.position.set(px,base,pz);
     scene.add(anemone);
     const foot = waterLit(resources, uniforms, { color:'#947b58', roughness:.72 });
     obstacles.add(placeMesh(anemone, bulb,foot,0,.17,0,.61,.25,.61));
     const material = waterLit(resources, uniforms, { color:'#ffffff', roughness:.65, side:THREE.DoubleSide,
-      vertexColors:true }, { grain:'organic', sway:.055 });
+      vertexColors:true }, { grain:'organic', sway:.055, nightPattern:HABITAT_LIGHT.tentacle });
     placeMesh(anemone, resources.keep(bladesGeometry(random, 45, 'anemone')), material, 0,.13,0);
   }
 }
@@ -355,7 +365,7 @@ function shelfGeometry() {
 }
 
 function bladesGeometry(random, count, kind) {
-  const positions = [], colors = [], indices = [];
+  const positions = [], colors = [], uvs = [], indices = [];
   const long = kind === 'kelp', tentacle = kind === 'anemone';
   const broad=kind==='plantedGarden'||kind==='stemGarden', grass=kind==='meadow'||kind==='eelgrass';
   const palette = (long ? ['#667d34','#a58b42','#39562e','#8d8b44'] : tentacle
@@ -381,6 +391,7 @@ function bladesGeometry(random, count, kind) {
       for (const edge of [-1,-.5,0,.5,1]) {
         const fold=(1-edge*edge)*leafWidth*.34 + edge*leafWidth*.22*Math.sin(u*13+blade);
         positions.push(dx*radius-dz*edge*leafWidth,heightAt+fold,dz*radius+dx*edge*leafWidth);
+        uvs.push(edge*.5+.5, u);
         const vein=.86+.08*Math.sin(u*61+blade)+.14*(1-Math.abs(edge));
         tint.copy(hue).multiplyScalar((.48+.68*u)*vein);
         if (tentacle && u>.76) tint.lerp(palette[2], u*.39).multiplyScalar(1.3);
@@ -395,12 +406,13 @@ function bladesGeometry(random, count, kind) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
 }
 
-function makePlants(scene, resources, uniforms, ridges, random, kind, visibleWidth, density) {
+function makePlants(scene, resources, uniforms, ridges, random, kind, visibleWidth, density, addLight) {
   const minimal=kind==='sparse';
   const count=Math.max(1,Math.round((minimal ? 12 : kind==='meadow' ? 61 : 43)*density/100));
   const types=kind==='mixedPlants' ? ['eelgrass','plantedGarden','stemGarden','riverPlants'] : [kind];
@@ -411,12 +423,13 @@ function makePlants(scene, resources, uniforms, ridges, random, kind, visibleWid
     const z=(i<ridges.length) ? bank.z-.6-random()*2.1 : -23+random()*33.2;
     const x=(i<ridges.length) ? bank.x+(random()-.5)*2.8 : (random()*2-1)*visibleWidth(z)*1.01;
     const size=i<ridges.length ? .91+random()*.65 : .22+random()*(type==='kelp' ? .83 : .72);
+    addLight(x,z,.80+size*(type==='kelp' ? 3.2 : 2.45),.23+size*.09,'leaf');
     batches[type][Math.floor(i/types.length)%3].push({ position:[x,floorAt(x,z)-.02,z],
       scale:[size,size,size],rotation:[0,random()*6.28,0] });
   }
   for (const [type,groups] of Object.entries(batches)) {
     const material=waterLit(resources,uniforms,{color:'#fff',roughness:.81,side:THREE.DoubleSide,vertexColors:true},
-      {grain:'organic',sway:type==='kelp'?.127:.195});
+      {grain:'organic',sway:type==='kelp'?.127:.195,nightPattern:HABITAT_LIGHT.leaf});
     for (const group of groups.filter((entries)=>entries.length)) {
       placeInstances(scene,resources.keep(bladesGeometry(random,type==='kelp'?11:20,type)),material,group);
     }

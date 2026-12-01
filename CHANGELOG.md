@@ -4,6 +4,13 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 1.7.0
+
+- All 53 aquarium species now have their own luminous markings across the seven habitats. At night, fin rays, jellyfish canals, shells and turtle scutes glow as the animals move.
+- Kelp veins, coral rims, sponges and decorations light up. Living colonies cast coloured light onto nearby sand and rock. Water catches the glow, and tapping to feed sends a wave through the plankton.
+- Switch **Night bioluminescence** on or off under **Settings → Aquarium → Circadian lighting**. It starts enabled, previews live and remembers the glow intensity when switched off. Night brightness stays independently adjustable. Save to keep the setting across restarts and habitat changes.
+- Rebuilding the aquarium preview after a layout change now restores the graphics state correctly.
+
 ## 1.6.0
 
 - Search the active app’s shortcuts from the deck and pin a command to its first page. On Windows, the deck follows foreground window changes immediately and cancels touches started on the previous window.

@@ -30,7 +30,7 @@
     rangeSample(form.elements.namedItem(name), nightRanges.includes(name) ? 'nightSamples' : 'samples')]));
   const lightControls = [...document.querySelectorAll('[data-aquarium-light-preview]')];
   let lightPreview = 'auto';
-  const checks = ['enabled', 'bubbles', 'touch'];
+  const checks = ['enabled', 'bubbles', 'touch', 'nightBioluminescence'];
   const stockGroup = document.getElementById('aquarium-stock-group');
   const stockSearch = document.getElementById('aquarium-stock-search');
   const stockedOnly = document.getElementById('aquarium-stock-populated');
@@ -255,6 +255,7 @@
     if (status.textContent !== label) status.textContent = label;
     for (const name of ['bubblePattern', 'bubbleDensity']) form.elements.namedItem(name).disabled = !value.bubbles;
     for (const name of ['feedType', 'portion']) form.elements.namedItem(name).disabled = !value.touch;
+    form.elements.namedItem('glowIntensity').disabled = !value.nightBioluminescence;
     form.elements.namedItem('turtleVisits').disabled = !(value.stock.greenTurtle || value.stock.hawksbill);
     if (updatePreview && !problem && lastPreview !== signature) {
       lastPreview = signature;
@@ -327,8 +328,9 @@
     if (!draft || !lightingControlsVisible() || lightPreview === 'auto') return;
     panelLightingRequested = true;
     const nightBrightness = form.elements.namedItem('nightBrightness').valueAsNumber;
+    const nightBioluminescence = form.elements.namedItem('nightBioluminescence').checked;
     const glowIntensity = form.elements.namedItem('glowIntensity').valueAsNumber;
-    void api.previewAquariumLighting({ mode: lightPreview, nightBrightness, glowIntensity }).catch(() => {});
+    void api.previewAquariumLighting({ mode: lightPreview, nightBrightness, nightBioluminescence, glowIntensity }).catch(() => {});
   }
 
   function stopPanelLighting() {
@@ -344,8 +346,8 @@
     if (event.submitter === saveButton) void save();
   });
   form.addEventListener('input', ({ target }) => {
-    const nightRange = nightRanges.includes(target.name);
-    if (nightRange && draft) {
+    const nightControl = nightRanges.includes(target.name) || target.name === 'nightBioluminescence';
+    if (nightControl && draft) {
       setLightPreview('night');
       panelLightingFrame ??= requestAnimationFrame(sendPanelLighting);
     }
@@ -358,7 +360,7 @@
     const key=target.dataset.decorField;
     if (key) editDecoration({ [key]: target.valueAsNumber }, false);
     if (fields.includes(target.name) || checks.includes(target.name) || ranges.includes(target.name)
-      || Object.hasOwn(counts,target.name)) edited(target.name === 'brightness' || nightRange);
+      || Object.hasOwn(counts,target.name)) edited(target.name === 'brightness' || nightControl);
   });
   form.addEventListener('change', ({ target }) => {
     if (fields.includes(target.name) || checks.includes(target.name) || ranges.includes(target.name)

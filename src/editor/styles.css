@@ -481,6 +481,7 @@ main {
 }
 .aquarium-range-sample .aquarium-artwork { position: absolute; inset: 0; }
 .aquarium-range-sample .aquarium-artwork + .aquarium-artwork { opacity: var(--sample-strength, 0); }
+.aquarium-range-sample:has(+ input:disabled) .aquarium-artwork + .aquarium-artwork { opacity: 0; }
 .aquarium-sample-particle {
   position: absolute;
   width: var(--particle-size);
