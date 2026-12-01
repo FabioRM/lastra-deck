@@ -77,7 +77,7 @@ Tap your pet to cuddle or wake it, tap the ground to move it, and tap one of the
 
 Use the expand button in the habitat’s upper-right corner for an edge-to-edge view with a large clock, the date, and current weather readings. Tap the red **×** to return. Both habitat sizes follow the weather location configured in **Settings → Feeds**, and the 3D scene pauses when you hide it.
 
-Under **Settings → Deck pet**, choose an animal, a habitat, a name, and whether the scene animates. The eight pets include K-9 the robot dog and Bip the companion drone. Habitats include Lantern Grove, Aurora Peak, Neon Alley, and the Cybergreenhouse. Progress stays on your computer and time spent napping counts while Lastra is closed.
+Under **Settings → Deck pet**, choose one of nine pets and eleven habitats, give your pet a name and choose whether the scene animates. Rivet the survey robot joins K-9 the robot dog and Bip the companion drone. Habitats include Lantern Grove, Aurora Peak and the Clockwork Workshop. Progress stays on your computer and time spent napping counts while Lastra is closed.
 
 See the compact and full-screen views and watch the new play and care animations, captured on a 2560 × 720 XENEON EDGE with sample weather. [Watch the deck pet demo](https://fabiorm.github.io/lastra-deck/#deck-pet)
 

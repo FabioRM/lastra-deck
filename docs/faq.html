@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lastra Deck FAQ | XENEON EDGE setup, shortcuts and backups</title>
+  <meta name="description" content="Which Lastra installer should you use? Find answers about Windows and Linux support, iCUE, app shortcuts, workspace keys and restoring a configuration.">
+  <link rel="canonical" href="https://fabiorm.github.io/lastra-deck/faq.html">
+  <link rel="icon" type="image/png" sizes="96x96" href="lastra-icon.png">
+  <link rel="stylesheet" href="site.css?v=10">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header shell">
+    <a class="wordmark" href="./">Lastra<span>.</span></a>
+    <nav aria-label="Main navigation"><a href="./#features">Features</a><a href="./#setup">Installation</a><a href="./#downloads">Downloads</a></nav>
+  </header>
+  <main id="main" class="shell notice faq">
+    <h1>Lastra Deck FAQ</h1>
+    <section id="installer">
+      <h2>Which installer should I download?</h2>
+      <p>For Windows 10 or 11 on an x64 PC, download the .exe installer. It installs Lastra for your Windows user. On x86-64 Linux, choose the .deb package for Debian or Ubuntu, or use the AppImage. Each file has a SHA-256 checksum on the release page.</p>
+      <a href="./#downloads">Download Lastra for Windows or Linux</a>
+    </section>
+    <section id="icue">
+      <h2>Does the XENEON EDGE need iCUE to run Lastra?</h2>
+      <p>No. Lastra works while iCUE is closed. In Windows Display settings, choose <strong>Extend these displays</strong> so the XENEON EDGE has its own desktop. If a tap lands on your main monitor, map the touch input to the panel.</p>
+      <a href="https://github.com/FabioRM/lastra-deck#mapping-touch-to-the-xeneon-edge">Map touch to the XENEON EDGE</a>
+    </section>
+    <section id="linux-support">
+      <h2>Does Lastra follow the active app on Linux?</h2>
+      <p>Linux support is experimental. On X11, automatic profiles use the active window’s application ID. On Wayland, setup depends on the compositor. The Linux guide covers GNOME, KDE Plasma and Hyprland, including keyboard permissions and panel placement.</p>
+      <a href="https://github.com/FabioRM/lastra-deck/blob/main/docs/linux-deck.md">Find the instructions for your desktop</a>
+    </section>
+    <section id="shortcuts">
+      <h2>How do I keep a shortcut on the first page?</h2>
+      <p>Open the app on your main monitor. In its Deck Keys page, tap <strong>Search shortcuts</strong>, type the command name and pin the result. Lastra remembers that command for the app.</p>
+    </section>
+    <section id="workspaces">
+      <h2>Can one key restore windows across several monitors?</h2>
+      <p>Yes, on Windows. Open <strong>Apps → Workspaces → Save current layout</strong>, name the layout and select up to eight visible windows. Choose <strong>Add a key to this activity</strong>. Tap the saved key to restore the windows to their recorded monitors.</p>
+      <a href="https://github.com/FabioRM/lastra-deck/blob/main/docs/workspaces.md">Read about missing monitors and matching windows</a>
+    </section>
+    <section id="backup">
+      <h2>How do I move my configuration to another PC?</h2>
+      <p>Export a JSON file from <strong>Settings → Configuration backup</strong>. On the destination PC, choose <strong>Restore configuration</strong>, review the files and restart Lastra. The transfer includes workspaces, watchlists, snippets and audio presets. Feeds credentials stay on each PC.</p>
+    </section>
+    <section id="aquarium">
+      <h2>Can I leave the aquarium running between tasks?</h2>
+      <p>Yes. Choose a habitat in Aquarium settings and use Eco mode for a lower redraw rate. Tap the water to feed the animals. Switching away from the aquarium pauses its animation.</p>
+      <a href="./#aquarium">See the aquarium and feeding demos</a>
+    </section>
+  </main>
+  <footer class="shell site-footer">
+    <p>Lastra by <a href="https://github.com/FabioRM">Fabio Angeletti</a></p>
+    <nav aria-label="Project links"><a href="./">Lastra Deck</a><a href="./#downloads">Downloads</a><a href="usage-notice.html">Usage and warranty notice</a></nav>
+  </footer>
+</body>
+</html>

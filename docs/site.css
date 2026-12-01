@@ -98,6 +98,10 @@ h1 { margin-block: .65rem 1.25rem; font-size: clamp(2.65rem, 7vw, 5.5rem); lette
 .notice h1 { font-size: clamp(2.35rem, 5vw, 4rem); }
 .notice h2, .notice h3 { margin-block: 1.4rem .6rem; }
 .notice p + p { margin-block-start: .65rem; }
+.faq { max-width: 46rem; }
+.faq h2 { font-size: clamp(1.35rem, 3vw, 1.8rem); letter-spacing: -.025em; }
+.faq section > a { display: inline-block; margin-block-start: .55rem; }
+.faq section, #downloads { scroll-margin-block-start: 1.5rem; }
 .notice section + section { margin-block-start: 2rem; padding-block-start: .75rem; border-block-start: 1px solid var(--border); }
 
 .features { background: var(--surface); border-block: 1px solid var(--border); padding-block: clamp(2.75rem, 5vw, 5rem); }
