@@ -1,9 +1,9 @@
 'use strict';
 
 {
-  const { normalizeAquarium, aquariumLight } = window.LastraAquariumSettings;
+  const { normalizeAquarium, activeHabitat, ENVIRONMENTS, aquariumLight } = window.LastraAquariumSettings;
   const rates = { eco: 30, balanced: 60, high: 60 };
-  const geometryFields = ['seed', 'layout', 'substrate', 'growth', 'water', 'bubbles', 'quality', 'tank', 'depth',
+  const geometryFields = ['environment', 'plant', 'seed', 'layout', 'substrate', 'growth', 'water', 'bubbles', 'quality', 'tank', 'depth',
     'current', 'plants', 'rocks', 'rockStyle', 'algae', 'algaeDensity', 'coralStyle', 'coralDensity',
     'spongeStyle', 'spongeDensity', 'bubblePattern', 'bubbleDensity', 'turtleVisits'];
 
@@ -47,7 +47,7 @@
       else releaseScene();
       failed = true;
       status.hidden = false;
-      console.warn('Could not start the 3D aquarium.', error);
+      console.warn('Could not start the 3D habitat.', error);
     }
 
     function clearFailure() {
@@ -146,13 +146,16 @@
       if (load) return;
       const revision = generation;
       const isCurrent = () => !closed && visible && canRender() && revision === generation;
-      load = import('./aquarium-scene.mjs').then(async ({ createAquarium }) => {
+      const builder = settings.environment === 'aquarium'
+        ? import('./aquarium-scene.mjs').then((module) => module.createAquarium)
+        : import('./habitat-scene.mjs').then((module) => module.createLandHabitat);
+      load = builder.then(async (create) => {
         if (!isCurrent()) return;
-        scene = await createAquarium(canvas, settings, isCurrent, { editable });
+        scene = await create(canvas, settings, isCurrent, { editable });
         scene?.configure(settings);
         scene?.setCamera?.(camera);
-        if (placement) scene?.previewDecoration(placement.index, placement.item);
-        if (decorationIndex !== null) scene?.highlightDecoration(decorationIndex);
+        if (placement) scene?.previewDecoration?.(placement.index, placement.item);
+        if (decorationIndex !== null) scene?.highlightDecoration?.(decorationIndex);
       }).catch((error) => {
         if (isCurrent()) fail(error);
       }).finally(() => {
@@ -162,7 +165,8 @@
     }
 
     function configure(next) {
-      const updated = normalizeAquarium(next);
+      const normalized = normalizeAquarium(next);
+      const updated = { ...normalized, ...activeHabitat(normalized) };
       const rebuild = settings && needsRebuild(settings, updated);
       const changedMotion = settings?.motion !== updated.motion;
       settings = updated;
@@ -180,7 +184,8 @@
       if (!settings || editable) return;
       canvas.tabIndex = settings.touch ? 0 : -1;
       canvas.setAttribute('role', settings.touch ? 'button' : 'img');
-      const label = settings.touch ? 'Feed the aquarium' : 'Aquarium';
+      const action = settings.environment === 'aquarium' ? 'Feed the aquarium' : 'Attract animals';
+      const label = settings.touch ? action : ENVIRONMENTS[settings.environment];
       canvas.setAttribute('aria-label', window.LastraI18n.t(label));
     }
 
@@ -260,13 +265,13 @@
       feedAtCenter,
       previewDecoration(index, item) {
         placement = { index, item };
-        scene?.previewDecoration(index, item);
+        scene?.previewDecoration?.(index, item);
         requestPaint();
       },
       highlightDecoration(index) {
         if (decorationIndex === index) return;
         decorationIndex = index;
-        scene?.highlightDecoration(index);
+        scene?.highlightDecoration?.(index);
         requestPaint();
       },
       setLocation(value) {

@@ -434,6 +434,13 @@ main {
 .aquarium-artwork[data-atlas='footprints'] { background-image: url('aquarium-artwork/footprints.webp'); }
 .aquarium-artwork[data-atlas='samples'] { background-image: url('aquarium-artwork/samples.webp'); }
 .aquarium-artwork[data-atlas='nightSamples'] { background-image: url('aquarium-artwork/night-lighting.webp'); }
+#aquarium-preferences:not([data-environment='aquarium']) .aquarium-range-sample { display: none; }
+#habitat-plant-pictures { display: flex; flex-wrap: wrap; gap: 5px; }
+#habitat-plant-pictures > span { width: 76px; aspect-ratio: 128 / 80; background-color: var(--recessed-surface); border-radius: 5px; }
+#aquarium-preferences[data-environment='terrarium'] .aquarium-map-stage { background: linear-gradient(0deg, #664735, #3c302f); }
+#aquarium-preferences[data-environment='vivarium'] .aquarium-map-stage,
+#aquarium-preferences[data-environment='rainforest'] .aquarium-map-stage { background: linear-gradient(0deg, #304b38, #172f2b); }
+#aquarium-preferences[data-environment='alien'] .aquarium-map-stage { background: linear-gradient(0deg, #493552, #262a42); }
 #aquarium-presets {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 146px), 1fr));

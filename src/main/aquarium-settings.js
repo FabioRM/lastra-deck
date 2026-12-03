@@ -8,7 +8,7 @@ class AquariumSettings {
     this.file = file;
     this.lightingPreview = null;
     this.current = readJsonSettings(file, {
-      maxBytes: 4096,
+      maxBytes: 64 * 1024,
       parse(data) {
         if (data?.version !== 1) throw new Error('Invalid aquarium settings.');
         return normalizeAquarium(data.settings);

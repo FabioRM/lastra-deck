@@ -35,11 +35,11 @@ The deck comes with 14 themes and five quick looks. [Deck look](docs/deck-look.m
 
 ## Getting started
 
-Download Lastra 1.7.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v1.7.0/Lastra-Setup-1.7.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v1.7.0/Lastra-1.7.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v1.7.0/Lastra-1.7.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v1.7.0)
+Download Lastra 1.8.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v1.8.0/Lastra-Setup-1.8.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v1.8.0/Lastra-1.8.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v1.8.0/Lastra-1.8.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v1.8.0)
 
 Set the XENEON EDGE to **Extend these displays** in Windows Display settings. The panel runs at 2560 × 720 in landscape and 720 × 2560 in portrait.
 
-**Install the app.** Run `Lastra-Setup-1.7.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
+**Install the app.** Run `Lastra-Setup-1.8.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
 
 **Run from source.** Install **Node.js 22.12.0 or later**, as required by the Electron installer, then run these commands from the project directory. Source runs never check for updates. To build the installer yourself, see [Releasing](docs/releasing.md).
 
@@ -89,7 +89,9 @@ Choose **Aquarium** in the deck’s view switcher for a full-screen 3D tank with
 
 In **Settings → Aquarium**, start with a reef, kelp forest, sunken wreck, or one of four other habitats. Set the tank depth, water, current, lighting, and the number of each of the 53 animal species. Choose the types and densities of swaying algae, corals, and sponges, place decorations on the tank map, and adjust bubble intensity and turtle visits.
 
-The tank can follow local daylight or your own dawn and dusk schedule. Animation pauses when you switch views or the idle cover appears. [Watch the aquarium and feeding demos](https://fabiorm.github.io/lastra-deck/#aquarium)
+Choose **Settings → Aquarium → Environment** to display an aquarium, terrarium, vivarium, paludarium, alien planet or rainforest in the same deck view. Each habitat remembers its own animals, plants and decorations. Use **Day** and **Night** to check the lighting and glow, then **Save aquarium** to apply your choice. Touch the scene to attract land-habitat animals or feed the aquarium.
+
+All habitats can follow local daylight or your own dawn and dusk schedule. Animation pauses when you switch views or the idle cover appears. [Watch the aquarium and feeding demos](https://fabiorm.github.io/lastra-deck/#aquarium)
 
 Open **Settings → Aquarium** to try your changes on the desktop. The 3D preview stays visible while you scroll the controls. Start with `npm run dev -- --settings` when the XENEON EDGE is disconnected. Use **Feed the aquarium** to try feeding, then choose **Save aquarium** to apply the setup to the deck.
 
@@ -103,11 +105,13 @@ Adjust **Night brightness** and **Glow intensity** independently. **Day** and **
 
 ## Tools and Pomodoro
 
-Tap the wrench icon in **Deck Keys** to open **Tools** full screen. The gears open dialogs for a custom countdown, the Pomodoro durations, and the Quick decision pick list. Tap the red **×** in the mode switch position to return to Deck Keys.
+Tap the wrench icon in **Deck Keys** to open **Tools** full screen. Choose **Time**, **Habitats**, **Soundboard**, or **Deck controls** using the icon buttons. Long lists have page arrows. Under **Time**, the gears open dialogs for a custom countdown, the Pomodoro durations, and the Quick decision pick list. Tap the red **×** in the mode switch position to return to Deck Keys.
 
 ![Tools in landscape with touch controls and a red close button](docs/preview-tools.png)
 
-Start a **Pomodoro break** from Tools or Dashboard to fill the XENEON EDGE with the countdown. Tap the red **×** to return to the previous view while the break continues. The full-screen view closes when the countdown reaches zero. [Pomodoro guide](docs/pomodoro.md)
+**Start focus** in Tools or Dashboard fills the XENEON EDGE with the countdown. Pause or resume the timer, stop and reset the round, or use the speaker and microphone mute buttons at the top right. The red **×** returns to the deck and keeps the timer running or paused. Breaks also open full screen. [Pomodoro guide](docs/pomodoro.md)
+
+In **Tools → Habitats**, choose an environment under **World** and tap **Open world**. Under **Deck pet**, choose the character and habitat, then open the pet in the deck or full screen.
 
 ![Pomodoro break countdown filling the XENEON EDGE with a red close button in the top-right corner](docs/preview-pomodoro-break.png)
 

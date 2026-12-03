@@ -1,6 +1,10 @@
 'use strict';
 
 {
+  const fauna = typeof module === 'object' ? require('./habitat-fauna') : window.LastraHabitatFauna;
+  const scenery = typeof module === 'object' ? require('./habitat-scenery') : window.LastraHabitatScenery;
+  const ENVIRONMENTS = { aquarium: 'Aquarium', terrarium: 'Terrarium', vivarium: 'Vivarium',
+    paludarium: 'Paludarium', alien: 'Alien planet', rainforest: 'Rainforest' };
   const SPECIES = {
     clown: { label: 'Clownfish', group: 'fish', max: 6 },
     tang: { label: 'Blue tang', group: 'fish', max: 5 },
@@ -124,13 +128,37 @@
   const stockCount = (value, max) => Number.isInteger(value) ? Math.min(max, Math.max(0, value)) : 0;
   const bounded = (value, min, max, fallback) => Number.isFinite(value) ? Math.round(Math.min(max, Math.max(min, value))) : fallback;
 
-  function normalizeDecorations(input) {
+  function normalizeDecorations(input, catalog = DECORATIONS) {
     if (!Array.isArray(input)) return [];
     return input.slice(0, DECORATION_LIMIT).flatMap((item) => {
-      if (!item || typeof item.type !== 'string' || !Object.hasOwn(DECORATIONS, item.type)) return [];
+      if (!item || typeof item.type !== 'string' || !Object.hasOwn(catalog, item.type)) return [];
       return [{ type: item.type, x: bounded(item.x, -100, 100, 0), depth: bounded(item.depth, 0, 100, 50),
         size: bounded(item.size, 45, 200, 100), rotation: bounded(item.rotation, -180, 180, 0) }];
     });
+  }
+
+  function normalizeHabitat(environment, input = {}) {
+    const value = input && typeof input === 'object' ? input : {};
+    const catalog = scenery[environment];
+    const defaults = fauna.STOCK[environment];
+    const counts = value.stock && typeof value.stock === 'object' && !Array.isArray(value.stock) ? value.stock : defaults;
+    let remaining = STOCK_LIMIT;
+    const stock = {};
+    for (const [id, species] of Object.entries(fauna.SPECIES[environment])) {
+      stock[id] = Math.min(remaining, stockCount(counts[id], species.max));
+      remaining -= stock[id];
+    }
+    return {
+      plant: choose(catalog.plants, value.plant, 'mixed'),
+      plants: bounded(value.plants, 0, 100, 67), rocks: bounded(value.rocks, 0, 100, 58),
+      seed: Number.isSafeInteger(value.seed) && value.seed >= 0 ? value.seed >>> 0 : 24437,
+      stock, decorations: normalizeDecorations(value.decorations ?? catalog.defaultDecorations, catalog.decorations),
+    };
+  }
+
+  // Keep the original aquascape at the top level so existing profiles and presets still round-trip.
+  function activeHabitat(settings) {
+    return settings.environment === 'aquarium' ? settings : settings.habitats[settings.environment];
   }
 
   function normalizeNightLighting(value, brightness = 100) {
@@ -164,7 +192,10 @@
     const coralDefault = growth===source.growth ? source.coralDensity : growth==='corals' ? 83 : growth==='coralGarden' ? 94 : 0;
     const brightness = bounded(value.brightness, 35, 145, 100);
     return {
-      enabled: value.enabled !== false, preset, stock,
+      enabled: value.enabled !== false,
+      environment: choose(ENVIRONMENTS, value.environment, 'aquarium'),
+      habitats: Object.fromEntries(Object.keys(scenery).map((id) => [id, normalizeHabitat(id, value.habitats?.[id])])),
+      preset, stock,
       layout: choose(CHOICES.layout, value.layout, source.layout),
       substrate: choose(CHOICES.substrate, value.substrate, source.substrate),
       growth,
@@ -246,7 +277,7 @@
     return { day: smooth(-6, 23, elevation), twilight: smooth(-11, -2, elevation) * (1 - smooth(1, 19, elevation)) };
   }
 
-  const aquarium = { SPECIES, PRESETS, CHOICES, DECORATIONS, DECORATION_LIMIT, STOCK_LIMIT,
+  const aquarium = { SPECIES, PRESETS, CHOICES, DECORATIONS, DECORATION_LIMIT, STOCK_LIMIT, ENVIRONMENTS, activeHabitat,
     normalizeAquarium, normalizeNightLighting, applyAquariumPreset, aquariumLight, solarElevation };
   if (typeof module === 'object') module.exports = aquarium;
   else window.LastraAquariumSettings = aquarium;

@@ -1,6 +1,6 @@
 # Dashboard Pomodoro
 
-Tap **Start focus** on the Dashboard for 25 minutes of focus. Use **Pause** and **Resume** to keep the remaining time, or **Reset** to return the current round to its full length. When focus ends, tap **Start break** for a five-minute break. The next round starts only when you tap its button.
+Tap **Start focus** in Tools or on the Dashboard for 25 minutes of full-screen focus. Use **Pause** and **Resume** to keep the remaining time. **Stop** resets the round and returns to the deck. The speaker and microphone buttons at the top right toggle mute. Tap the red **×** to leave full screen and keep the timer running or paused. Other deck actions are locked until you leave focus or the countdown reaches zero. When focus ends, tap **Start break** for a five-minute break.
 
 Open the gear on the Pomodoro card in **Tools** to change the focus and break durations. A running or paused round keeps its current duration and remaining time. The new durations apply when you start or reset a round.
 

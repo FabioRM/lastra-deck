@@ -31,9 +31,9 @@
     };
   }
 
-  function mount(api, root) {
+  function mount(api, root, allowPicker = true) {
     const { t } = window.LastraI18n;
-    const feedback = root.querySelector('#dashboard-audio-status');
+    const feedback = root.querySelector('#dashboard-audio-status, [data-audio-status]');
     const controls = Array.from(root.querySelectorAll('[data-dashboard-audio]'), (button) => ({
       button, device: button.dataset.dashboardAudio,
       state: root.querySelector(`#${button.getAttribute('aria-describedby')}`),
@@ -41,7 +41,7 @@
       pending: false, error: '',
     }));
     const speaker = controls.find(({ device }) => device === 'output');
-    const picker = speaker && window.LastraSpeakerPress && window.createSpeakerOutputPicker && api.getAudioOutputs && api.setAudioOutput
+    const picker = allowPicker && speaker && window.LastraSpeakerPress && window.createSpeakerOutputPicker && api.getAudioOutputs && api.setAudioOutput
       ? window.createSpeakerOutputPicker(api, root, speaker.button) : null;
     let snapshot;
 
@@ -114,6 +114,15 @@
   if (typeof module === 'object') module.exports = { dashboardAudioState };
   else {
     const api = window.lastra ?? window.LastraDeckPreview?.panels;
-    if (api?.onAudio && api.changeAudio) window.LastraDashboardAudio = mount(api, document.getElementById('deck-audio-controls'));
+    if (api?.onAudio && api.changeAudio) {
+      const deck = document.getElementById('deck-audio-controls');
+      window.LastraDashboardAudio = mount(api, deck);
+      const focus = document.getElementById('pomodoro-focus-audio');
+      for (const button of focus.querySelectorAll('[data-dashboard-audio]')) {
+        const source = deck.querySelector(`[data-dashboard-audio="${button.dataset.dashboardAudio}"]`);
+        button.append(...Array.from(source.children, (icon) => icon.cloneNode(true)));
+      }
+      mount(api, focus, false);
+    }
   }
 }

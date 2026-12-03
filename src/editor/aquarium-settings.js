@@ -3,7 +3,10 @@
 {
   const api = window.lastraEditor;
   const { t } = window.LastraI18n;
-  const { SPECIES, PRESETS, CHOICES, DECORATIONS, DECORATION_LIMIT, STOCK_LIMIT, applyAquariumPreset } = window.LastraAquariumSettings;
+  const { SPECIES, PRESETS, CHOICES, DECORATIONS, DECORATION_LIMIT, STOCK_LIMIT, ENVIRONMENTS,
+    activeHabitat, applyAquariumPreset } = window.LastraAquariumSettings;
+  const fauna = window.LastraHabitatFauna;
+  const scenery = window.LastraHabitatScenery;
   const { picture, show, rangeSample } = window.LastraAquariumVisuals;
   const GROUPS = { all: 'All animals', fish: 'Fish', crustaceans: 'Crustaceans', molluscs: 'Molluscs',
     reptiles: 'Reptiles', invertebrates: 'Other invertebrates' };
@@ -23,6 +26,8 @@
     editable: true,
   });
   const counts = {};
+  let environment, species, decorations, groups, translations;
+  const catalogLabel = (label) => window.LastraI18n.language === 'it' ? translations?.[label] ?? t(label) : label;
   const fields = [...Object.keys(CHOICES), 'dawn', 'dusk'];
   const nightRanges = ['nightBrightness', 'glowIntensity'];
   const ranges = ['rocks', 'plants', 'algaeDensity', 'coralDensity', 'spongeDensity', 'bubbleDensity', 'brightness', ...nightRanges, 'portion'];
@@ -72,45 +77,80 @@
 
   function setOptions(select, choices) {
     const selected = select.value;
-    select.replaceChildren(...Object.entries(choices).map(([id, label]) => new Option(t(label), id)));
-    if (selected) select.value = selected;
+    select.replaceChildren(...Object.entries(choices).map(([id, label]) => new Option(catalogLabel(label), id)));
+    if (Object.hasOwn(choices, selected)) select.value = selected;
   }
 
   function localize() {
     for (const [name, choices] of Object.entries(CHOICES)) setOptions(form.elements.namedItem(name), choices);
-    setOptions(stockGroup, GROUPS);
-    setOptions(decorKind, DECORATIONS);
-    show(decorPicture, decorKind.value);
-    for (const label of form.querySelectorAll('[data-aquarium-label]')) label.textContent = t(label.dataset.aquariumLabel);
+    setOptions(form.elements.namedItem('environment'), ENVIRONMENTS);
+    setOptions(stockGroup, groups);
+    setOptions(decorKind, decorations);
+    const aquatic = environment === 'aquarium';
+    if (!aquatic) {
+      setOptions(form.elements.namedItem('plant'), { mixed: 'Mixed vegetation', ...scenery[environment].plants });
+      setOptions(form.elements.namedItem('lightTone'), { ...CHOICES.lightTone, blue: 'Cool daylight' });
+    }
+    previewFeeding.textContent = t(aquatic ? 'Feed the aquarium' : 'Attract animals');
+    document.getElementById('aquarium-touch-label').textContent = t(aquatic ? 'Feed the aquarium on touch' : 'Attract animals on touch');
+    show(decorPicture, decorKind.value, 0, environment);
+    for (const label of form.querySelectorAll('[data-aquarium-label]')) label.textContent = catalogLabel(label.dataset.aquariumLabel);
+  }
+
+  function localizePage() {
+    localize();
     update();
     filterStock();
     if (draft) renderDecorations();
   }
 
   const stock = document.getElementById('aquarium-stock');
-  for (const [group, name] of Object.entries(GROUPS).filter(([id]) => id !== 'all')) {
+  function selectEnvironment(id) {
+    environment = id;
+    const aquatic = id === 'aquarium';
+    species = aquatic ? SPECIES : fauna.SPECIES[id];
+    decorations = aquatic ? DECORATIONS : scenery[id].decorations;
+    const presentGroups = new Set(Object.values(species).map((entry) => entry.group));
+    groups = aquatic ? GROUPS : { all: 'All animals', ...Object.fromEntries(
+      Object.entries(fauna.GROUPS).filter(([key]) => presentGroups.has(key))) };
+    translations = aquatic ? {} : { ...fauna.ITALIAN_GROUPS, ...scenery[id].italian,
+      ...Object.fromEntries(Object.values(species).map((entry) => [entry.label, entry.it])) };
+    form.dataset.environment = id;
+    for (const item of form.querySelectorAll('[data-aquatic]')) item.hidden = !aquatic;
+    for (const item of form.querySelectorAll('[data-terrestrial]')) item.hidden = aquatic;
+    stockSearch.value = '';
+    stockGroup.value = 'all';
+    stock.replaceChildren();
+    for (const key of Object.keys(counts)) delete counts[key];
+    for (const [group, name] of Object.entries(groups)) {
+      if (group !== 'all') addGroup(group, name);
+    }
+    localize();
+  }
+
+  function addGroup(group, name) {
     const fieldset = document.createElement('fieldset');
     fieldset.dataset.aquariumGroup = group;
     const legend = document.createElement('legend');
     legend.dataset.aquariumLabel = name;
     const options = document.createElement('div');
     options.className = 'aquarium-stock-options';
-    for (const [id, species] of Object.entries(SPECIES)) {
-      if (species.group !== group) continue;
+    for (const [id, animal] of Object.entries(species)) {
+      if (animal.group !== group) continue;
       const label = document.createElement('label');
       label.className = 'field';
       label.dataset.aquariumSpecies = id;
       const text = document.createElement('span');
-      text.dataset.aquariumLabel = species.label;
+      text.dataset.aquariumLabel = animal.label;
       const count = document.createElement('input');
       count.type = 'number';
       count.inputMode = 'numeric';
       count.name = id;
       count.min = '0';
-      count.max = String(species.max);
+      count.max = String(animal.max);
       count.step = '1';
       counts[id] = count;
-      label.append(picture('species', id), text, count);
+      label.append(picture('species', id, 0, environment), text, count);
       options.append(label);
     }
     fieldset.append(legend, options);
@@ -128,9 +168,9 @@
       let matches = 0;
       for (const label of group.querySelectorAll('[data-aquarium-species]')) {
         const id = label.dataset.aquariumSpecies;
-        const { label: name } = SPECIES[id];
+        const { label: name } = species[id];
         label.hidden = (stockedOnly.checked && !(counts[id].valueAsNumber > 0))
-          || ![name, t(name)].some((value) => searchText(value).includes(query));
+          || ![name, catalogLabel(name)].some((value) => searchText(value).includes(query));
         if (!label.hidden) matches++;
       }
       group.hidden = !matches || (stockGroup.value !== 'all' && group.dataset.aquariumGroup !== stockGroup.value);
@@ -144,7 +184,7 @@
   }
 
   function renderDecorations() {
-    const list = draft.decorations;
+    const list = activeHabitat(draft).decorations;
     selectedDecoration = Math.min(selectedDecoration, Math.max(0,list.length-1));
     markers = list.map((item, index) => {
       const piece = document.createElement('div');
@@ -152,8 +192,8 @@
       const marker = document.createElement('button');
       marker.type = 'button';
       marker.dataset.decoration = index;
-      marker.append(picture('decorations', item.type));
-      const footprint = picture('footprints', item.type);
+      marker.append(picture('decorations', item.type, 0, environment));
+      const footprint = picture('footprints', item.type, 0, environment);
       piece.append(footprint, marker);
       return { piece, marker };
     });
@@ -161,7 +201,8 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.decoration = index;
-      button.append(picture('decorations', item.type), document.createTextNode(t(DECORATIONS[item.type])));
+      const name = catalogLabel(decorations[item.type]);
+      button.append(picture('decorations', item.type, 0, environment), document.createTextNode(name));
       return button;
     });
     decorMap.replaceChildren(...markers.map(({ piece }) => piece));
@@ -175,7 +216,7 @@
 
   function updateMarker(item, index) {
     const { piece, marker } = markers[index];
-    const label = t('{name} · placement {number}', { name: t(DECORATIONS[item.type]), number: index + 1 });
+    const label = t('{name} · placement {number}', { name: catalogLabel(decorations[item.type]), number: index + 1 });
     marker.title = placedButtons[index].title = label;
     marker.setAttribute('aria-label', label);
     placedButtons[index].setAttribute('aria-label', label);
@@ -192,11 +233,11 @@
       marker.setAttribute('aria-pressed', String(pressed));
       placedButtons[index].setAttribute('aria-pressed', String(pressed));
     }
-    const selected = draft.decorations[selectedDecoration];
+    const selected = activeHabitat(draft).decorations[selectedDecoration];
     view.highlightDecoration(highlight && selected ? selectedDecoration : null);
     decorControls.hidden = !selected;
     if (!selected) return;
-    decorSelected.textContent = t(DECORATIONS[selected.type]);
+    decorSelected.textContent = catalogLabel(decorations[selected.type]);
     for (const field of decorControls.querySelectorAll('[data-decor-field]')) {
       const key=field.dataset.decorField;
       field.value=selected[key];
@@ -206,29 +247,52 @@
 
   function render(value) {
     draft = value;
+    if (environment !== value.environment) selectEnvironment(value.environment);
+    form.elements.namedItem('environment').value = environment;
+    const profile = activeHabitat(value);
+    if (environment !== 'aquarium') {
+      form.elements.namedItem('plant').value = profile.plant;
+      renderPlantPictures();
+    }
     for (const name of ['preset', ...fields]) form.elements.namedItem(name).value = value[name];
     for (const name of checks) form.elements.namedItem(name).checked = value[name];
     for (const name of ranges) {
-      form.elements.namedItem(name).value = value[name];
-      presentRange(form.querySelector(`[data-aquarium-range="${name}"]`),value[name],name);
+      const amount = profile[name] ?? value[name];
+      form.elements.namedItem(name).value = amount;
+      presentRange(form.querySelector(`[data-aquarium-range="${name}"]`),amount,name);
       rangeSamples[name]();
     }
-    for (const [id, input] of Object.entries(counts)) input.value = value.stock[id];
+    for (const [id, input] of Object.entries(counts)) input.value = profile.stock[id];
     renderDecorations();
     filterStock();
     update(true);
+  }
+
+  function renderPlantPictures() {
+    const plant = form.elements.namedItem('plant').value;
+    const ids = plant === 'mixed' ? Object.keys(scenery[environment].plants).slice(0, 3) : [plant];
+    document.getElementById('habitat-plant-pictures').replaceChildren(...ids.map((id) => picture('plants', id, 0, environment)));
+  }
+
+  function changeHabitat(value, changes) {
+    if (environment === 'aquarium') return { ...value, ...changes };
+    return { ...value, habitats: { ...value.habitats, [environment]: { ...activeHabitat(value), ...changes } } };
   }
 
   function read() {
     const value = { ...draft };
     for (const name of fields) value[name] = form.elements.namedItem(name).value;
     for (const name of checks) value[name] = form.elements.namedItem(name).checked;
-    for (const name of ranges) value[name] = form.elements.namedItem(name).valueAsNumber;
-    value.stock = Object.fromEntries(Object.keys(SPECIES).map((id) => {
+    for (const name of ranges) {
+      if (name !== 'rocks' && name !== 'plants') value[name] = form.elements.namedItem(name).valueAsNumber;
+    }
+    const stock = Object.fromEntries(Object.keys(species).map((id) => {
       const amount = counts[id].valueAsNumber;
       return [id, Number.isFinite(amount) ? amount : 0];
     }));
-    return value;
+    const plant = environment === 'aquarium' ? {} : { plant: form.elements.namedItem('plant').value };
+    return changeHabitat(value, { ...plant, stock, plants: form.elements.namedItem('plants').valueAsNumber,
+      rocks: form.elements.namedItem('rocks').valueAsNumber });
   }
 
   function update(updatePreview = false) {
@@ -238,18 +302,19 @@
       return;
     }
     const value = read();
-    const count = Object.values(value.stock).reduce((sum, amount) => sum + amount, 0);
+    const count = Object.values(activeHabitat(value).stock).reduce((sum, amount) => sum + amount, 0);
     total.textContent = t('{count} / {limit} animals', { count, limit: STOCK_LIMIT });
     total.classList.toggle('invalid', count > STOCK_LIMIT);
     const timesInvalid = !value.dawn || !value.dusk || value.dawn === value.dusk;
     const stockInvalid = Object.values(counts).some((input) => !input.validity.valid);
     const problem = timesInvalid ? 'Choose different times for sunrise and sunset.'
       : stockInvalid ? 'Enter a whole number within the limit for each species.'
-        : count > STOCK_LIMIT ? 'The aquarium has reached its animal limit.' : '';
+        : count > STOCK_LIMIT ? 'The habitat has reached its animal limit.' : '';
     const signature = JSON.stringify(value);
     dirty = Boolean(problem) || signature !== JSON.stringify(saved);
     saveButton.disabled = saving || !dirty || Boolean(problem);
     discardButton.disabled = saving || !dirty;
+    form.elements.namedItem('environment').disabled = Boolean(stockInvalid || count > STOCK_LIMIT);
     status.classList.toggle('error', Boolean(problem) || failed);
     const label = t(problem || message || (dirty ? 'Unsaved aquarium changes.' : ''));
     if (status.textContent !== label) status.textContent = label;
@@ -363,6 +428,20 @@
       || Object.hasOwn(counts,target.name)) edited(target.name === 'brightness' || nightControl);
   });
   form.addEventListener('change', ({ target }) => {
+    if (target.name === 'environment') {
+      previewControls.cancel();
+      const next = { ...read(), environment: target.value };
+      message = '';
+      failed = highlight = false;
+      selectedDecoration = 0;
+      view.highlightDecoration(null);
+      render(next);
+      return;
+    }
+    if (target.name === 'plant') {
+      renderPlantPictures();
+      edited(true);
+    }
     if (fields.includes(target.name) || checks.includes(target.name) || ranges.includes(target.name)
       || Object.hasOwn(counts,target.name)) edited(true);
     if (Object.hasOwn(counts,target.name)) filterStock();
@@ -372,26 +451,26 @@
   stockGroup.addEventListener('change',filterStock);
   stockSearch.addEventListener('input',filterStock);
   stockedOnly.addEventListener('change',filterStock);
-  decorKind.addEventListener('change', () => show(decorPicture, decorKind.value));
+  decorKind.addEventListener('change', () => show(decorPicture, decorKind.value, 0, environment));
 
   function setDecorations(decorations) {
-    draft = { ...draft, decorations };
+    draft = changeHabitat(draft, { decorations });
     highlight = true;
     renderDecorations();
     edited(true);
   }
 
   function editDecoration(change, commit = true, index = selectedDecoration) {
-    const previous = draft?.decorations[index];
+    const previous = draft && activeHabitat(draft).decorations[index];
     if (!previous) return false;
     if (Object.entries(change).every(([key, value]) => previous[key] === value)) {
       if (commit) edited(true);
       return false;
     }
-    const decorations = [...draft.decorations];
+    const decorations = [...activeHabitat(draft).decorations];
     const item = { ...previous, ...change };
     decorations[index] = item;
-    draft = { ...draft, decorations };
+    draft = changeHabitat(draft, { decorations });
     updateMarker(item, index);
     highlight = true;
     renderSelection();
@@ -401,11 +480,11 @@
   }
 
   function selectDecoration(index) {
-    if (!draft?.decorations[index]) return;
+    if (!draft || !activeHabitat(draft).decorations[index]) return;
     selectedDecoration = index;
     highlight = true;
     renderSelection();
-    const { x, depth } = draft.decorations[index];
+    const { x, depth } = activeHabitat(draft).decorations[index];
     return { x, depth };
   }
 
@@ -451,15 +530,17 @@
     drag = undefined;
   });
   decorAdd.addEventListener('click', () => {
-    if (form.inert || draft.decorations.length>=DECORATION_LIMIT) return;
-    selectedDecoration=draft.decorations.length;
+    if (form.inert) return;
+    const { decorations } = activeHabitat(draft);
+    if (decorations.length >= DECORATION_LIMIT) return;
+    selectedDecoration=decorations.length;
     const x=(selectedDecoration%2 ? 1 : -1)*Math.ceil(selectedDecoration/2)*18;
-    setDecorations([...draft.decorations, { type:decorKind.value, x, depth:50, size:100, rotation:0 }]);
+    setDecorations([...decorations, { type:decorKind.value, x, depth:50, size:100, rotation:0 }]);
     decorMap.querySelector(`[data-decoration="${selectedDecoration}"]`)?.focus({ preventScroll:true });
   });
   decorRemove.addEventListener('click', () => {
     if (form.inert) return;
-    setDecorations(draft.decorations.filter((_,index)=>index!==selectedDecoration));
+    setDecorations(activeHabitat(draft).decorations.filter((_,index)=>index!==selectedDecoration));
     (decorMap.querySelector(`[data-decoration="${selectedDecoration}"]`) ?? decorAdd).focus({ preventScroll:true });
   });
   document.getElementById('aquarium-apply-preset').addEventListener('click', () => {
@@ -474,7 +555,7 @@
     render({ ...next, dawn: value.dawn, dusk: value.dusk });
   });
   document.getElementById('aquarium-reshape').addEventListener('click', () => {
-    draft = { ...draft, seed: crypto.getRandomValues(new Uint32Array(1))[0] };
+    draft = changeHabitat(draft, { seed: crypto.getRandomValues(new Uint32Array(1))[0] });
     edited(true);
   });
   discardButton.addEventListener('click', () => {
@@ -525,8 +606,8 @@
   for (const section of [panel, settingsPanel]) observePanel.observe(section, { attributeFilter: ['hidden'] });
   document.addEventListener('visibilitychange', updateVisibility);
   panel.addEventListener('settings:open', updateLocation);
-  document.addEventListener('lastra-language', localize);
-  localize();
+  document.addEventListener('lastra-language', localizePage);
+  selectEnvironment('aquarium');
   api.getAquarium().then((settings) => {
     saved = settings;
     render(saved);

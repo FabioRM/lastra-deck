@@ -128,6 +128,7 @@ function refresh() {
     fs.copyFileSync(path.join(staging, 'preview-demo', 'dashboard.png'), path.join(staging, 'preview-dashboard.png'));
     animation(path.join(staging, 'preview-shortcuts.gif'), ...shortcuts);
     animation(path.join(staging, 'preview-tools.gif'), '--preview-states', '--preview-break');
+    fs.copyFileSync(path.join(staging, 'preview-tools', 'habitats.png'), path.join(root, 'docs', 'preview-tools-habitats.png'));
     appFocusAnimation(path.join(staging, 'preview-app-focus.gif'));
     themesAnimation(path.join(staging, 'preview-themes.gif'));
     const gallery = lookGallery(staging);

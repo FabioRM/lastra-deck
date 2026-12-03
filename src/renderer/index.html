@@ -64,7 +64,7 @@
   <main id="stage">
     <section id="aquarium-panel" aria-label="Aquarium" hidden>
       <canvas id="aquarium-canvas" role="button" aria-label="Feed the aquarium" tabindex="-1"></canvas>
-      <p id="aquarium-status" role="status" hidden>Could not start the 3D aquarium.</p>
+      <p id="aquarium-status" role="status" hidden>Could not start the 3D habitat.</p>
     </section>
     <div id="corner-clock">
       <time id="corner-time"></time>
@@ -668,7 +668,15 @@
     <section id="widget-bar" class="lastra-widget-grid" aria-label="Persistent bar" hidden></section>
     <p id="key-error-status" class="dashboard-sr-only" role="status"></p>
     <section id="quick-tools" aria-labelledby="quick-tools-title" hidden>
-      <header class="tools-heading"><h2 id="quick-tools-title">Tools</h2></header>
+      <header class="tools-heading">
+        <h2 id="quick-tools-title">Tools</h2>
+        <nav class="tools-sections" aria-label="Tools">
+          <button type="button" aria-controls="tools-time" aria-pressed="true"><svg class="dashboard-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M12 14V9M9 2h6m2.5 4.5 2-2"/></svg>Time</button>
+          <button type="button" aria-controls="tools-habitats" aria-pressed="false"><svg class="dashboard-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20c1-5 5-9 12-13M5 16C0 7 11 4 21 3c-1 10-5 18-14 14"/></svg>Habitats</button>
+          <button type="button" aria-controls="tools-soundboard" aria-pressed="false"><svg class="dashboard-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>Soundboard</button>
+          <button type="button" aria-controls="quick-tools-actions" aria-pressed="false"><svg class="dashboard-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 21h8m-4-3v3m-5-9h2m3 0h2"/></svg>Deck controls</button>
+        </nav>
+      </header>
       <button id="quick-tools-close" class="dashboard-icon-button" type="button" aria-label="Close Tools" title="Close Tools">
         <svg class="dashboard-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
       </button>
@@ -678,13 +686,13 @@
         </symbol>
       </svg>
       <div id="tools-content">
-        <section class="tools-configurable" aria-label="Timers">
-          <div id="tools-timers"></div>
-          <button class="tools-options-toggle" type="button" aria-label="Timer options" title="Timer options" aria-haspopup="dialog" aria-controls="tools-options-dialog" data-tool-options="timer">
-            <svg class="dashboard-icon" aria-hidden="true"><use href="#tools-gear"/></svg>
-          </button>
-        </section>
-        <div class="tools-column">
+        <div id="tools-time" class="tools-page">
+          <section class="tools-configurable" aria-label="Timers">
+            <div id="tools-timers"></div>
+            <button class="tools-options-toggle" type="button" aria-label="Timer options" title="Timer options" aria-haspopup="dialog" aria-controls="tools-options-dialog" data-tool-options="timer">
+              <svg class="dashboard-icon" aria-hidden="true"><use href="#tools-gear"/></svg>
+            </button>
+          </section>
           <section class="tools-configurable" aria-label="Pomodoro">
             <div id="tools-pomodoro" hidden></div>
             <button class="tools-options-toggle" type="button" aria-label="Pomodoro options" title="Pomodoro options" aria-haspopup="dialog" aria-controls="tools-options-dialog" data-tool-options="pomodoro" hidden>
@@ -698,13 +706,30 @@
             </button>
           </section>
         </div>
-        <section id="tools-soundboard" class="tools-card" aria-labelledby="tools-soundboard-title">
+        <div id="tools-habitats" class="tools-page" hidden>
+          <section class="tools-card tools-habitat" aria-labelledby="tools-world-title">
+            <h3 id="tools-world-title">World</h3>
+            <label>Displayed habitat<select id="tools-environment" disabled></select></label>
+            <button type="button" id="tools-show-world" disabled>Open world</button>
+          </section>
+          <section class="tools-card tools-habitat" aria-labelledby="tools-pet-title">
+            <h3 id="tools-pet-title">Deck pet</h3>
+            <label>Pet character<select id="tools-species" disabled></select></label>
+            <label>Habitat<select id="tools-habitat" disabled></select></label>
+            <div class="tools-pet-views">
+              <button type="button" id="tools-show-pet" disabled>Open pet</button>
+              <button type="button" id="tools-expand-pet" disabled>Full-screen habitat</button>
+            </div>
+          </section>
+          <p id="tools-habitat-status" role="status"></p>
+        </div>
+        <section id="tools-soundboard" class="tools-card" aria-labelledby="tools-soundboard-title" hidden>
           <h3 id="tools-soundboard-title">Soundboard</h3>
           <p id="tools-sound-state" role="status"></p>
           <div id="tools-sound-clips"></div>
           <button id="tools-sound-stop" type="button" disabled>Stop all sounds</button>
         </section>
-        <section id="quick-tools-actions" class="tools-card" aria-labelledby="tools-controls-title">
+        <section id="quick-tools-actions" class="tools-card" aria-labelledby="tools-controls-title" hidden>
           <h3 id="tools-controls-title">Deck controls</h3>
           <button id="app-views-tab" data-tool-dismiss type="button" aria-controls="app-views-panel" aria-expanded="false">Apps</button>
           <div id="quick-tools-running-flows"></div>
@@ -731,7 +756,7 @@
       <button type="submit">Save durations</button>
     </form>
     <form id="tools-decision-options" class="tools-options" hidden>
-      <label>Quick decision pick list<textarea name="choices" rows="4" maxlength="600" required></textarea></label>
+      <label>Quick decision pick list<textarea name="choices" rows="8" maxlength="600" required></textarea></label>
       <button type="submit">Save pick list</button>
     </form>
     <p id="tools-options-status" role="status"></p>
@@ -764,15 +789,29 @@
     <p id="page-directory-error" role="status"></p>
   </dialog>
   <dialog id="pomodoro-break" aria-labelledby="pomodoro-break-title" closedby="closerequest">
-    <button id="pomodoro-break-close" class="tools-dismiss" type="button" aria-label="Close full-screen break"
-      title="Close full-screen break" autofocus>
+    <div class="pomodoro-toolbar">
+      <div id="pomodoro-focus-audio" class="dashboard-audio-buttons" role="group" aria-label="Windows audio" hidden>
+        <button class="dashboard-icon-button" type="button" data-dashboard-audio="output" aria-label="Speakers" aria-describedby="focus-output-state" disabled></button>
+        <button class="dashboard-icon-button" type="button" data-dashboard-audio="microphone" aria-label="Windows microphones" aria-describedby="focus-microphone-state" disabled></button>
+        <span id="focus-output-state" class="dashboard-sr-only"></span>
+        <span id="focus-microphone-state" class="dashboard-sr-only"></span>
+        <p data-audio-status role="status"></p>
+      </div>
+      <button id="pomodoro-break-close" class="tools-dismiss" type="button" aria-label="Exit full screen"
+      title="Exit full screen" autofocus>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-    </button>
+      </button>
+    </div>
     <div class="pomodoro-break-content">
       <h2 id="pomodoro-break-title">Pomodoro break</h2>
       <output id="pomodoro-break-time" role="timer" aria-live="off" aria-label="Pomodoro time remaining">–:––</output>
       <progress id="pomodoro-break-progress" value="0" max="1" aria-label="Break elapsed"></progress>
       <p id="pomodoro-break-paused" hidden>Timer paused</p>
+      <div id="pomodoro-focus-controls" class="pomodoro-controls" hidden>
+        <button id="pomodoro-focus-play" type="button">Pause</button>
+        <button id="pomodoro-focus-stop" type="button">Stop</button>
+      </div>
+      <p id="pomodoro-screen-feedback" role="status"></p>
     </div>
   </dialog>
   <dialog id="deck-backlight" aria-labelledby="deck-backlight-title" closedby="any">
@@ -811,6 +850,8 @@
   <script src="../shared/i18n-it.js"></script>
   <script src="../shared/i18n.js"></script>
   <script src="../shared/deck-pet.js"></script>
+  <script src="../shared/habitat-fauna.js"></script>
+  <script src="../shared/habitat-scenery.js"></script>
   <script src="../shared/aquarium.js"></script>
   <script src="../shared/weather-scene.js"></script>
   <script src="../shared/update-controls.js"></script>

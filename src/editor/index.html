@@ -149,7 +149,7 @@
       <section id="aquarium-settings" data-settings-panel aria-labelledby="aquarium-settings-heading" hidden>
         <aside id="aquarium-preview" class="deck-settings-card" aria-labelledby="aquarium-preview-heading">
           <div id="aquarium-preview-header">
-            <h3 id="aquarium-preview-heading" tabindex="-1">Aquarium preview</h3>
+            <h3 id="aquarium-preview-heading" tabindex="-1">Habitat preview</h3>
             <div id="aquarium-preview-light-controls" role="group" aria-label="Preview lighting">
               <button type="button" data-aquarium-light-preview="auto" aria-pressed="true">Live cycle</button>
               <button type="button" data-aquarium-light-preview="day" aria-pressed="false">Day</button>
@@ -157,8 +157,8 @@
             </div>
           </div>
           <div id="aquarium-preview-tank">
-            <canvas id="aquarium-preview-canvas" role="group" aria-label="Edit the 3D aquarium" aria-describedby="aquarium-preview-help" tabindex="0"></canvas>
-            <p id="aquarium-preview-error" role="status" hidden>Could not start the 3D aquarium.</p>
+            <canvas id="aquarium-preview-canvas" role="group" aria-label="Edit the 3D habitat" aria-describedby="aquarium-preview-help" tabindex="0"></canvas>
+            <p id="aquarium-preview-error" role="status" hidden>Could not start the 3D habitat.</p>
           </div>
           <div id="aquarium-camera-controls" role="group" aria-label="Camera controls">
             <button type="button" data-aquarium-camera="left" title="Rotate left" aria-label="Rotate left">↶</button>
@@ -169,7 +169,7 @@
             <button type="button" data-aquarium-camera="reset" class="quiet">Reset view</button>
             <button id="aquarium-preview-feeding" type="button" class="quiet" hidden>Feed the aquarium</button>
           </div>
-          <p id="aquarium-preview-help" class="muted">Drag a decoration to move it. Drag the water or use the arrow keys to rotate. Scroll or use − and + to zoom.</p>
+          <p id="aquarium-preview-help" class="muted">Drag a decoration to move it. Drag the background or use the arrow keys to rotate. Scroll or use − and + to zoom.</p>
         </aside>
         <div id="aquarium-controls" data-settings-scroll>
           <div class="settings-page-heading">
@@ -184,7 +184,12 @@
               <button id="aquarium-save" type="submit" class="primary" data-settings-save aria-keyshortcuts="Control+S" title="Save aquarium (Ctrl+S)" disabled>Save aquarium</button>
             </div>
           </div>
-          <section class="deck-settings-card aquarium-wide" aria-labelledby="aquarium-preset-heading">
+          <section class="deck-settings-card aquarium-wide" aria-labelledby="aquarium-environment-heading">
+            <h3 id="aquarium-environment-heading">Environment</h3>
+            <label class="field">Displayed habitat<select name="environment"></select></label>
+            <label class="check"><input name="enabled" type="checkbox">Show Aquarium in the view switcher</label>
+          </section>
+          <section class="deck-settings-card aquarium-wide" aria-labelledby="aquarium-preset-heading" data-aquatic>
             <h3 id="aquarium-preset-heading" tabindex="-1">Habitat preset</h3>
             <div id="aquarium-presets" role="radiogroup" aria-labelledby="aquarium-preset-heading" aria-describedby="aquarium-preset-help"></div>
             <div class="aquarium-section-actions">
@@ -193,9 +198,8 @@
             </div>
           </section>
           <section class="deck-settings-card" aria-labelledby="aquarium-layout-heading">
-            <h3 id="aquarium-layout-heading" tabindex="-1">Aquascape</h3>
-            <label class="check"><input name="enabled" type="checkbox">Show Aquarium in the view switcher</label>
-            <div class="aquarium-options">
+            <h3 id="aquarium-layout-heading" tabindex="-1">Scenery</h3>
+            <div class="aquarium-options" data-aquatic>
               <label class="field">Layout<select name="layout"></select></label>
               <label class="field">Substrate<select name="substrate"></select></label>
               <label class="field">Plants and corals<select name="growth"></select></label>
@@ -205,15 +209,17 @@
               <label class="field">Water current<select name="current"></select></label>
               <label class="field">Rock formations<select name="rockStyle"></select></label>
             </div>
+            <label class="field" data-terrestrial hidden>Vegetation<select name="plant"></select></label>
+            <div id="habitat-plant-pictures" data-terrestrial aria-hidden="true" hidden></div>
             <div class="aquarium-options">
               <label class="field"><span>Rock coverage <output data-aquarium-range="rocks"></output></span>
                 <input name="rocks" type="range" min="0" max="100"></label>
               <label class="field"><span>Plant density <output data-aquarium-range="plants"></output></span>
                 <input name="plants" type="range" min="0" max="100"></label>
             </div>
-            <button id="aquarium-reshape" type="button" class="quiet">Reshape aquascape</button>
+            <button id="aquarium-reshape" type="button" class="quiet">Regenerate scenery</button>
           </section>
-          <section class="deck-settings-card" aria-labelledby="aquarium-growth-heading">
+          <section class="deck-settings-card" aria-labelledby="aquarium-growth-heading" data-aquatic>
             <h3 id="aquarium-growth-heading" tabindex="-1">Reef growth</h3>
             <div class="aquarium-options">
               <label class="field">Seaweed and algae<select name="algae"></select></label>
@@ -233,12 +239,12 @@
               <div class="aquarium-map-column">
                 <p class="muted">Drag a decoration on the map, click an empty spot, or use the sliders.</p>
                 <div class="aquarium-map-wrap">
-                  <span class="aquarium-map-edge">Back of the tank</span>
+                  <span class="aquarium-map-edge">Back</span>
                   <div class="aquarium-map-stage">
-                    <div id="aquarium-decor-map" role="group" aria-label="Tank layout map"></div>
+                    <div id="aquarium-decor-map" role="group" aria-label="Habitat layout map"></div>
                     <p id="aquarium-map-empty" class="muted">Add a decoration to see it on the map.</p>
                   </div>
-                  <span class="aquarium-map-edge">Front glass</span>
+                  <span class="aquarium-map-edge">Front</span>
                 </div>
                 <div id="aquarium-decor-placed" role="group" aria-label="Placed decorations" hidden></div>
               </div>
@@ -270,7 +276,7 @@
           <section class="deck-settings-card" aria-labelledby="aquarium-stock-heading">
             <h3 id="aquarium-stock-heading" tabindex="-1">Inhabitants</h3>
             <p class="muted">Set a quantity for each species. Set it to zero to leave that species out.</p>
-            <label class="field">Turtle visits<select name="turtleVisits"></select></label>
+            <label class="field" data-aquatic>Turtle visits<select name="turtleVisits"></select></label>
             <div class="aquarium-options">
               <label class="field">Animal group<select id="aquarium-stock-group"></select></label>
               <label class="field">Find a species<input id="aquarium-stock-search" type="search" autocomplete="off"></label>
@@ -283,7 +289,7 @@
           <section class="deck-settings-card" aria-labelledby="aquarium-light-heading">
             <h3 id="aquarium-light-heading" tabindex="-1">Circadian lighting</h3>
             <label class="field">Light cycle<select name="lighting" aria-describedby="aquarium-light-help"></select></label>
-            <p id="aquarium-light-help" class="muted">The solar cycle uses the location in Feeds → Weather. When no location is set, the aquarium uses the local times below.</p>
+            <p id="aquarium-light-help" class="muted">The solar cycle uses the location in Feeds → Weather, or the local times below when no location is set.</p>
             <div class="aquarium-options">
               <label class="field">Light colour<select name="lightTone"></select></label>
               <label class="field"><span>Day brightness <output data-aquarium-range="brightness"></output></span>
@@ -296,7 +302,7 @@
               <label class="field"><span>Glow intensity <output data-aquarium-range="glowIntensity"></output></span>
                 <input name="glowIntensity" type="range" min="0" max="200" aria-describedby="aquarium-panel-light-help"></label>
             </div>
-            <p id="aquarium-panel-light-help" class="muted">The night controls preview your changes on the XENEON EDGE. Save to keep them.</p>
+            <p id="aquarium-panel-light-help" class="muted">The XENEON EDGE previews the lighting on its saved habitat. Save to show the selected environment on the panel.</p>
             <div class="deck-settings-fields">
               <label class="field">Sunrise<input name="dawn" type="time" required></label>
               <label class="field">Sunset<input name="dusk" type="time" required></label>
@@ -308,17 +314,17 @@
               <label class="field">Movement<select name="motion"></select></label>
               <label class="field">Render quality<select name="quality"></select></label>
             </div>
-            <label class="check"><input name="bubbles" type="checkbox">Show rising bubbles</label>
-            <div class="aquarium-options">
+            <label class="check" data-aquatic><input name="bubbles" type="checkbox">Show rising bubbles</label>
+            <div class="aquarium-options" data-aquatic>
               <label class="field">Bubble pattern<select name="bubblePattern"></select></label>
               <label class="field"><span>Bubble density <output data-aquarium-range="bubbleDensity"></output></span>
                 <input name="bubbleDensity" type="range" min="0" max="100"></label>
             </div>
           </section>
           <section class="deck-settings-card" aria-labelledby="aquarium-feeding-heading">
-            <h3 id="aquarium-feeding-heading" tabindex="-1">Feeding</h3>
-            <label class="check"><input name="touch" type="checkbox">Feed the aquarium on touch</label>
-            <div class="aquarium-options">
+            <h3 id="aquarium-feeding-heading" tabindex="-1">Touch interaction</h3>
+            <label class="check"><input name="touch" type="checkbox"><span id="aquarium-touch-label">Feed the aquarium on touch</span></label>
+            <div class="aquarium-options" data-aquatic>
               <label class="field">Food type<select name="feedType"></select></label>
               <label class="field"><span>Portion per touch <output data-aquarium-range="portion"></output></span>
                 <input name="portion" type="range" min="1" max="3"></label>
@@ -960,6 +966,8 @@
   <script src="../shared/deck-pet.js"></script>
   <script src="deck-pet-settings.js"></script>
   <script src="about.js"></script>
+  <script src="../shared/habitat-fauna.js"></script>
+  <script src="../shared/habitat-scenery.js"></script>
   <script src="../shared/aquarium.js"></script>
   <script src="../shared/weather-scene.js"></script>
   <script src="../renderer/aquarium-view.js"></script>

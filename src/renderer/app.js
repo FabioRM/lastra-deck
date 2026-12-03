@@ -127,6 +127,11 @@
       window.LastraDashboardAudio?.closeOutputPicker();
     },
     actions: {
+      world: () => showPrimaryView('aquarium'),
+      pet(expanded) {
+        document.getElementById('pet-tab').click();
+        if (expanded) document.getElementById('pet-expand').click();
+      },
       runningFlow: (id) => inspectKeyFeedback(keyFeedback.get(id)),
       backlight: () => window.LastraDisplayBacklight?.open(),
       output() {

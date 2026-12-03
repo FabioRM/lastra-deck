@@ -16,6 +16,12 @@ const nextRevision = (revision) => revision === Number.MAX_SAFE_INTEGER ? 0 : re
 const readFailure = 'The saved Pomodoro could not be read.';
 const writeFailure = 'Lastra could not save the Pomodoro.';
 
+function focusScreenAllows(channel, device, level, inputId) {
+  if (channel === 'audio:change') return ['output', 'microphone'].includes(device) && level === undefined && inputId === undefined;
+  return ['pomodoro:focus:control', 'pomodoro:focus:exit', 'dashboard:pomodoro:read', 'profile:get',
+    'stats:stop', 'key:confirmation:cancel', 'audio:ptt:stop', 'update:status', 'timers:read', 'sounds:read'].includes(channel);
+}
+
 function validDuration(ms) { return Number.isSafeInteger(ms) && ms % MINUTE === 0 && ms >= MINUTE && ms <= 1440 * MINUTE; }
 
 function configuredDurations(value) {
@@ -57,6 +63,7 @@ class Pomodoro {
     this.monotonic = monotonic;
     this.onChange = onChange;
     Object.assign(this, readTimer(file));
+    this.focusDismissed = false;
     if (this.state.status === 'running') this.restoreClock();
   }
 
@@ -72,7 +79,17 @@ class Pomodoro {
   snapshot() {
     const { phase, status, remainingMs, revision, durationMs, durations } = this.current();
     return { phase, status, durationMs, remainingMs, revision, warning: this.warning,
-      ...(durations !== DURATIONS ? { durations } : {}) };
+      ...(durations !== DURATIONS ? { durations } : {}),
+      ...(this.focusScreen && status !== 'complete' ? { focusScreen: true } : {}) };
+  }
+
+  get focusScreen() {
+    return !this.focusDismissed && this.state.phase === 'focus' && ['running', 'paused'].includes(this.state.status);
+  }
+
+  exitFocus() {
+    this.focusDismissed = true;
+    this.onChange(this.snapshot());
   }
 
   restoreClock() {
@@ -144,6 +161,7 @@ class Pomodoro {
     const deadlineAt = keepDeadline ? current.deadlineAt : running ? this.wall() + next.remainingMs : null;
     const record = { version: 1, ...next, deadlineAt, revision: nextRevision(current.revision) };
     this.save(record);
+    if (command.type === 'start') this.focusDismissed = false;
     this.state = record;
     this.due = due;
     this.warning = null;
@@ -156,4 +174,4 @@ class Pomodoro {
   close() { clearTimeout(this.timer); }
 }
 
-module.exports = { Pomodoro };
+module.exports = { Pomodoro, focusScreenAllows };

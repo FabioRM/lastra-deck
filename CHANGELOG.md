@@ -4,6 +4,12 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 1.8.0
+
+- Tools has four touch sections with icons. Timer, sound and running macro lists use page buttons in landscape and portrait.
+- Start focus from Tools or Dashboard for an exclusive full-screen Pomodoro with pause, resume, stop, speaker and microphone mute, and exit.
+- Choose among six 3D environments in Tools, including the new paludarium, terrarium, vivarium, alien planet and rainforest. Pick the deck pet’s character and habitat and open it in either display mode.
+
 ## 1.7.0
 
 - All 53 aquarium species now have their own luminous markings across the seven habitats. At night, fin rays, jellyfish canals, shells and turtle scutes glow as the animals move.

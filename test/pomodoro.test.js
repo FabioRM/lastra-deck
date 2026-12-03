@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
 const { test } = require('node:test');
-const { Pomodoro } = require('../src/main/pomodoro');
+const { Pomodoro, focusScreenAllows } = require('../src/main/pomodoro');
 const { deckRequestAllowed } = require('../src/main/deck-view-only');
 const { tempDir } = require('./helpers/temp-dir');
 
@@ -28,6 +28,37 @@ function fixture(t) {
 }
 
 const apply = (timer, type) => timer.change({ type, revision: timer.snapshot().revision });
+
+test('focus stays exclusive on pause, exit keeps time, and the next focus locks again', (t) => {
+  const { create, elapsed } = fixture(t);
+  const timer = create();
+  assert.equal(apply(timer, 'start').focusScreen, true);
+  elapsed(4200);
+  const paused = apply(timer, 'pause');
+  assert.equal(paused.focusScreen, true);
+  timer.exitFocus();
+  assert.equal(timer.focusScreen, false);
+  assert.equal(timer.snapshot().remainingMs, paused.remainingMs);
+  assert.equal(apply(timer, 'resume').focusScreen, undefined);
+  apply(timer, 'reset');
+  assert.equal(apply(timer, 'start').focusScreen, true);
+  elapsed(FOCUS);
+  assert.equal(timer.snapshot().focusScreen, undefined);
+  assert.equal(apply(timer, 'start').focusScreen, undefined);
+});
+
+test('exclusive focus accepts timer controls and group mute while blocking other deck input', () => {
+  assert.ok(focusScreenAllows('pomodoro:focus:control'));
+  assert.ok(focusScreenAllows('pomodoro:focus:exit'));
+  assert.ok(deckRequestAllowed('pomodoro:focus:exit'));
+  assert.ok(focusScreenAllows('audio:change', 'output'));
+  assert.ok(focusScreenAllows('audio:change', 'microphone'));
+  assert.equal(focusScreenAllows('audio:change', 'output', 50), false);
+  assert.equal(focusScreenAllows('audio:change', 'microphone', undefined, 'input-id'), false);
+  for (const channel of ['audio:outputs:select', 'key:press', 'view:set', 'desktop-reveal:begin', 'tools:habitat:set', 'tools:pomodoro:change']) {
+    assert.equal(focusScreenAllows(channel), false, channel);
+  }
+});
 
 test('Pomodoro starts only on request and preserves pause and elapsed focus across restarts', (t) => {
   const { file, create, elapsed } = fixture(t);

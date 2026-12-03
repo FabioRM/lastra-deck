@@ -156,7 +156,19 @@ async function openPreviewTools(devtools) {
     const cards = [...tools.querySelectorAll('.tools-configurable')];
     const dialog = document.getElementById('tools-options-dialog');
     const closeOptions = document.getElementById('tools-options-close');
-    return !document.querySelector('dialog[open]') && same(bounds, stage) && same(mode, close)
+    const tabs = [...tools.querySelectorAll('.tools-sections button')];
+    const sectionsFit = tabs.every(button => {
+      button.click();
+      const section = document.getElementById(button.getAttribute('aria-controls'));
+      return !section.hidden && content.scrollHeight <= content.clientHeight + 1
+        && content.scrollWidth <= content.clientWidth + 1
+        && [...section.querySelectorAll('button, select')].filter(el => el.getClientRects().length).every(el => {
+          const box = el.getBoundingClientRect();
+          return box.top >= bounds.top && box.bottom <= bounds.bottom + 1 && box.left >= bounds.left && box.right <= bounds.right + 1;
+        });
+    });
+    tabs[0].click();
+    return sectionsFit && !document.querySelector('dialog[open]') && same(bounds, stage) && same(mode, close)
       && !tools.querySelector('#page-directory-open, #quick-tools-feedback') && gears.length === 3 && gears.every(gear => {
         const form = document.getElementById('tools-' + gear.dataset.toolOptions + '-options');
         const sizes = cards.map(card => card.getBoundingClientRect());
@@ -211,6 +223,9 @@ async function captureDemo({ devtools, send, directory, width, height, shortcutP
     await capture(1.1);
     await openPreviewTools(devtools);
     await capture(2.4);
+    await evaluate(`document.querySelector('.tools-sections [aria-controls="tools-habitats"]').click()`);
+    await capture(1.8, 'habitats');
+    await evaluate(`document.querySelector('.tools-sections [aria-controls="tools-time"]').click()`);
     await startPreviewBreak(devtools);
     for (const time of ['05:00', '04:59', '04:58']) {
       await waitFor(`document.getElementById('pomodoro-break-time').textContent === '${time}'`, 'The sample break did not count down.');
@@ -534,6 +549,7 @@ async function startPreview({ opts, ipcMain, BrowserWindow, quit, fail, log, ren
         [name, value === 'true' ? true : value === 'false' ? false : /^\d+$/.test(value) ? Number(value) : value]));
       send('deck:appearance', normalizeAppearance({ ...DEFAULT_APPEARANCE, ...look, largeKeys: opts.previewLargeKeys === true }));
       send('deck:pet', { settings: DEFAULT_PET, care: initialPetCare() });
+      if (opts.previewToolView) send('deck:aquarium', require('../shared/aquarium').normalizeAquarium());
       win.setContentSize(width + 1, height + 1);
       devtools.attach();
       await devtools.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });

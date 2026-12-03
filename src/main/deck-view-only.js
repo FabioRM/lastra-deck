@@ -8,7 +8,7 @@ const BLOCKED = Object.freeze({ ok: false, unavailable: true, message: MESSAGE }
 
 const PASSIVE = new Set([
   'profile:get', 'view:set', 'page:select', 'page:repaginate',
-  'dashboard:pomodoro:read', 'timers:read', 'sounds:read', 'tools:choices',
+  'dashboard:pomodoro:read', 'pomodoro:focus:exit', 'timers:read', 'sounds:read', 'tools:choices',
   'stats:read', 'stats:stop', 'stats:tab', 'media:snapshot', 'display:backlight:read',
   'app-views:list', 'app-views:data', 'deck:badges:read', 'audio:peaks', 'audio:apps:list',
   'audio:outputs:list', 'key:confirmation:cancel', 'emoji:catalog', 'desktop-reveal:begin', 'obs:preview', 'obs:timing', 'production:timers:read',

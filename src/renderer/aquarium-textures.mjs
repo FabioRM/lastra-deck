@@ -1,6 +1,6 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 
-async function loadBoulderGeometry(resources) {
+export async function loadBoulderGeometry(resources) {
   try {
     const { boulderGeometry } = await import('./aquarium-textures/boulder-geometry.mjs');
     const compressed = Uint8Array.from(atob(boulderGeometry), (byte) => byte.charCodeAt(0));

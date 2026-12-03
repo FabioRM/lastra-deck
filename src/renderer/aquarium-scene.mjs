@@ -6,13 +6,11 @@ import { floorAt, makeHabitat } from './aquarium-habitat.mjs';
 import { makeFish } from './aquarium-fish.mjs';
 import { makeInhabitants } from './aquarium-inhabitants.mjs';
 import { createFoodSimulation, makeFood } from './aquarium-feeding.mjs';
-import { makeDecorations, positionDecoration } from './aquarium-decorations.mjs';
+import { makeDecorations } from './aquarium-decorations.mjs';
 import { loadAquariumTextures } from './aquarium-textures.mjs';
 import { makeTurtles } from './aquarium-turtles.mjs';
 import { aquariumObstacles } from './aquarium-obstacles.mjs';
-import { makeAquariumPreviewCamera } from './aquarium-preview-camera.mjs';
-
-const PIXEL_BUDGET = { eco: 670_000, balanced: 1_430_000, high: 2_350_000 };
+import { habitatPlacement, habitatViewport } from './habitat-viewport.mjs';
 const CURRENTS = { calm: .21, gentle: .74, strong: 1.48 };
 const LIGHT_TONES = { neutral: '#d9fcff', warm: '#ffdcac', blue: '#91c7ff' };
 const DEPTHS = { shallow: { lens: 33, eye: 4.1, aim: 3.05, waterline: 6.8 },
@@ -130,7 +128,8 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const habitat = makeHabitat(scene,resources,uniforms,settings,seededRandom(settings.seed),visibleWidth,textures,obstacles);
   const { vents, nodes: decorations } = makeDecorations(scene,resources,uniforms,floorAt,width,settings.decorations,
     seededRandom(settings.seed ^ 72289),settings.quality,obstacles);
-  const previewCamera = editable ? makeAquariumPreviewCamera(canvas, camera, target, decorations, width, floorAt) : null;
+  const placement = habitatPlacement({ editable, canvas, scene, camera, target, decorations, items: settings.decorations,
+    width, floorAt, resources, renderer });
   const food = createFoodSimulation({ random: seededRandom(settings.seed ^ 31071), floor: floorAt, flow });
   const firstSwimmer=scene.children.length;
   const visitors=[], swimmingContacts=new Map();
@@ -152,78 +151,21 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const tapPlane = new THREE.Plane(new THREE.Vector3(0,0,1),-1.68);
   const tap = { point:new THREE.Vector3(), strength:0 };
   const cursor = new THREE.Vector2();
-  let lastWidth;
-  let lastHeight;
-  let lastPixelWidth;
   let elapsed = 0;
   let firstDraw = true;
   const targetStep = new THREE.Vector3();
   let previousSample;
   let light = 1;
   let appearance = settings;
-  let placementHalo;
-  let highlightedDecoration = null;
-  const decorationBounds = new THREE.Box3();
-  const decorationSize = new THREE.Vector3();
-
-  function resize() {
-    const w=canvas.clientWidth, h=canvas.clientHeight;
-    if (!w || !h) return false;
-    const pixelWidth=Math.max(1,Math.round(canvas.getBoundingClientRect().width*window.devicePixelRatio));
-    if (w!==lastWidth || h!==lastHeight || pixelWidth!==lastPixelWidth) {
-      lastWidth=w;
-      lastHeight=h;
-      lastPixelWidth=pixelWidth;
-      const resolution=Math.min(pixelWidth/w,1.6,Math.sqrt(PIXEL_BUDGET[settings.quality]/(w*h)));
-      const renderWidth=Math.max(1,Math.round(w*resolution)), renderHeight=Math.max(1,Math.round(h*resolution));
-      renderer.setSize(renderWidth,renderHeight,false);
-      bloom.resize(renderWidth,renderHeight);
-      camera.aspect=w/h;
-      camera.updateProjectionMatrix();
-      backdrop.resize(camera.aspect,renderWidth,renderHeight);
-      sizeParticles(h*resolution);
-    }
-    return true;
-  }
-
-  function highlightDecoration(index) {
-    highlightedDecoration = index;
-    const object = decorations[index];
-    if (!object) {
-      if (placementHalo) placementHalo.visible = false;
-      return;
-    }
-    if (!placementHalo) {
-      const geometry = resources.keep(new THREE.RingGeometry(.93, 1, 60).rotateX(-Math.PI / 2));
-      const material = resources.keep(new THREE.MeshBasicMaterial({
-        color: '#a6ffeb', transparent: true, opacity: .83, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
-      }));
-      placementHalo = new THREE.Mesh(geometry, material);
-      placementHalo.renderOrder = 28;
-      scene.add(placementHalo);
-    }
-    const { x, z } = object.position;
-    const size = decorationBounds.setFromObject(object).getSize(decorationSize);
-    placementHalo.visible = true;
-    placementHalo.position.set(x, object.position.y + .17, z);
-    placementHalo.scale.set(Math.max(.82, size.x * .64), 1, Math.max(.66, size.z * .64));
-  }
+  const resize = habitatViewport(canvas, renderer, camera, bloom, settings.quality, (w, h) => {
+    backdrop.resize(camera.aspect, w, h);
+    sizeParticles(h);
+  });
 
   return {
     ratio,
     configure(value) { appearance = value; daylight.set(LIGHT_TONES[value.lightTone]); },
-    setCamera: previewCamera?.setView,
-    pickDecoration: previewCamera?.pick,
-    decorationPlacement: previewCamera?.placement,
-    highlightDecoration,
-    previewDecoration(index, item) {
-      const object = decorations[index];
-      if (!object || settings.decorations[index].type !== item.type) return;
-      // Placement edits move the same model until the committed scene recomputes its obstacles and vents.
-      positionDecoration(object,item,floorAt,width);
-      if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
-      if (index === highlightedDecoration) highlightDecoration(index);
-    },
+    ...placement,
     isFeeding: food.active,
     setLight({ day, twilight, moon = .6 }, lighting = appearance) {
       const night = 1-THREE.MathUtils.smoothstep(day+twilight*.49,.09,.69);

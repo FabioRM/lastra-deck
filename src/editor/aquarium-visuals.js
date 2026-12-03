@@ -22,7 +22,31 @@
     nightSamples: [2, 2, ['nightBrightness', 'glowIntensity']],
   };
 
-  function show(tile, id, variant = 0) {
+  const habitatSheets = new Map();
+  function habitatTiles(environment) {
+    if (!habitatSheets.has(environment)) {
+      const { plants, decorations } = window.LastraHabitatScenery[environment];
+      const species = window.LastraHabitatFauna.SPECIES[environment];
+      const tiles = Object.entries({ species, decorations, footprints: decorations, plants })
+        .flatMap(([atlas, entries]) => Object.keys(entries).map((id) => ({ atlas, id })));
+      habitatSheets.set(environment, tiles);
+    }
+    return habitatSheets.get(environment);
+  }
+
+  function show(tile, id, variant = 0, environment = 'aquarium') {
+    if (environment !== 'aquarium') {
+      const tiles = habitatTiles(environment);
+      const index = tiles.findIndex((entry) => entry.atlas === tile.dataset.atlas && entry.id === id);
+      tile.hidden = index < 0;
+      if (index < 0) return;
+      const rows = Math.ceil(tiles.length / 8);
+      tile.style.backgroundImage = `url("aquarium-artwork/${environment}.webp")`;
+      tile.style.backgroundSize = `800% ${rows * 100}%`;
+      tile.style.backgroundPosition = `${index % 8 / 7 * 100}% ${Math.floor(index / 8) / (rows - 1) * 100}%`;
+      return;
+    }
+    tile.style.removeProperty('background-image');
     const [columns, rows, keys] = atlases[tile.dataset.atlas];
     const index = keys.indexOf(id);
     tile.hidden = index < 0;
@@ -32,12 +56,12 @@
     tile.style.backgroundPosition = `${slot % columns / (columns - 1) * 100}% ${Math.floor(slot / columns) / (rows - 1) * 100}%`;
   }
 
-  function picture(atlas, id, variant) {
+  function picture(atlas, id, variant, environment) {
     const tile = document.createElement('span');
     tile.className = 'aquarium-artwork';
     tile.dataset.atlas = atlas;
     tile.setAttribute('aria-hidden', 'true');
-    show(tile, id, variant);
+    show(tile, id, variant, environment);
     return tile;
   }
 
@@ -80,5 +104,5 @@
     };
   }
 
-  window.LastraAquariumVisuals = Object.freeze({ show, picture, rangeSample });
+  window.LastraAquariumVisuals = Object.freeze({ show, picture, rangeSample, habitatTiles });
 }

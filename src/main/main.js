@@ -21,6 +21,8 @@ const { restoreDeckWindow, watchDeckDisplay } = require('./display-lifecycle');
 const { DeckAppearance } = require('./deck-appearance');
 const { DeckPet } = require('./deck-pet');
 const { AquariumSettings } = require('./aquarium-settings');
+const { ENVIRONMENTS } = require('../shared/aquarium');
+const { SPECIES: PET_SPECIES, HABITATS: PET_HABITATS } = require('../shared/deck-pet');
 const { createWindowsStartup } = require('./windows-startup');
 const { readTouchDevices } = require('./touch-win32');
 const { buildDiagnostics, saveDiagnostics } = require('./diagnostics');
@@ -44,7 +46,7 @@ const { shortcutGuardForAction } = require('../shared/shortcut-library');
 const { normalizeWebApp } = require('./shortcut-packs-web');
 const { DeckNavigation, CALENDARS, CONTEXT_RETURN_CHOICES } = require('./deck-navigation');
 const { DeckShortcuts, VIEW_LABELS, stepDestination } = require('./deck-shortcuts');
-const { Pomodoro } = require('./pomodoro');
+const { Pomodoro, focusScreenAllows } = require('./pomodoro');
 const { Timers } = require('./timers');
 const { DEFAULT_CHOICES, normalizeChoices } = require('../shared/decisions');
 const { readJsonSettings, writeJsonSettings } = require('./json-settings-file');
@@ -263,6 +265,7 @@ let deckForegroundApp;
 let readWindowIcons;
 let navigation = null;
 let pomodoro = null;
+const FOCUS_BLOCKED = { ok: false, unavailable: true, message: 'Exit full-screen focus to use the deck.' };
 let timers = null;
 let soundboard = null;
 let toolChoices = DEFAULT_CHOICES;
@@ -688,7 +691,7 @@ function captureDeckGuard() {
   const session = windowsSessionRevision;
   const owner = win;
   // The view-only or desktop reveal message, if either began since the snapshot.
-  const blocked = () => viewOnlyReason() ?? revealReason();
+  const blocked = () => viewOnlyReason() ?? revealReason() ?? (pomodoro?.focusScreen ? FOCUS_BLOCKED.message : undefined);
   const sessionChanged = () => session !== windowsSessionRevision;
   return {
     owner, blocked, sessionChanged,
@@ -868,11 +871,11 @@ function revealDisplay() {
 }
 
 function syncWebEmbedSuspension() {
-  webEmbedHost?.setSuspended(viewOnly.enabled || deckReveal.active || deckSession.blocked || Boolean(aquarium?.lightingPreview));
+  webEmbedHost?.setSuspended(viewOnly.enabled || deckReveal.active || deckSession.blocked || Boolean(aquarium?.lightingPreview) || pomodoro?.focusScreen);
 }
 
 function revealDesktop() {
-  if (deckSession.blocked || !win || win.isDestroyed() || !deckReveal.begin(revealDisplay())) return false;
+  if (deckSession.blocked || pomodoro?.focusScreen || !win || win.isDestroyed() || !deckReveal.begin(revealDisplay())) return false;
   closePanelPreview();
   setAquariumLightingPreview(null);
   agentChoices?.checkPending();
@@ -1265,6 +1268,7 @@ function navigateDeck({ command, view, page: requestedPage, tab, enabled, settin
 }
 
 function shortcutUnavailableOnDeck(command, binding) {
+  if (pomodoro?.focusScreen) return FOCUS_BLOCKED.message;
   if (deckSession.blocked) return 'Paused while Windows is locked or asleep';
   if (viewOnly.enabled) return 'Paused in view-only mode';
   if (pages.locked && ['next', 'previous', 'page', 'back'].includes(command)) return 'Paused while the page is locked';
@@ -1562,6 +1566,9 @@ function registerIpc() {
   }
   const deck = (channel, callback) => handle(channel, () => win, RENDERER, (...args) => {
     if (!deckSession.allows(channel)) return channel === 'dashboard:calendar:open' ? false : SESSION_BLOCKED;
+    if (pomodoro?.focusScreen && !focusScreenAllows(channel, args[0], args[1], args[2])) {
+      return channel === 'dashboard:calendar:open' || channel === 'desktop-reveal:begin' ? false : FOCUS_BLOCKED;
+    }
     if (deckReveal.active && !deckRequestAllowed(channel, args[0])) {
       return channel === 'dashboard:calendar:open' ? false : REVEAL_BLOCKED;
     }
@@ -1681,9 +1688,15 @@ function registerIpc() {
   });
   const changePomodoro = (view, command) => {
     if (navigation.current.view !== view) return { ok: false, message: 'Open Tools or the Dashboard to control the Pomodoro.' };
+    return applyPomodoro(command);
+  };
+  function applyPomodoro(command) {
     try { return { ok: true, state: pomodoro.change(command) }; }
     catch (error) { return { ok: false, message: error.message }; }
-  };
+  }
+  deck('pomodoro:focus:control', (command) => pomodoro.focusScreen && ['pause', 'resume', 'reset'].includes(command?.type)
+    ? applyPomodoro(command) : { ok: false, message: 'Choose a Pomodoro control.' });
+  deck('pomodoro:focus:exit', () => { pomodoro.exitFocus(); return { ok: true }; });
   deck('dashboard:pomodoro:change', (command) => changePomodoro('dashboard', command));
   deck('tools:pomodoro:change', (command) => changePomodoro('keys', command));
   deck('dashboard:agenda', (command) => {
@@ -1739,14 +1752,15 @@ function registerIpc() {
   edit('editor:appearance:get', () => appearance.current);
   edit('editor:appearance:set', (setting, value) => setAppearance(setting, value));
   edit('editor:pet:get', () => deckPet.current.settings);
-  edit('editor:pet:set', (settings) => {
+  function configurePet(settings) {
     const current = deckPet.configure(settings);
     send('deck:pet', current);
     return current.settings;
-  });
+  }
+  edit('editor:pet:set', configurePet);
   edit('editor:aquarium:get', () => aquarium.current);
   edit('editor:aquarium:lighting-preview', setAquariumLightingPreview);
-  edit('editor:aquarium:set', (settings) => {
+  function configureAquarium(settings) {
     const wasEnabled = aquarium.current.enabled;
     const current = aquarium.configure(settings);
     send('deck:aquarium', current);
@@ -1758,6 +1772,16 @@ function registerIpc() {
       sendDeckNavigation();
     }
     return current;
+  }
+  edit('editor:aquarium:set', configureAquarium);
+  deck('tools:habitat:set', (field, value) => {
+    if (typeof value !== 'string') throw new Error('Invalid habitat selection.');
+    if (field === 'environment' && Object.hasOwn(ENVIRONMENTS, value)) {
+      configureAquarium({ ...aquarium.current, environment: value });
+    } else if ((field === 'species' && Object.hasOwn(PET_SPECIES, value)) || (field === 'habitat' && Object.hasOwn(PET_HABITATS, value))) {
+      configurePet({ ...deckPet.current.settings, [field]: value });
+    } else throw new Error('Invalid habitat selection.');
+    return { ok: true };
   });
   edit('editor:about:get', () => ({
     version: app.getVersion(), author: packageInfo.author, license: packageInfo.license, links: ABOUT_LINKS,
@@ -2231,7 +2255,16 @@ function start() {
   }));
   const power = createPowerEvents(powerMonitor, { log });
   disposables.add('power events', () => power.dispose());
-  pomodoro = new Pomodoro(path.join(userData, 'pomodoro.json'), { onChange: (snapshot) => send('pomodoro:changed', snapshot) });
+  pomodoro = new Pomodoro(path.join(userData, 'pomodoro.json'), { onChange(snapshot) {
+    send('pomodoro:changed', snapshot);
+    deckShortcuts?.sync();
+    syncWebEmbedSuspension();
+    if (snapshot.focusScreen) {
+      keyPresses.cancelPending();
+      keyConfirmation.clear();
+      choicePrompts.check();
+    }
+  } });
   disposables.add('Pomodoro', () => pomodoro.close());
   power.on('pomodoro', 'resume', () => pomodoro.restoreClock());
   dashboardAgenda = new DashboardAgenda(path.join(userData, 'dashboard-agenda.json'), {

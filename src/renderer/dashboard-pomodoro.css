@@ -59,12 +59,26 @@
 }
 #pomodoro-break[open] { display: grid; place-items: center; }
 #pomodoro-break::backdrop { background: var(--background); }
-#pomodoro-break-close { position: absolute; inset-block-start: 20px; inset-inline-end: 20px; }
+.pomodoro-toolbar {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-end: 16px;
+  display: flex;
+  gap: 10px;
+  --dashboard-control-gap: 10px;
+  --dashboard-control-size: clamp(44px, 10vmin, 72px);
+}
+#pomodoro-focus-audio [data-audio-status] { position: absolute; top: 100%; right: 0; color: var(--err); }
+#pomodoro-screen-feedback:empty { display: none; }
+#pomodoro-screen-feedback { color: var(--err); }
+#pomodoro-focus-controls { gap: 12px; }
+#pomodoro-focus-controls button { min-width: 100px; font-size: clamp(18px, 3.5vmin, 28px); }
+#pomodoro-break:has(#pomodoro-focus-controls:not([hidden])) { padding-block-start: calc(var(--dashboard-control-size, 72px) + 18px); }
 .pomodoro-break-content { display: grid; justify-items: center; text-align: center; gap: clamp(14px, 3vmin, 36px); }
 #pomodoro-break-title { font-size: calc(clamp(28px, 6vmin, 72px) * var(--text-scale)); font-weight: 500; }
 #pomodoro-break-time {
   color: var(--app);
-  font: 400 clamp(85px, 37vmin, 420px)/.9 'Barlow Condensed', sans-serif;
+  font: 400 min(37vmin, 32vw, 420px)/.9 'Barlow Condensed', sans-serif;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

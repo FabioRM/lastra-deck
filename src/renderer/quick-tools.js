@@ -36,6 +36,105 @@ window.LastraQuickTools = {
     let soundMessage = '';
     let soundReady = false;
 
+    const sectionButtons = [...panel.querySelectorAll('.tools-sections button')];
+    for (const button of sectionButtons) {
+      button.addEventListener('click', () => {
+        for (const item of sectionButtons) {
+          const current = item === button;
+          item.setAttribute('aria-pressed', String(current));
+          document.getElementById(item.getAttribute('aria-controls')).hidden = !current;
+        }
+      });
+    }
+
+    // Lists share the same touch navigation, including timers rebuilt by the widget.
+    function paginate(list, capacity) {
+      const pager = element('div', 'tools-pager');
+      let page = 0;
+      const previous = action(t('Previous'), () => { page--; render(); }, '‹');
+      const next = action(t('Next'), () => { page++; render(); }, '›');
+      const count = element('output');
+      pager.append(previous, count, next);
+      list.after(pager);
+      function render() {
+        const pages = Math.ceil(list.children.length / capacity);
+        page = Math.max(0, Math.min(page, pages - 1));
+        Array.from(list.children).forEach((item, index) => { item.hidden = Math.floor(index / capacity) !== page; });
+        pager.hidden = pages <= 1;
+        previous.disabled = page === 0;
+        next.disabled = page + 1 >= pages;
+        count.textContent = `${page + 1} / ${pages}`;
+      }
+      new MutationObserver(render).observe(list, { childList: true });
+      document.addEventListener('lastra-language', () => {
+        for (const [button, label] of [[previous, 'Previous'], [next, 'Next']]) {
+          button.title = t(label);
+          button.setAttribute('aria-label', button.title);
+        }
+      });
+      render();
+    }
+    paginate(timer.root.querySelector('.widget-timer-list'), 2);
+    paginate(soundClips, 6);
+    paginate(runningMacros, 3);
+
+    const worldButton = document.getElementById('tools-show-world');
+    const petButton = document.getElementById('tools-show-pet');
+    const expandPet = document.getElementById('tools-expand-pet');
+    const habitatStatus = document.getElementById('tools-habitat-status');
+    const { SPECIES, HABITATS } = window.LastraPet;
+    const catalogs = { environment: window.LastraAquariumSettings.ENVIRONMENTS, habitat: HABITATS,
+      species: Object.fromEntries(Object.entries(SPECIES).map(([id, pet]) => [id, pet.label])) };
+    const selects = Object.fromEntries(Object.keys(catalogs).map((field) => [field, document.getElementById('tools-' + field)]));
+    const selected = {};
+    let worldEnabled = false;
+    let savingHabitat = false;
+
+    function renderHabitats() {
+      for (const [field, select] of Object.entries(selects)) {
+        select.value = selected[field] ?? '';
+        select.disabled = !selected[field] || readOnly || savingHabitat;
+      }
+      worldButton.disabled = !worldEnabled || savingHabitat;
+      petButton.disabled = expandPet.disabled = !selected.species || readOnly || savingHabitat;
+    }
+
+    function translateHabitats() {
+      for (const [field, select] of Object.entries(selects)) {
+        select.replaceChildren(...Object.entries(catalogs[field]).map(([id, label]) => new Option(t(label), id)));
+      }
+      renderHabitats();
+    }
+    translateHabitats();
+    document.addEventListener('lastra-language', translateHabitats);
+    api.onAquarium?.((settings) => {
+      selected.environment = settings.environment;
+      worldEnabled = settings.enabled;
+      renderHabitats();
+    });
+    api.onDeckPet?.(({ settings }) => {
+      selected.species = settings.species;
+      selected.habitat = settings.habitat;
+      renderHabitats();
+    });
+    for (const [field, select] of Object.entries(selects)) {
+      select.addEventListener('change', async () => {
+        if (panel.hidden || select.disabled) return;
+        const value = select.value;
+        savingHabitat = true;
+        habitatStatus.textContent = '';
+        renderHabitats();
+        try {
+          const result = await api.setToolHabitat(field, value);
+          if (!result.ok) habitatStatus.textContent = t(result.message);
+        } catch { habitatStatus.textContent = t('Could not save the habitat selection.'); }
+        finally { savingHabitat = false; renderHabitats(); }
+      });
+    }
+    worldButton.addEventListener('click', () => { close(); actions.world(); });
+    petButton.addEventListener('click', () => { close(); actions.pet(false); });
+    expandPet.addEventListener('click', () => { close(); actions.pet(true); });
+
     function setChoices(value) {
       const next = normalizeChoices(value);
       if (!next || JSON.stringify(next) === JSON.stringify(choices)) return;
@@ -160,6 +259,7 @@ window.LastraQuickTools = {
         for (const control of root.querySelectorAll('[id]')) control.id = 'tools-' + control.id;
         pomodoro = window.LastraPomodoro.mount(root, {
           readDashboardPomodoro: api.readDashboardPomodoro, changeDashboardPomodoro: api.changeToolsPomodoro,
+          onPomodoroChanged: api.onPomodoroChanged,
         }, 'tools-pomodoro');
         pomodoroOptions.hidden = false;
       }
@@ -223,6 +323,7 @@ window.LastraQuickTools = {
         profileRevision = revision;
         if (readOnly !== nextReadOnly) {
           readOnly = nextReadOnly;
+          renderHabitats();
           timer.setReadOnly(readOnly);
           pomodoro?.setReadOnly(readOnly);
           for (const button of options) button.disabled = readOnly;
