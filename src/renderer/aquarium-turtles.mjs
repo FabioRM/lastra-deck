@@ -229,7 +229,15 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
         if((smart && !turtleRoom(turtle)) || !clearWater(turtle)) lift=Math.min(2.6,turtle.lift+delta*.84);
       }
       point.y=THREE.MathUtils.clamp(point.y+lift,.95,bound-1);
-      if(node.visible) point.y=THREE.MathUtils.clamp(point.y,node.position.y-delta*1.6,node.position.y+delta*1.6);
+      if(node.visible) {
+        // A turtle climbs over a rock on an incline as it swims forward, head raised, never straight up.
+        const forward=Math.hypot(point.x-node.position.x,point.z-node.position.z);
+        const rise=Math.min(delta*1.6,forward*.7+delta*.22);
+        point.y=THREE.MathUtils.clamp(point.y,node.position.y-rise,node.position.y+rise);
+        const incline=Math.atan2(point.y-node.position.y,Math.max(forward,delta*.2));
+        turtle.pitch=THREE.MathUtils.damp(turtle.pitch ?? 0,THREE.MathUtils.clamp(incline,-.45,.45),4,delta);
+        rotation.z+=turtle.pitch;
+      }
       poseFishContact(turtle.trial,point,rotation);
       let clear=turtleRoom(turtle) && clearWater(turtle);
       turtle.retry=Math.max(0,turtle.retry-delta);

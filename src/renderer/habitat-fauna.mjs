@@ -3,6 +3,7 @@ import { makeHabitatAnimalGeometry } from './habitat-animal-geometry.mjs';
 import { shadeAnimalSurface } from './habitat-animal-surface.mjs';
 import { bodyFootprint, habitatLocomotion } from './habitat-locomotion.mjs';
 import { habitatSupports } from './habitat-supports.mjs';
+import { makeContactShadows } from './habitat-contact-shadows.mjs';
 
 const animationStyles={crab:1,turtle:2,newt:3,fish:4,catfish:4,shrimp:5,orb:6,petal:7,hummingbird:8,firefly:10};
 
@@ -238,8 +239,10 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
     emitters.push(a.lightSource);
   }
   const {lerp,clamp}=THREE.MathUtils;
+  const contact=makeContactShadows(scene,resources,actors.length);
 
   function update(time,delta,day,glow) {
+    contact.setStrength(.2+.36*day);
     night.value=glow;
     clock.value=time%3600;
     const blend=movement.update(delta,day);
@@ -255,6 +258,10 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       pose.rotation.set(lerp(a.oldRoll,a.roll,blend),yaw,pitch,'YXZ');
       if(a.facingOffset) pose.rotateY(a.facingOffset);
       pose.scale.setScalar(a.visible?a.scale:0); pose.updateMatrix();
+      // The contact shadow stays on the ground and fades as the animal climbs or flies.
+      const shadowIndex=actors.indexOf(a), ground=floorAt(x,z), lift=Math.max(0,pose.position.y-ground);
+      if(a.visible) contact.set(shadowIndex,x,ground+.025,z,yaw+(a.facingOffset??0),a.halfX*.9*(1+lift*.18),a.halfZ*.8*(1+lift*.18),Math.exp(-lift*.75));
+      else contact.hide(shadowIndex);
       a.mesh.setMatrixAt(a.index,pose.matrix);
       a.beats.setXYZW(a.index,lerp(a.oldBeat,a.beat,blend),lerp(a.oldAmplitude,a.amplitude,blend),
         a.hops ? -1 : a.stride,clamp(a.turnRate,-1.7,1.7));
@@ -273,7 +280,8 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
     for(const {mesh,beats,actions} of batches) {
       mesh.instanceMatrix.needsUpdate=true; beats.needsUpdate=true; actions.needsUpdate=true;
     }
+    contact.commit();
   }
   update(0,0,1,0);
-  return {update,emitters,receivers,food:movement.food,meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract};
+  return {update,actors,emitters,receivers,contactShadows:contact,food:movement.food,meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract};
 }

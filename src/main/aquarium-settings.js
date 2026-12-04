@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { readJsonSettings, writeJsonSettings } = require('./json-settings-file');
 const { normalizeAquarium, normalizeNightLighting } = require('../shared/aquarium');
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -8,19 +10,32 @@ class AquariumSettings {
   constructor(file, log = () => {}) {
     this.file = file;
     this.lightingPreview = null;
+    let retired = [];
     const state = readJsonSettings(file, {
       maxBytes: MAX_BYTES,
       parse(data) {
         if (data?.version !== 1) throw new Error('Invalid aquarium settings.');
-        const configurations = Array.isArray(data.configurations) ? data.configurations
-          .filter(entry => typeof entry?.name === 'string' && entry.name.trim() && entry.settings)
-          .map(({name, settings}) => ({name: name.slice(0, 64), settings: normalizeAquarium(settings)})) : [];
-        return {current: normalizeAquarium(data.settings), configurations};
+        if (Array.isArray(data.configurations)) retired = data.configurations;
+        return {current: normalizeAquarium(data.settings)};
       },
-      fallback: () => ({current: normalizeAquarium(), configurations: []}),
+      fallback: () => ({current: normalizeAquarium()}),
       onError: () => log('Could not read aquarium settings.'),
     });
     Object.assign(this, state);
+    // Saved scenery configurations were replaced by random scenery generation. Keep a copy of any
+    // that remain next to the settings file, then drop them from the settings themselves.
+    if (retired.length) {
+      const name = 'aquarium-configurations-backup';
+      let backup = path.join(path.dirname(file), `${name}.json`);
+      if (fs.existsSync(backup)) backup = path.join(path.dirname(file), `${name}-${Date.now()}.json`);
+      try {
+        fs.writeFileSync(backup, JSON.stringify({ version: 1, configurations: retired }, null, 2));
+        this.write(this.current);
+        log(`Moved ${retired.length} saved habitat configurations to ${path.basename(backup)}.`);
+      } catch {
+        log('Could not retire the saved habitat configurations.');
+      }
+    }
   }
 
   previewLighting(value) {
@@ -39,33 +54,17 @@ class AquariumSettings {
     return this.lightingPreview;
   }
 
-  write(current, configurations) {
-    const data = {version: 1, settings: current, configurations};
-    if (Buffer.byteLength(JSON.stringify(data)) + 1 > MAX_BYTES) throw new Error('Configuration library is full.');
+  write(current) {
+    const data = {version: 1, settings: current};
+    if (Buffer.byteLength(JSON.stringify(data)) + 1 > MAX_BYTES) throw new Error('Habitat settings are too large.');
     writeJsonSettings(this.file, data, {failure: 'Could not save aquarium settings.'});
-    this.configurations = configurations;
     this.current = current;
   }
 
-  deleteConfiguration(name) {
-    if (typeof name !== 'string' || !name.trim()) throw new Error('Invalid configuration name.');
-    const configurations = this.configurations.filter(entry => entry.name !== name);
-    if (configurations.length !== this.configurations.length) this.write(this.current, configurations);
-    return this.configurations;
-  }
-
-  configure(settings, name) {
+  configure(settings) {
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('Invalid aquarium settings.');
     const current = normalizeAquarium(settings);
-    const configurations = [...this.configurations];
-    if (name !== undefined) {
-      if (typeof name !== 'string' || !name.trim() || name.trim().length > 64) throw new Error('Invalid configuration name.');
-      name = name.trim();
-      const index = configurations.findIndex(entry => entry.name.toLowerCase() === name.toLowerCase());
-      if (index >= 0) configurations[index] = {name, settings: current};
-      else configurations.push({name, settings: current});
-    }
-    this.write(current, configurations);
+    this.write(current);
     if (this.lightingPreview) this.previewLighting({ ...current, mode: this.lightingPreview.mode, ...(this.lightingPreview.settings ? {settings: current} : {}) });
     return current;
   }

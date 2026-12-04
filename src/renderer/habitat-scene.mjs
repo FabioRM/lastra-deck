@@ -90,6 +90,7 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
     sun.shadow.camera.updateProjectionMatrix();
     const shadows = habitatShadows(renderer, scene, sun, resources, settings.quality, fauna.meshes);
     shadows.configure(settings.shadows);
+    fauna.contactShadows?.setVisible(settings.shadows !== 'off');
     const rim = new THREE.DirectionalLight();
     rim.position.set(5, 6, -12);
     scene.add(sky, sun, sun.target, rim);
@@ -108,7 +109,12 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
 
     return {
       ratio, ...placement, dispose, setTextures: texturesControl.setEnabled,
-      configure(value) { appearance = value; shadows.configure(value.shadows); dayTone.set(DAYLIGHT[value.lightTone]); },
+      configure(value) {
+        appearance = value;
+        shadows.configure(value.shadows);
+        fauna.contactShadows?.setVisible(value.shadows !== 'off');
+        dayTone.set(DAYLIGHT[value.lightTone]);
+      },
       setLight(phase, lighting = appearance) {
         day = phase.day;
         const night = 1 - THREE.MathUtils.smoothstep(day + phase.twilight * .49, .09, .69);

@@ -1,3 +1,10 @@
+// A soft additive glow beside a lamp; the night glow brightens it.
+function halo(model, parent, name, color, position, size, opacity = .2) {
+  const glow = model.mesh(parent, 'disc', model.radial(name, color, opacity, true), position, [size, size, 1]);
+  glow.material.userData.halo = true;
+  return glow;
+}
+
 function cog(model, parent, x, y, radius, hubs, teethCount = 11) {
   const { group, mesh } = model;
   const wheel = group(parent, x, y, .14);
@@ -40,6 +47,7 @@ export function makeWorkshop(model, island, theme) {
     link(pipe, 'column', color, [.03, 1.26, 0], [side * -.31, 1.26, 0], .091);
     for (const y of [.35, .75, 1.09]) mesh(pipe, 'column', '#da9a71', [0, y, 0], [.139, .055, .139]);
     mesh(pipe, 'ball', theme.accent, [0, .16, .29], [.093, .071, .041], 'glow');
+    halo(model, pipe, 'workshop lamp', theme.accent, [0, .17, .33], .42);
   }
   const dial = group(island, -1.46, 0, .22);
   mesh(dial, 'box', '#594858', [0, .286, 0], [.52, .57, .49]);
@@ -52,6 +60,7 @@ export function makeWorkshop(model, island, theme) {
   needle.userData.moving = true;
   mesh(needle, 'box', theme.light, [0, .087, 0], [.033, .19, .038], 'glow');
   mesh(dial, 'facet', theme.accent, [0, .83, .188], [.056, .056, .03], 'glow');
+  halo(model, dial, 'dial glow', theme.light, [0, .83, .21], .62, .16);
   return (time, pulse) => {
     for (const [index, wheel] of wheels.entries()) {
       wheel.rotation.z = [1, -1.5, 1.8][index] * (.18 * time + .59 * pulse);
@@ -96,6 +105,7 @@ export function makeCanopy(model, island, theme) {
     mesh(chime, 'column', '#ffe0a9', [x, -.18 - length * .5, .014], [.032, length, .033]);
   }
   mesh(chime, 'facet', theme.accent, [0, -.77, 0], [.062, .09, .042], 'glow');
+  halo(model, chime, 'chime glow', theme.accent, [0, -.77, .05], .38);
   return (time, pulse) => {
     chime.rotation.z = Math.sin(time * 1.5) * .10 + Math.sin(time * 9) * pulse * .52;
     chime.rotation.x = Math.cos(time * 1.23) * (.06 + pulse * .21);
@@ -125,6 +135,7 @@ export function makeArchive(model, island, theme) {
     mesh(shelf, 'box', '#a67e82', [0, height + .025, .075], [.96, .088, .42]);
     mesh(shelf, 'box', '#bc9580', [0, height + .079, .075], [.77, .027, .34]);
     mesh(shelf, 'facet', theme.light, [0, height + .177, .16], [.07, .09, .054], 'glow');
+    halo(model, shelf, 'reading lamp', theme.light, [0, height + .19, .2], .5);
   }
   const plinth = group(island, 1.42, 0, .21);
   mesh(plinth, 'box', '#8f7188', [0, .075, 0], [.58, .15, .48]);

@@ -268,6 +268,68 @@
       coralDensity, spongeDensity, decorations });
   }
 
+  // Random scenery for the selected environment. Lighting, graphics, touch and behaviour settings
+  // are kept; the layout, plants, rocks, decorations and animals are drawn at random. Aquariums start
+  // from one of the coherent biotopes and vary it, so fresh- and saltwater species are not mixed.
+  const FRESHWATER = ['river', 'riverbank', 'pond'];
+  function generateScenery(current, random = Math.random) {
+    const settings = normalizeAquarium(current);
+    const pick = (list) => list[Math.floor(random() * list.length) % list.length];
+    const between = (min, max) => Math.round(min + random() * (max - min));
+    const seed = () => Math.floor(random() * 0x1_0000_0000) >>> 0;
+    function spread(types, count, sizes = [70, 150]) {
+      const placed = [];
+      for (let attempt = 0; placed.length < count && attempt < count * 12; attempt++) {
+        const candidate = { type: pick(types), x: between(-88, 88), depth: between(18, 88),
+          size: between(...sizes), rotation: between(-60, 60) };
+        if (placed.every((item) => Math.abs(item.x - candidate.x) > 34 || Math.abs(item.depth - candidate.depth) > 30)) placed.push(candidate);
+      }
+      return placed;
+    }
+    if (settings.environment === 'aquarium') {
+      const preset = pick(Object.keys(PRESETS));
+      const base = applyAquariumPreset(settings, preset);
+      const fresh = FRESHWATER.includes(preset);
+      const biome = Object.entries(PRESETS).filter(([id]) => FRESHWATER.includes(id) === fresh);
+      const pool = [...new Set(biome.flatMap(([, entry]) => Object.keys(entry.stock)))];
+      const stock = {};
+      for (const [id, amount] of Object.entries(PRESETS[preset].stock)) {
+        if (random() < .82) stock[id] = Math.max(1, Math.round(amount * (.6 + random() * .8)));
+      }
+      for (let extra = between(1, 3); extra > 0; extra--) {
+        const id = pick(pool);
+        stock[id] = (stock[id] ?? 0) + between(1, Math.max(1, Math.min(4, SPECIES[id].max)));
+      }
+      const marine = ['arch', 'wreck', 'ruins', 'vent', 'sponge', 'boulders', 'kelpPatch', 'redAlgae', 'tubeSponges', 'fanSponge', 'musselBed', 'coralThicket'];
+      const river = ['driftwood', 'jar', 'ruins', 'boulders'];
+      const decorations = [...(PRESETS[preset].decorations ?? []), ...spread(fresh ? river : marine, between(0, 3))];
+      return normalizeAquarium({ ...base, stock, decorations, seed: seed(),
+        rockStyle: pick(Object.keys(CHOICES.rockStyle)), coralStyle: pick(Object.keys(CHOICES.coralStyle)),
+        spongeStyle: pick(Object.keys(CHOICES.spongeStyle)), current: pick(['calm', 'gentle', 'gentle', 'strong']),
+        water: random() < .75 ? base.water : pick(Object.keys(CHOICES.water)),
+        layout: random() < .7 ? base.layout : pick(Object.keys(CHOICES.layout)),
+        rocks: between(30, 85), plants: between(40, 90), turtleVisits: pick(Object.keys(CHOICES.turtleVisits)),
+        algaeDensity: Math.max(0, Math.min(100, base.algaeDensity + between(-20, 20))),
+        coralDensity: base.coralDensity ? Math.max(0, Math.min(100, base.coralDensity + between(-20, 15))) : 0,
+        spongeDensity: base.spongeDensity ? Math.max(0, Math.min(100, base.spongeDensity + between(-20, 20))) : 0 });
+    }
+    const environment = settings.environment;
+    const habitat = settings.habitats[environment];
+    const catalog = scenery[environment];
+    const species = Object.keys(fauna.SPECIES[environment]);
+    const chosen = new Set();
+    for (let count = between(4, 8); chosen.size < Math.min(count, species.length);) chosen.add(pick(species));
+    const stock = Object.fromEntries(species.map((id) => [id, chosen.has(id)
+      ? between(1, Math.max(1, Math.min(4, fauna.SPECIES[environment][id].max))) : 0]));
+    const plants = Object.keys(catalog.plants);
+    const next = { ...habitat, stock, seed: seed(),
+      plant: random() < .4 ? 'mixed' : pick(plants),
+      plants: between(40, 90), rocks: between(25, 80),
+      botanicalPlants: between(120, 300), botanicalRocks: between(30, 200), botanicalObjects: between(4, 30),
+      decorations: spread(Object.keys(catalog.decorations), between(1, 4)) };
+    return normalizeAquarium({ ...settings, habitats: { ...settings.habitats, [environment]: next } });
+  }
+
   const wrap = (minutes) => ((minutes % 1440) + 1440) % 1440;
   const minutesOf = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
   function smooth(from, to, value) {
@@ -309,7 +371,7 @@
   }
 
   const aquarium = { SPECIES, PRESETS, CHOICES, DECORATIONS, DECORATION_LIMIT, STOCK_LIMIT, ENVIRONMENTS, activeHabitat,
-    normalizeAquarium, normalizeNightLighting, regenerateHabitats, applyAquariumPreset, aquariumLight, solarElevation };
+    normalizeAquarium, normalizeNightLighting, regenerateHabitats, applyAquariumPreset, generateScenery, aquariumLight, solarElevation };
   if (typeof module === 'object') module.exports = aquarium;
   else window.LastraAquariumSettings = aquarium;
 }

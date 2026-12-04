@@ -36,6 +36,7 @@ function ringsAround(model, parent, x, y, z, color, size) {
 function groundLight(model, parent, name, color, [x, y, z], width, length, opacity) {
   const light = model.mesh(parent, 'disc', model.radial(name, color, opacity, true), [x, y, z], [width, length, 1]);
   light.rotation.x = -Math.PI / 2;
+  light.material.userData.halo = true;
 }
 
 export function surfaceDetail(model, island, habitat, theme) {
@@ -104,6 +105,7 @@ function blossom(model, island, x, z, size, color) {
   for (let number = 0; number < 5; number++) {
     const angle = number * Math.PI * 2 / 5;
     const petal = model.mesh(stem, 'ball', color, [.082 * Math.sin(angle), .285, .082 * Math.cos(angle)], [.056, .025, .087]);
+    petal.material.userData.nightGlow = .8;
     petal.rotation.y = angle;
     petal.rotation.x = .21;
   }
@@ -193,7 +195,11 @@ function summit(model, island, x, z, height, radius, angle) {
     result.computeVertexNormals();
     return result;
   });
-  const snow = model.custom('snow faces', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .90 }));
+  const snow = model.custom('snow faces', () => {
+    const faces = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .90 });
+    faces.userData.habitatFinish = 'snowrock';
+    return faces;
+  });
   model.mesh(mountain, geometry, snow, [0, 0, 0], [radius, height, radius * .83]);
 }
 
@@ -293,7 +299,7 @@ export function addWorldDetails(model, island, habitat, theme) {
       const marker = group(island, x, 0, z);
       marker.scale.setScalar(size);
       mesh(marker, 'column', '#575e8d', [0, .18, 0], [.084, .36, .084]);
-      mesh(marker, 'disc', model.radial('beacon halo', '#91e2ff', .42, true), [0, .45, .054], [.32, .32, 1]);
+      mesh(marker, 'disc', model.radial('beacon halo', '#91e2ff', .42, true), [0, .45, .054], [.32, .32, 1]).material.userData.halo = true;
       mesh(marker, 'facet', '#9be8ff', [0, .45, 0], [.096, .138, .096], 'glow').rotation.z = .35;
     }
   } else if (habitat === 'tide') {

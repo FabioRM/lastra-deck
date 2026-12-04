@@ -17,10 +17,6 @@
   const output = document.getElementById('habitat-output');
   const animalTab = document.getElementById('habitat-tab-animals');
   const selectTab = window.LastraSettingsTabs.bind(form.querySelector('[role="tablist"]'));
-  panel.addEventListener('settings:reveal', event => {
-    const library = event.target.closest('#habitat-configurations');
-    if (library && !library.matches(':popover-open')) document.getElementById('habitat-library-toggle').click();
-  });
   let connected;
   function showOutput() {
     output.textContent = connected === undefined ? '' : t(connected ? 'Live on XENEON EDGE' : 'Local preview');
@@ -29,45 +25,7 @@
   const status = document.getElementById('aquarium-settings-status');
   const total = document.getElementById('aquarium-stock-total');
   const saveButton = document.getElementById('aquarium-save');
-  const configName = document.getElementById('habitat-name');
-  const configSelect = document.getElementById('habitat-load');
-  const deleteButton = document.getElementById('habitat-delete');
-  let configurations = [], savedName = '';
-  function refreshConfigurations() {
-    configSelect.replaceChildren(new Option(t('Choose a configuration'), ''),
-      ...configurations.map(entry => new Option(entry.name, entry.name)));
-    configSelect.value = configurations.find(entry => entry.name === configName.value)?.name ?? '';
-  }
-  configSelect.addEventListener('change', () => {
-    const entry = configurations.find(item => item.name === configSelect.value);
-    if (!entry) { update(); return; }
-    configName.value = entry.name;
-    selectedDecoration = 0;
-    message = '';
-    failed = highlight = false;
-    render(entry.settings);
-  });
-  deleteButton.addEventListener('click', async () => {
-    const name = configSelect.value;
-    if (saving || !name || !window.confirm(t('Delete the saved configuration “{name}”?', {name}))) return;
-    saving = true;
-    update();
-    try {
-      configurations = await api.deleteHabitatConfiguration(name);
-      if (savedName === name) savedName = '';
-      if (configName.value === name) configName.value = '';
-      refreshConfigurations();
-      message = 'Configuration deleted.';
-      failed = false;
-    } catch {
-      message = 'Could not delete configuration.';
-      failed = true;
-    } finally {
-      saving = false;
-      update();
-    }
-  });
-  configName.addEventListener('input', () => update());
+  const generateButton = document.getElementById('habitat-generate');
   const discardButton = document.getElementById('aquarium-discard');
   const previewFeeding = document.getElementById('aquarium-preview-feeding');
   const previewCanvas = document.getElementById('aquarium-preview-canvas');
@@ -170,7 +128,6 @@
 
   function localizePage() {
     showOutput();
-    refreshConfigurations();
     localize();
     update();
     filterStock();
@@ -405,15 +362,11 @@
       : stockInvalid ? 'Enter a whole number within the limit for each species.'
         : count > STOCK_LIMIT ? 'The habitat has reached its animal limit.' : '';
     const signature = JSON.stringify(value);
-    dirty = Boolean(problem) || signature !== JSON.stringify(saved) || configName.value.trim() !== savedName;
-    saveButton.disabled = saving || Boolean(problem) || (!dirty && Boolean(savedName));
+    dirty = Boolean(problem) || signature !== JSON.stringify(saved);
+    saveButton.disabled = saving || Boolean(problem) || !dirty;
     discardButton.hidden = !dirty;
     discardButton.disabled = saving || !dirty;
-    document.getElementById('habitat-current-name').textContent = configName.value.trim();
-    configName.disabled = saving;
-    deleteButton.hidden = !configSelect.value;
-    configSelect.disabled = saving || !configurations.length;
-    deleteButton.disabled = saving || !configSelect.value;
+    generateButton.disabled = saving;
     form.elements.namedItem('environment').disabled = Boolean(stockInvalid || count > STOCK_LIMIT);
     status.classList.toggle('error', Boolean(problem) || failed);
     const label = t(problem || message || (dirty ? 'Unsaved changes' : ''));
@@ -436,23 +389,13 @@
     if (panelLightingFrame !== undefined) sendPanelLighting();
     saving = true;
     failed = false;
-    message = 'Saving configuration…';
+    message = 'Saving habitat…';
     update();
     try {
-      const base = catalogLabel(ENVIRONMENTS[environment]);
-      let name = configName.value.trim();
-      if (!name) {
-        name = base;
-        let number = 2;
-        while (configurations.some(entry => entry.name.toLowerCase() === name.toLowerCase())) name = base + ' ' + number++;
-      }
-      saved = await api.setAquarium(value, name);
-      configurations = await api.getHabitatConfigurations();
-      savedName = configName.value = name;
-      refreshConfigurations();
-      message = JSON.stringify(read()) === JSON.stringify(value) ? 'Configuration saved.' : '';
+      saved = await api.setAquarium(value);
+      message = JSON.stringify(read()) === JSON.stringify(value) ? 'Habitat saved.' : '';
     } catch {
-      message = 'Could not save configuration.';
+      message = 'Could not save the habitat.';
       failed = true;
     } finally {
       saving = false;
@@ -706,9 +649,18 @@
   document.getElementById('habitat-regenerate-all').addEventListener('click', () => {
     render(window.LastraAquariumSettings.regenerateHabitats(read(), () => crypto.getRandomValues(new Uint32Array(1))[0]));
   });
+  // A new random scenery for the chosen environment; lighting and graphics stay as they are.
+  generateButton.addEventListener('click', () => {
+    if (form.inert || saving) return;
+    const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 0x1_0000_0000;
+    previewControls.cancel();
+    message = '';
+    failed = highlight = false;
+    selectedDecoration = 0;
+    view.highlightDecoration(null);
+    render(window.LastraAquariumSettings.generateScenery(read(), random));
+  });
   discardButton.addEventListener('click', () => {
-    configName.value = savedName;
-    refreshConfigurations();
     stopPanelLighting();
     setLightPreview('auto');
     message = '';
@@ -786,12 +738,8 @@
   panel.addEventListener('settings:open', updateLocation);
   document.addEventListener('lastra-language', localizePage);
   selectEnvironment('aquarium');
-  Promise.all([api.getAquarium(),import('./decoration-collisions.mjs'),api.getHabitatConfigurations()]).then(([settings,collisions,library]) => {
+  Promise.all([api.getAquarium(),import('./decoration-collisions.mjs')]).then(([settings,collisions]) => {
     fitsDecoration=collisions.decorationPlacementGuard();
-    configurations = library;
-    const signature = JSON.stringify(settings);
-    savedName = configName.value = library.find(entry => JSON.stringify(entry.settings) === signature)?.name ?? '';
-    refreshConfigurations();
     saved = settings;
     render(saved);
     form.inert = false;

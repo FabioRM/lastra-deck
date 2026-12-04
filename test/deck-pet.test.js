@@ -288,3 +288,39 @@ test('the pet turns at a limited rate, walks around stations on its way and step
   assert.ok(last.stride > 2.6, 'the gait advances with the distance walked');
   assert.ok(Math.abs(last.turn) < .05, 'the pet settles back to its resting angle');
 });
+
+test('the pet walks around solid scenery and stops beside an object it is sent into', async () => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { makeWorldInteraction } = await import('../src/renderer/deck-pet-interaction.mjs');
+  const { WORLDS } = await import('../src/renderer/deck-pet-worlds.mjs');
+  const group = (parent, x = 0, y = 0, z = 0) => { const child = new THREE.Object3D(); child.position.set(x, y, z); parent.add(child); return child; };
+  const model = { track: (m) => m, radial: () => ({ opacity: 0 }), group,
+    mesh(parent, shape, material, position, scale) { const child = group(parent, ...position); child.material = material; child.scale.set(...scale); return child; } };
+  const camera = new THREE.OrthographicCamera(-5, 5, 3, -3, .1, 40);
+  const sky = { bounds: new THREE.Sphere(new THREE.Vector3(0, 12, 0), .25) };
+  const wildlife = { pick: () => null, contact: () => -1 };
+  const needs = { energy: 90 };
+  const world = makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, { rx: 4.22, rz: 2.05, scenery: 1.30 }, () => .5);
+  // A tree trunk and a rock right across the pet's way.
+  const tree = { minX: -1.05, maxX: -.55, minZ: .1, maxZ: .7 };
+  const rock = { minX: 1.4, maxX: 1.9, minZ: .3, maxZ: .8 };
+  world.setObstacles([tree, rock]);
+  const clearance = ({ x, z }, box) => Math.hypot(Math.max(box.minX - x, 0, x - box.maxX), Math.max(box.minZ - z, 0, z - box.maxZ));
+  world.walk({ x: -2.3, z: .4 }, 0, false, { needs });
+  let time = 1;
+  world.update(time, true, false, needs, camera, sky, wildlife);
+  world.walk({ x: .9, z: .4 }, time, true, { needs });
+  let closest = Infinity, last;
+  while (time < 4.4) {
+    time += 1 / 30;
+    last = world.update(time, true, false, needs, camera, sky, wildlife);
+    closest = Math.min(closest, clearance(last, tree));
+  }
+  assert.ok(closest > .25, `the pet keeps clear of the trunk (closest ${closest.toFixed(2)})`);
+  assert.ok(Math.hypot(last.x - .9, last.z - .4) < .05, 'the pet arrives where it was sent');
+  // Sent into the middle of the rock, it stops at the nearest free spot instead.
+  world.walk({ x: 1.65, z: .55 }, time, false, { needs });
+  const stopped = world.update(time + .05, true, false, needs, camera, sky, wildlife);
+  assert.ok(clearance(stopped, rock) > .36, 'the destination moves out of the rock');
+  assert.ok(Math.hypot(stopped.x - 1.65, stopped.z - .55) < 1.1, 'and stays close to where it was sent');
+});

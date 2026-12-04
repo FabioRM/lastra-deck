@@ -773,7 +773,7 @@ for (const seed of [8397, 22, 1847]) {
   });
 }
 
-test('fish crossing in nearby depth layers leave a visible gap without a sudden turn', async () => {
+test('fish crossing in separate depth layers pass in front of each other without climbing or a sudden turn', async () => {
   const [THREE,{makeFishMotion},{poseFishContact,fishContactsOverlap},{seededRandom}]=await Promise.all([
     import('../node_modules/three/build/three.module.js'),
     import('../src/renderer/aquarium-fish-motion.mjs'),
@@ -803,13 +803,14 @@ test('fish crossing in nearby depth layers leave a visible gap without a sudden 
   const previous=fish.map(({position})=>position.clone());
   const lastStep=fish.map(()=>new THREE.Vector3());
   const step=new THREE.Vector3();
-  let samples=0, minGap=Infinity;
+  let samples=0, minGap=Infinity, climb=0;
   for (let frame=0; frame<150; frame++) {
     motion.draw(.025,0);
     const [a,b]=fish.map(({position})=>position);
+    climb=Math.max(climb,Math.abs(a.y-3.8),Math.abs(b.y-3.8));
     if (Math.abs(a.x-b.x)<.85) {
       samples++;
-      minGap=Math.min(minGap,Math.abs(a.y-b.y));
+      minGap=Math.min(minGap,Math.abs(a.z-b.z));
     }
     assert.equal(fishContactsOverlap(actors[0].contact,actors[1].contact),false);
     for (const [i,{position}] of fish.entries()) {
@@ -821,7 +822,51 @@ test('fish crossing in nearby depth layers leave a visible gap without a sudden 
     }
   }
   assert.ok(samples>15 && fish[0].position.x>1 && fish[1].position.x<-1);
-  assert.ok(minGap>.50,`The passing fish left only ${minGap} units of vertical separation`);
+  assert.ok(minGap>1.2,`The passing fish kept only ${minGap} units of depth between them`);
+  assert.ok(climb<.4,`A fish climbed or dived ${climb} units to pass one in another layer`);
+});
+
+test('fish meeting head-on at the same depth ease apart in depth instead of stopping or climbing', async () => {
+  const [THREE,{makeFishMotion},{poseFishContact,fishContactsOverlap},{seededRandom}]=await Promise.all([
+    import('../node_modules/three/build/three.module.js'),
+    import('../src/renderer/aquarium-fish-motion.mjs'),
+    import('../src/renderer/aquarium-fish-contact.mjs'),
+    import('../src/renderer/aquarium-materials.mjs'),
+  ]);
+  const swimmingContacts=new Map();
+  const motion=makeFishMotion(17,[],{active:()=>false},{swimmingContacts});
+  const random=seededRandom(7);
+  const body={contact:{center:0,half:[.77,.30,.22]},radius:.86,height:.43,nose:.64};
+  const fish=[new THREE.Object3D(),new THREE.Object3D()];
+  motion.add('tang',{speed:.82,pattern:1},[fish[0]],random,body);
+  motion.add('goldfish',{speed:.82,pattern:1},[fish[1]],random,body);
+  const actors=[...swimmingContacts.values()];
+  for (const [i,actor] of actors.entries()) {
+    const direction=i===0 ? 1 : -1;
+    actor.mesh.position.set(-direction*3,3.8,-2);
+    actor.mesh.rotation.set(0,i===0 ? 0 : Math.PI,0,'YZX');
+    actor.heading.set(direction,0,0);
+    actor.velocity.copy(actor.heading).multiplyScalar(1.6);
+    actor.goal.set(direction*12,3.8,-2);
+    actor.checkpoint.copy(actor.mesh.position);
+    actor.pace=1.6;
+    poseFishContact(actor.contact,actor.mesh.position,actor.mesh.rotation);
+  }
+  let depthGap=0, climb=0, slowest=Infinity;
+  const previous=fish.map(({position})=>position.clone());
+  for (let frame=0; frame<160; frame++) {
+    motion.draw(.025,0);
+    const [a,b]=fish.map(({position})=>position);
+    assert.equal(fishContactsOverlap(actors[0].contact,actors[1].contact),false);
+    if (Math.abs(a.x-b.x)<.9) depthGap=Math.max(depthGap,Math.abs(a.z-b.z));
+    climb=Math.max(climb,Math.abs(a.y-3.8),Math.abs(b.y-3.8));
+    if (frame>20) for (const [i,{position}] of fish.entries()) slowest=Math.min(slowest,position.distanceTo(previous[i])/.025);
+    for (const [i,{position}] of fish.entries()) previous[i].copy(position);
+  }
+  assert.ok(fish[0].position.x>1.5 && fish[1].position.x<-1.5, 'both fish complete the pass');
+  assert.ok(depthGap>.55, `the fish moved apart in depth by only ${depthGap}`);
+  assert.ok(climb<.6, `a fish climbed or dived ${climb} units instead of moving aside`);
+  assert.ok(slowest>.25, `a fish nearly stopped (${slowest} units per second) during the pass`);
 });
 
 test('fish, resident turtles and mobile invertebrates leave room for one another', async () => {
@@ -900,11 +945,11 @@ test('occasional turtle visits leave a quiet interval and frequent passes return
   assert.equal(turtlePass(68,'occasional',0).direction,-1);
 });
 
-test('regenerating every habitat and previewing a named configuration preserves the saved original', (t) => {
+test('regenerating every habitat and previewing lighting preserve the saved habitat', (t) => {
   const file = path.join(tempDir(t, 'lastra-habitat-library-'), 'aquarium.json');
   const { regenerateHabitats } = require('../src/shared/aquarium');
   const store = new AquariumSettings(file);
-  const original = store.configure({environment:'vivarium'}, 'Original');
+  const original = store.configure({environment:'vivarium'});
   let seed = 0;
   const next = regenerateHabitats(original, () => ++seed);
   const generated = [next, ...Object.values(next.habitats)].map(h => h.seed);
@@ -912,26 +957,87 @@ test('regenerating every habitat and previewing a named configuration preserves 
   assert.deepEqual(next.habitats.alien.stock, original.habitats.alien.stock);
   store.previewLighting({...next, mode:'auto', settings:next});
   assert.deepEqual(store.current, original);
-  assert.deepEqual(new AquariumSettings(file).configurations, [{name:'Original',settings:original}]);
-  store.configure(next, 'Trial');
-  store.configure({...next, gamma:1.2}, 'trial');
-  assert.deepEqual(new AquariumSettings(file).configurations.map(entry=>entry.name), ['Original','trial']);
+  assert.deepEqual(new AquariumSettings(file).current, original);
+  store.configure({...next, gamma:1.2});
   assert.equal(new AquariumSettings(file).current.gamma, 1.2);
   assert.deepEqual(store.previewLighting(null), null);
 });
 
-test('deleting a named habitat preserves the active environment and live draft across library edits', (t) => {
-  const file=path.join(tempDir(t,'lastra-delete-habitat-'),'aquarium.json');
-  const store=new AquariumSettings(file);
-  store.configure({environment:'terrarium'},'Terrario');
-  const active=store.configure({environment:'alien'},'Pianeta');
-  const preview=store.previewLighting({...active,mode:'night',settings:{...active,environment:'aquarium'}});
-  assert.deepEqual(store.deleteConfiguration('Pianeta').map(entry=>entry.name),['Terrario']);
-  assert.deepEqual(store.lightingPreview,preview);
-  const reloaded=new AquariumSettings(file);
-  assert.deepEqual(reloaded.current,active);
-  assert.deepEqual(reloaded.configurations.map(entry=>entry.name),['Terrario']);
-  assert.deepEqual(reloaded.deleteConfiguration('Pianeta'),reloaded.configurations);
-  reloaded.deleteConfiguration('Terrario');
-  assert.deepEqual(new AquariumSettings(file).configurations,[]);
+test('saved habitat configurations are moved to a backup next to the settings and dropped from them', (t) => {
+  const directory = tempDir(t, 'lastra-retired-habitats-');
+  const file = path.join(directory, 'aquarium.json');
+  const { normalizeAquarium } = require('../src/shared/aquarium');
+  const active = normalizeAquarium({ environment: 'alien', gamma: 1.3 });
+  const library = [{ name: 'Terrario', settings: normalizeAquarium({ environment: 'terrarium' }) }, { name: 'Pianeta', settings: active }];
+  fs.writeFileSync(file, JSON.stringify({ version: 1, settings: active, configurations: library }));
+  const store = new AquariumSettings(file);
+  assert.deepEqual(store.current, active);
+  assert.equal(store.configurations, undefined);
+  const backup = JSON.parse(fs.readFileSync(path.join(directory, 'aquarium-configurations-backup.json'), 'utf8'));
+  assert.deepEqual(backup.configurations.map((entry) => entry.name), ['Terrario', 'Pianeta']);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(Object.hasOwn(saved, 'configurations'), false);
+  assert.deepEqual(new AquariumSettings(file).current, active);
+});
+
+test('generated scenery varies the chosen environment and keeps its lighting, graphics and behaviour', () => {
+  const { generateScenery, normalizeAquarium, activeHabitat, SPECIES, PRESETS, STOCK_LIMIT } = require('../src/shared/aquarium');
+  let state = 7;
+  const random = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const freshwater = new Set(['river', 'riverbank', 'pond'].flatMap((id) => Object.keys(PRESETS[id].stock)));
+  const marine = new Set(['reef', 'forest', 'atoll', 'wreck'].flatMap((id) => Object.keys(PRESETS[id].stock)));
+  for (const environment of ['aquarium', 'terrarium', 'vivarium', 'paludarium', 'alien', 'rainforest']) {
+    const current = normalizeAquarium({ environment, quality: 'high', shadows: 'dynamic', ambientOcclusion: true, gamma: 1.25,
+      lighting: 'schedule', dawn: '06:30', dusk: '20:15', brightness: 120, glowIntensity: 140, smartAnimals: true, touch: false,
+      motion: 'gentle', enabled: false });
+    const layouts = new Set();
+    for (let run = 0; run < 6; run++) {
+      const next = generateScenery(current, random);
+      for (const key of ['environment', 'quality', 'shadows', 'ambientOcclusion', 'gamma', 'lighting', 'dawn', 'dusk',
+        'brightness', 'glowIntensity', 'smartAnimals', 'touch', 'motion', 'enabled', 'tank', 'depth']) {
+        assert.deepEqual(next[key], current[key], `${environment} keeps ${key}`);
+      }
+      for (const other of Object.keys(current.habitats)) {
+        if (other !== environment) assert.deepEqual(next.habitats[other], current.habitats[other], `${environment} leaves ${other} alone`);
+      }
+      const habitat = activeHabitat(next);
+      const animals = Object.values(habitat.stock).reduce((sum, amount) => sum + amount, 0);
+      assert.ok(animals > 0 && animals <= STOCK_LIMIT, `${environment} has ${animals} animals`);
+      assert.notEqual(habitat.seed, activeHabitat(current).seed);
+      layouts.add(JSON.stringify([habitat.decorations, habitat.stock, environment === 'aquarium' ? next.preset : habitat.plant]));
+      if (environment === 'aquarium') {
+        const species = Object.keys(next.stock).filter((id) => next.stock[id]);
+        const water = species.every((id) => freshwater.has(id)) || species.every((id) => marine.has(id));
+        assert.ok(water, `the aquarium does not mix freshwater and marine species: ${species.join(', ')}`);
+        assert.ok(species.every((id) => next.stock[id] <= SPECIES[id].max));
+      }
+    }
+    assert.ok(layouts.size >= 5, `${environment} scenery varies between runs`);
+  }
+});
+
+test('reef fish climb and dive on an incline with the body pitched along the path', async () => {
+  const { fish, food, update, dispose } = await mixedReef(22);
+  try {
+    const previous = fish.map(({ mesh }) => mesh.position.clone());
+    let moving = 0, steep = 0, mismatch = 0;
+    for (let frame = 1; frame <= 40 * 30; frame++) {
+      if (frame % 360 === 30) food.drop(5, -1.6, 6.8, 'flakes', 3);
+      for (let sub = 0; sub < 2; sub++) { food.step(1 / 60); update(1 / 60, .67); }
+      for (const [i, actor] of fish.entries()) {
+        const { position, rotation } = actor.mesh;
+        const dx = (position.x - previous[i].x) * 30, dy = (position.y - previous[i].y) * 30, dz = (position.z - previous[i].z) * 30;
+        previous[i].copy(position);
+        const level = Math.hypot(dx, dz), speed = Math.hypot(level, dy);
+        if (speed < .3) continue;
+        moving++;
+        if (Math.abs(dy) > .3 && Math.abs(dy) > level * Math.tan(.6) * 1.15) steep++;
+        mismatch += Math.abs(Math.max(-.6, Math.min(.6, Math.atan2(dy, level))) - rotation.z);
+      }
+    }
+    assert.ok(steep / moving < .05, `fish rose or sank almost vertically ${(100 * steep / moving).toFixed(1)}% of the time`);
+    assert.ok(mismatch / moving < .09, `the body pitch was ${(mismatch / moving * 57.3).toFixed(1)}° off the swimming path on average`);
+  } finally {
+    dispose();
+  }
 });

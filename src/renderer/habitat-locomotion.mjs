@@ -445,14 +445,30 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     }
     return false;
   }
+  // The same route check as permits() without other residents: true when only an animal is in the way.
+  function sceneryClear(a,angle,distance,level=a.level) {
+    const p=locate(a,angle,distance),x=p.x,z=p.y;
+    if(Math.abs(x)>visibleWidth(z)*.95) return false;
+    return obstacleFree(a,a.x,a.z,baseHeight(a,a.floor,level),x,z,baseHeight(a,floorAt(x,z),level),angle);
+  }
   function selectCourse(a,direct,distance) {
     const look=Math.min(distance,.68+a.radius*.65+a.velocity*.46);
     if(permits(a,direct,look,.16)) { a.side=0; return direct; }
-    if(chooseLevel(a,direct,look)) { a.side=0; return direct; }
     // Both residents keep the same passing side in a head-on encounter. Tiny
     // alternate signs caused by wrapping +π to -π must not reverse that decision.
     const bearing=wrap(a.heading-direct);
     const preferred=a.side || (Math.abs(bearing)<.42 ? 1 : Math.sign(bearing));
+    // A flier or swimmer meeting another animal veers gently to one side; it climbs over a log
+    // or rock (or dives under a bank), and changes height to pass an animal only when there is no room aside.
+    if((a.flies || a.swims) && sceneryClear(a,direct,look)) {
+      for(const side of [preferred,-preferred]) {
+        for(const turn of turns.slice(0,3)) {
+          const angle=direct+turn*side;
+          if(permits(a,angle,look,.1)) { a.side=side; return angle; }
+        }
+      }
+    }
+    if(chooseLevel(a,direct,look)) { a.side=0; return direct; }
     for(let pass=0;pass<2;pass++) {
       const side=pass ? -preferred : preferred;
       for(const turn of turns) {
@@ -812,12 +828,16 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     const idealTurn=clamp(turnResponse*angle,-turnLimit,turnLimit);
     a.turnRate=approach(a.turnRate,idealTurn,(a.flies?5.5:6.4)*(fleeing?2.2:1)*dt);
     const yaw=a.hops && a.jumpPhase<1 ? a.heading : a.heading+a.turnRate*dt;
-    const turnBrake=clamp((Math.cos(angle)+.07)/.89,0,1);
+    // Walkers slow right down to turn; fliers bank through the turn and keep some airspeed.
+    const turnBrake=a.flies && a.info.movement!=='hover' ? clamp(.42+.58*Math.cos(angle),.38,1) : clamp((Math.cos(angle)+.07)/.89,0,1);
     let target=moving && a.hasCourse ? (cruising ? cruise*(.38+.62*turnBrake) : Math.min(cruise,Math.max(0,distance-.12)*1.7)*turnBrake) : 0;
     if(a.info.form==='orb') target*=.70+.64*Math.max(0,Math.cos(a.beat-.48));
     let travelYaw=escaping?a.escapeYaw:yaw;
     if(escaping) target=Math.min(.55,cruise*.85,Math.max(.05,distance)*1.7);
-    if(!escaping && target>0 && a.velocity>.09 && !permits(a,travelYaw,.16+a.velocity*.37+a.velocity*a.velocity/(2.4+cruise),.095,a.level,.34,true,yaw)) target=0;
+    if(!escaping && target>0 && a.velocity>.09 && !permits(a,travelYaw,.16+a.velocity*.37+a.velocity*a.velocity/(2.4+cruise),.095,a.level,.34,true,yaw)) {
+      // A flier already turning onto a clear course slows through the turn instead of stopping in the air.
+      target=a.flies && a.hasCourse && permits(a,a.course,.16+a.velocity*.3,.075) ? Math.min(target,cruise*.5) : 0;
+    }
     let speed=approach(a.velocity,target,dt*(target>a.velocity?.66+cruise*.83:1.04+cruise*1.40)*(fleeing?3:1));
     if(a.hops) {
       a.jumpWait=Math.max(0,a.jumpWait-dt);
@@ -839,7 +859,11 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     // Following a diagonal riverbank must not amplify a step or shift a resident to a far edge.
     const length=Math.hypot(nx-a.x,nz-a.z),fraction=length>speed*dt && length>0 ? speed*dt/length : 1;
     let x=lerp(a.x,nx,fraction),z=lerp(a.z,nz,fraction),floor=floorAt(x,z);
-    const nextLevel=approach(a.level,a.goalLevel,dt*(a.flies?.75:.43));
+    // Birds and swimmers gain or lose height on an incline while moving forward; only hovering
+    // insects, hummingbirds and the alien orbs can rise or sink almost straight in place.
+    const hovering=a.info.movement==='hover';
+    const climb=a.flies ? (hovering ? .62 : Math.max(.16,speed*.62)) : Math.max(.1,speed*.5);
+    const nextLevel=approach(a.level,a.goalLevel,dt*Math.min(a.flies?.75:.43,climb));
     let level=nextLevel;
     let base=baseHeight(a,floor,level), acceptedYaw=yaw;
     let allowed=canAdvance(a,x,z,base,yaw);
@@ -921,10 +945,12 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     let pitch=0,roll=0;
     if(a.flies) {
       roll=clamp(a.turnRate*effort*(a.info.movement==='hover'?.065:.22),-.44,.44);
-      pitch=clamp(Math.atan2(a.base-a.oldBase,Math.max(.03,a.velocity*dt)),-.24,.24);
+      // The body follows the flight path: nose up through a climb, down through a descent.
+      const steepest=a.info.movement==='hover' ? .24 : .52;
+      pitch=clamp(Math.atan2(a.base-a.oldBase,Math.max(.03,a.velocity*dt)),-steepest,steepest);
     } else if(a.swims) {
       roll=clamp(a.turnRate*effort*.05,-.13,.13);
-      pitch=clamp(Math.atan2(a.base-a.oldBase,Math.max(.018,a.velocity*dt)),-.24,.24);
+      pitch=clamp(Math.atan2(a.base-a.oldBase,Math.max(.018,a.velocity*dt)),-.42,.42);
     } else {
       const ahead=floorAt(a.x+.37*a.cos,a.z-.37*a.sin);
       pitch=clamp(Math.atan2(ahead-a.floor,.37),-.48,.48);

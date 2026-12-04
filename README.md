@@ -35,11 +35,11 @@ The deck comes with 14 themes and five quick looks. [Deck look](docs/deck-look.m
 
 ## Getting started
 
-Download Lastra 2.4.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v2.4.0/Lastra-Setup-2.4.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v2.4.0/Lastra-2.4.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v2.4.0/Lastra-2.4.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v2.4.0)
+Download Lastra 2.4.1 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v2.4.1/Lastra-Setup-2.4.1.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v2.4.1/Lastra-2.4.1-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v2.4.1/Lastra-2.4.1-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v2.4.1)
 
 Set the XENEON EDGE to **Extend these displays** in Windows Display settings. The panel runs at 2560 × 720 in landscape and 720 × 2560 in portrait.
 
-**Install the app.** Run `Lastra-Setup-2.4.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
+**Install the app.** Run `Lastra-Setup-2.4.1.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
 
 **Run from source.** Install **Node.js 22.12.0 or later**, as required by the Electron installer, then run these commands from the project directory. Source runs never check for updates. To build the installer yourself, see [Releasing](docs/releasing.md).
 
@@ -89,17 +89,17 @@ See the compact and full-screen views and watch the new play and care animations
 
 Choose **Aquarium** in the deck’s view switcher for a full-screen 3D tank with the time, date, and the four corner controls. Tap the water to drop food and watch the fish swim toward it.
 
-In **Settings → Habitats**, start with a reef, kelp forest, sunken wreck, or one of four other habitats. Set the tank depth, water, current, lighting, and the number of each of the 53 animal species. Choose the types and densities of swaying algae, corals, and sponges, place decorations on the tank map, and adjust bubble intensity and turtle visits.
+In **Settings → Habitats**, choose the environment and press **Generate new scenery**. Lastra draws the layout, plants, rocks, decorations and animals at random for that environment: an aquarium starts from one of seven coherent biotopes, from a coral reef to a koi garden, and never mixes freshwater with marine species. Generate again until you like the result, then **Save** it. Lighting, rendering, touch and behaviour stay as you set them.
 
-Choose **Settings → Habitats → Environment** to display an aquarium, terrarium, vivarium, paludarium, alien planet or rainforest in the same deck view. Each habitat remembers its own animals, plants and decorations. Changes appear live on the XENEON EDGE. Use **Day** and **Night** to check light and shadow, or **Regenerate all environments** to try new scenery. Touch the scene to attract land-habitat animals or feed the aquarium. A splash startles nearby fish before they return to the food, and a sudden touch next to a small, nervous animal sends it running while curious animals come to look.
+Choose **Settings → Habitats → Environment** to display an aquarium, terrarium, vivarium, paludarium, alien planet or rainforest in the same deck view. Each habitat remembers its own animals, plants and decorations. Changes appear live on the XENEON EDGE. Use **Day** and **Night** to check light and shadow. Touch the scene to attract land-habitat animals or feed the aquarium. A splash startles nearby fish before they return to the food, and a sudden touch next to a small, nervous animal sends it running while curious animals come to look.
 
-Enable **Smart animal behaviour** to watch animals react to nearby residents and cover. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 2.4.0](https://fabiorm.github.io/lastra-deck/changelog.html#v2-4-0)
+Enable **Smart animal behaviour** to watch animals react to nearby residents and cover. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 2.4.1](https://fabiorm.github.io/lastra-deck/changelog.html#v2-4-1)
 
 Animation pauses when you switch views or the idle cover appears. [Watch the aquarium and feeding demos](https://fabiorm.github.io/lastra-deck/#aquarium)
 
-Open **Settings → Habitats** to edit the environment live on the XENEON EDGE. When the panel is disconnected, the editor shows an interactive local preview. Choose **Save** or press **Ctrl+S** to keep the current setup. Open **Saved configurations** to choose a name, load a setup, or delete it. Deleting the saved copy keeps the habitat on the panel.
+Open **Settings → Habitats** to edit the environment live on the XENEON EDGE. When the panel is disconnected, the editor shows an interactive local preview. Choose **Save** or press **Ctrl+S** to keep the current setup, or **Discard changes** to return to it. Every animal casts a soft contact shadow on the ground, and with **Cast shadows** set to **Scenery and animals** it also casts a full shadow from the sun.
 
-The Aquarium settings include snapshots of the habitats and visual examples beside the sliders. Drag a decoration on the overhead map or in the 3D preview. Both views update as you move it. Drag the water to orbit the tank, scroll or use **−** and **+** to zoom, and choose **Reset view** to return to the front.
+In the local 3D preview, drag the water to orbit the tank, scroll or use **−** and **+** to zoom, and choose **Reset view** to return to the front.
 
 Under **Circadian lighting**, **Night bioluminescence** lights the markings of all 53 species, the leaf veins, corals and sponges. Nearby rocks and sand catch their colours, and plankton flashes when you tap to feed. The effect starts enabled. Switch it off for a moonlit tank and switch it back on to restore your chosen intensity. [Compare the lighting modes](https://fabiorm.github.io/lastra-deck/#night-aquarium)
 

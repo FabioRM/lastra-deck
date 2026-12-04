@@ -21,6 +21,8 @@ const PASS_SECONDS = .53;
 const ESCAPE_LEVELS = [.02,-.37,.43,-.84,.92,-1.45,1.45];
 const ESCAPE_LENGTHS = [5.3,3.1,1.35,.46];
 const LOOK_AHEAD = 1.65;
+// The steepest climb or dive a swimming fish holds, in radians (about 34°).
+const MAX_PITCH = .6;
 const angleBetween = (from,to) => Math.atan2(Math.sin(to-from),Math.cos(to-from));
 
 const BEHAVIOUR = {
@@ -253,7 +255,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
         contact:fishContact(body.contact,scale), trial:fishContact(body.contact,scale),
         heading:new THREE.Vector3(1,0,0), pace:0,
         avoidance:new THREE.Vector3(), previousCenter:new THREE.Vector3(), velocity:new THREE.Vector3(),
-        passing:null, passSide:1, passLift:1, passingRisk:0,
+        passing:null, passSide:1, passLift:1, passClimb:false, passingRisk:0, lastPass:new THREE.Vector3(), lastPassAt:-10,
         passCourse:new THREE.Vector3(), passUntil:0,
         goal:new THREE.Vector3(), detour:new THREE.Vector3(), checkpoint:new THREE.Vector3(),
         escapeOrigin:new THREE.Vector3(), escapeGoal:new THREE.Vector3(), escapeUntil:0, planAfter:0, escapeReady:false,
@@ -422,7 +424,11 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     }
     // A bottom dweller follows the substrate. A waypoint raised above a rock
     // can be reached in the horizontal plane without reaching its stored height.
-    const arrival=bottom ? (fish.goal.x-position.x)**2+(fish.goal.z-position.z)**2 : fish.goal.distanceToSquared(position);
+    // Height counts for less than distance: a fish reaching a waypoint's column on an incline
+    // moves on instead of circling beneath or above it.
+    // Height counts for less than distance: a fish reaching a waypoint's column on an incline
+    // moves on instead of circling beneath or above it.
+    const arrival=(fish.goal.x-position.x)**2+(fish.goal.z-position.z)**2+(bottom ? 0 : ((fish.goal.y-position.y)*.4)**2);
     if (arrival<1.56) {
       if (fish.behaviour.coast) fish.pause=fish.behaviour.coast*(1+Math.sin(time+fish.phase)*.44);
       nextGoal(fish);
@@ -462,8 +468,9 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   }
 
   function silhouetteRisk(contact, other) {
-    // Nearby depth layers can cover each other in the front view without touching in the tank.
-    if (Math.abs(offset.z)>3.8+Math.abs(relative.z)*LOOK_AHEAD) return 0;
+    // Fish in clearly separate depth layers simply pass in front of or behind each other.
+    // Only near-identical layers ease apart in depth so the bodies do not merge in the front view.
+    if (Math.abs(offset.z)>1.25+Math.abs(relative.z)*LOOK_AHEAD*.5) return 0;
     const distance=17.5-contact.center.z;
     const side=(contact.center.x-.22)/distance, level=(contact.center.y-waterline*.56)/distance;
     const dx=offset.x+offset.z*side, dy=offset.y+offset.z*level;
@@ -472,8 +479,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     const encounter=THREE.MathUtils.clamp(closing/Math.max(.001,vx*vx+vy*vy),0,LOOK_AHEAD);
     const width=contact.bounds.x+other.bounds.x+.19;
     const height=contact.bounds.y+other.bounds.y+.27;
-    const separation=Math.hypot((dx+vx*encounter)/width,(dy+vy*encounter)/height,(offset.z+relative.z*encounter)/3.8);
-    return Math.max(0,1-separation)*.94*(1-encounter*.21);
+    const separation=Math.hypot((dx+vx*encounter)/width,(dy+vy*encounter)/height,(offset.z+relative.z*encounter)/1.25);
+    return Math.max(0,1-separation)*.55*(1-encounter*.21);
   }
 
   function passingRoom(fish,course,speed,side,lift) {
@@ -518,19 +525,23 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
         // Choose the open flank before banking. Check the glass, bed and reef
         // once per encounter, then hold the side so the pair does not oscillate.
         const side=fish.passSide, lift=fish.passLift, reach=fish.contact.radius+speed;
-        let room=passingRoom(fish,course,speed,side,lift);
+        // Prefer easing sideways, which in the tank means shifting depth; climb or dive
+        // only when both flanks are closed by the glass, the reef or another fish.
+        let room=passingRoom(fish,course,speed,side,0);
         if (room<reach*.85) {
-          for (const [nextSide,nextLift] of [[-side,lift],[side,-lift],[-side,-lift]]) {
-            const available=passingRoom(fish,course,speed,nextSide,nextLift);
-            if (available<=room+.12) continue;
-            fish.passSide=nextSide;
-            fish.passLift=nextLift;
-            room=available;
+          const other=passingRoom(fish,course,speed,-side,0);
+          if (other>room+.12) { fish.passSide=-side; room=other; }
+        }
+        fish.passClimb=room<reach*.7;
+        if (fish.passClimb) {
+          for (const nextLift of [lift,-lift]) {
+            if (passingRoom(fish,course,speed,fish.passSide,nextLift)>room+.12) { fish.passLift=nextLift; break; }
           }
         }
       }
-      avoidance.copy(lateral).multiplyScalar(fish.passSide*risk*1.48);
-      avoidance.y=fish.passLift*risk*(fish.behaviour.bed===undefined ? 1.61 : .48);
+      avoidance.copy(lateral).multiplyScalar(fish.passSide*risk*1.62);
+      const climb=fish.passClimb ? (fish.behaviour.bed===undefined ? 1.35 : .45) : .22;
+      avoidance.y=fish.passLift*risk*climb;
     }
     fish.passing=threat;
     fish.passingRisk=THREE.MathUtils.damp(fish.passingRisk,risk,7,delta);
@@ -610,6 +621,20 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     return true;
   }
 
+  // A fish cannot rise or sink like a lift. A course steeper than its climbing angle becomes a climb
+  // or dive on an incline along its present heading, so height is gained while swimming forward.
+  function inclined(course, fish) {
+    const level=Math.hypot(course.x,course.z), limit=Math.tan(MAX_PITCH);
+    if (Math.abs(course.y)<=level*limit) return course;
+    let x=course.x, z=course.z;
+    if (level<.25) {
+      x=fish.heading.x || Math.cos(fish.mesh.rotation.y);
+      z=fish.heading.z || -Math.sin(fish.mesh.rotation.y);
+    }
+    const flat=Math.hypot(x,z) || 1;
+    return course.set(x/flat*Math.cos(MAX_PITCH),Math.sign(course.y)*Math.sin(MAX_PITCH),z/flat*Math.cos(MAX_PITCH));
+  }
+
   // Check room ahead before committing to a pass. Equal scores keep the preferred passing side.
   function choosePass(fish, preferred) {
     const { position, rotation } = fish.mesh;
@@ -626,19 +651,29 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       travel.subVectors(probe,position);
       if (!contactClear(fish,fish.contact,travel)) continue;
       dodge.subVectors(probe, position).normalize();
-      const score = dodge.dot(preferred) + dodge.dot(facing) * .86;
+      // A sideways step (a change of depth in the tank) reads as natural; a vertical hop does not.
+      // Holding the previous pass direction avoids alternating up and down in a tight corner,
+      // and room towards the open tank wins over pressing on along the glass.
+      const recent = time - fish.lastPassAt < 1.4 ? dodge.dot(fish.lastPass) * .75 : 0;
+      within(step.copy(probe).addScaledVector(dodge, span * 1.6), fish);
+      const open = Math.min(1, step.distanceTo(probe) / (span * 1.6)) * .45;
+      const score = dodge.dot(preferred) + dodge.dot(facing) * .86 - Math.abs(dodge.y) * .9 + recent + open;
       if (score <= best) continue;
       best = score;
       fish.passCourse.copy(dodge);
     }
-    if (best > -Infinity) fish.passUntil = time + PASS_SECONDS;
+    if (best > -Infinity) {
+      fish.passUntil = time + PASS_SECONDS;
+      fish.lastPass.copy(fish.passCourse);
+      fish.lastPassAt = time;
+    }
   }
 
   function swimPass(fish, delta) {
-    const course = fish.passCourse, rotation = fish.mesh.rotation;
+    const course = inclined(fish.passCourse, fish), rotation = fish.mesh.rotation;
     const turn = angleBetween(rotation.y, -Math.atan2(course.z,course.x));
     const yaw = rotation.y + turn * (1 - Math.exp(-delta * fish.behaviour.turn));
-    const pitch = THREE.MathUtils.damp(rotation.z, Math.asin(THREE.MathUtils.clamp(course.y,-1,1)) * .65, 5, delta);
+    const pitch = THREE.MathUtils.damp(rotation.z, Math.asin(THREE.MathUtils.clamp(course.y,-1,1)), 6, delta);
     facing.set(1,0,0).applyEuler(rotation);
     const travel = delta * fish.cruise * (facing.dot(course) < 0 ? .16 : .60);
     if (move(fish, course, travel, yaw, pitch, rotation.x) ||
@@ -659,6 +694,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       return;
     }
     const turn=direction(fish,delta);
+    if (!(time<fish.escapeUntil && fish.escapeReady)) inclined(turn,fish);
     const {x:rollNow,y:yawNow,z:pitchNow}=mesh.rotation;
     const heading=fish.heading;
     if (time<fish.escapeUntil && fish.escapeReady && facing.set(1,0,0).applyEuler(mesh.rotation).dot(turn)<0) {
@@ -704,7 +740,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     const yawDelta=angleBetween(yawNow,-Math.atan2(tangent.z,tangent.x));
     const turnStep=yawDelta*(1-Math.exp(-delta*(behaviour.turn+4+burst*5)));
     const bite=Math.sin(fish.bite*24)*.13*fish.bite/.36;
-    const pitch=THREE.MathUtils.damp(pitchNow,THREE.MathUtils.clamp(Math.asin(tangent.y)*.75,-.62,.62)+bite,8,delta);
+    // The body points along its path, nose up on a climb and down on a dive.
+    const pitch=THREE.MathUtils.damp(pitchNow,THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(tangent.y,-1,1)),-MAX_PITCH,MAX_PITCH)+bite,7,delta);
     const roll=THREE.MathUtils.damp(rollNow,
       THREE.MathUtils.clamp(yawDelta*.63,-.32,.32)+.044*Math.sin(time*2.5+fish.phase),7,delta);
     const stride=Math.min(distance+.04,fish.pace*delta);

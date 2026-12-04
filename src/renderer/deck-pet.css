@@ -134,7 +134,10 @@
   inset: 0 0 0 calc(var(--pet-care-width) - 96px);
 }
 
-#pet-canvas { display: block; width: 100%; height: 100%; cursor: pointer; mask-image: linear-gradient(to right, transparent, #000 8%); }
+#pet-canvas { display: block; width: 100%; height: 100%; cursor: pointer; mask-image: linear-gradient(to right, transparent, #000 8%);
+  -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+/* The scene answers a touch itself; the browser's grey tap highlight would darken the whole habitat. */
+#pet-habitat, #pet-habitat .pet-scene { -webkit-tap-highlight-color: transparent; }
 #pet-habitat[data-passive] #pet-canvas { cursor: default; pointer-events: none; }
 #pet-stations { position: absolute; inset: 0; pointer-events: none; }
 #pet-stations button {

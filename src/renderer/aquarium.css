@@ -10,7 +10,7 @@
   background: radial-gradient(ellipse at 54% 0%, #1b596a, #0a2736 54%, #040f1c);
 }
 
-#aquarium-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#aquarium-canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; }
 
 #aquarium-panel::after {
   content: '';

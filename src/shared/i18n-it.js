@@ -2,6 +2,12 @@
 
 {
   const messages = Object.freeze({
+    "Generate new scenery": "Genera nuovo paesaggio",
+    "Generate new scenery (layout, plants, rocks, decorations and animals)": "Genera un nuovo paesaggio (disposizione, piante, rocce, arredi e animali)",
+    "Choose an environment and generate its scenery. Layout, plants, rocks, decorations and animals are drawn at random; lighting and graphics stay as you set them.": "Scegli un ambiente e genera il suo paesaggio. Disposizione, piante, rocce, arredi e animali vengono estratti a caso; luce e grafica restano come le hai impostate.",
+    "Saving habitat…": "Salvataggio dell’ambiente…",
+    "Habitat saved.": "Ambiente salvato.",
+    "Could not save the habitat.": "Impossibile salvare l’ambiente.",
     "Glow at night": "Bagliore notturno",
     "Textures add fur, feathers, skin and relief to the pet and to every surface of its habitat. At night the pet, crystals and leaves glow softly.": "Le texture aggiungono pelo, piume, pelle e rilievi all’animaletto e a ogni superficie del suo habitat. Di notte l’animaletto, i cristalli e le foglie brillano delicatamente.",
     "Control center": "Centro di controllo",

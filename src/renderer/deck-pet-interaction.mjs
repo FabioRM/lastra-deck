@@ -205,32 +205,151 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     return 'body';
   }
 
-  // A straight course that would cross a station or landmark bends around it instead.
-  function detour(from, to, target) {
-    const sx = to.x - from.x, sz = to.z - from.z, span = sx * sx + sz * sz;
-    if (span < .04) return undefined;
-    let worst;
-    for (const feature of features) {
-      if (feature === target || !Number.isFinite(feature.x) || !Number.isFinite(feature.z)) continue;
-      const radius = Math.max(.34, (feature.width ?? .3) * .62 + .3);
-      const along = THREE.MathUtils.clamp(((feature.x - from.x) * sx + (feature.z - from.z) * sz) / span, 0, 1);
-      if (along < .08 || along > .92) continue;
-      const cx = from.x + sx * along, cz = from.z + sz * along;
-      const gap = Math.hypot(cx - feature.x, cz - feature.z);
-      if (gap < radius && (!worst || radius - gap > worst.depth)) worst = { feature, cx, cz, gap, radius, depth: radius - gap };
+  // Collision-free routes. Scenery footprints (rectangles on the ground) and stations (circles)
+  // are inflated by the pet's radius; routes are planned on a grid with A*, pulled taut and
+  // rounded, so the pet walks around trees, rocks, lamps and furniture instead of through them.
+  const PET_RADIUS = .42;
+  const CELL = .11;
+  let obstacles = [];
+
+  function setObstacles(list = []) {
+    obstacles = list.filter((box) => [box.minX, box.maxX, box.minZ, box.maxZ].every(Number.isFinite));
+  }
+
+  // `room` scales the clearance; a tight spot is retried with less room before giving up.
+  function blocked(px, pz, target, room = 1) {
+    const safe = safePoint({ x: px, z: pz });
+    if (Math.abs(safe.x - px) > 1e-6 || Math.abs(safe.z - pz) > 1e-6) return true;
+    const clearance = PET_RADIUS * room;
+    for (const box of obstacles) {
+      const dx = Math.max(box.minX - px, 0, px - box.maxX), dz = Math.max(box.minZ - pz, 0, pz - box.maxZ);
+      if (dx * dx + dz * dz < clearance * clearance) return true;
     }
-    if (!worst) return undefined;
-    const { feature, cx, cz, gap, radius } = worst;
-    let nx = cx - feature.x, nz = cz - feature.z;
-    if (gap < .01) { nx = -sz; nz = sx; }
-    const length = Math.hypot(nx, nz) || 1;
-    // Pass on the side with more room on the island, preferring the side already closest.
-    const side = (sign) => safePoint({ x: feature.x + sign * nx / length * radius * 1.12, z: feature.z + sign * nz / length * radius * 1.12 });
-    const near = side(1), far = side(-1);
-    const room = (point) => Math.hypot(point.x - feature.x, point.z - feature.z);
-    const passing = room(near) >= radius * .95 || room(near) >= room(far) ? near : far;
-    // The quadratic curve's midpoint passes the clearance point.
-    return { x: 2 * passing.x - (from.x + to.x) / 2, z: 2 * passing.z - (from.z + to.z) / 2 };
+    for (const feature of features) {
+      if (feature === target || feature === bed || !Number.isFinite(feature.x) || !Number.isFinite(feature.z)) continue;
+      const radius = Math.max(.2, (feature.width ?? .3) * .55) + clearance * .8;
+      if (Math.hypot(px - feature.x, pz - feature.z) < radius) return true;
+    }
+    return false;
+  }
+
+  function clearLine(a, b, target, room = 1) {
+    const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (CELL * .45));
+    for (let step = 1; step < steps; step++) {
+      const t = step / steps;
+      if (blocked(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, target, room)) return false;
+    }
+    return true;
+  }
+
+  function plan(from, goal, target) {
+    for (const room of [1, .72, .5]) {
+      const route = routeWith(from, goal, target, room);
+      if (route) return route;
+    }
+    return [from, goal];
+  }
+
+  function routeWith(from, goal, target, room) {
+    if (clearLine(from, goal, target, room)) return [from, goal];
+    const minX = -layout.rx, minZ = -.4;
+    const columns = Math.ceil(layout.rx * 2 / CELL) + 1, rows = Math.ceil((layout.rz * .8 - minZ) / CELL) + 1;
+    const cellOf = ({ x: px, z: pz }) => [THREE.MathUtils.clamp(Math.round((px - minX) / CELL), 0, columns - 1),
+      THREE.MathUtils.clamp(Math.round((pz - minZ) / CELL), 0, rows - 1)];
+    const centre = (index) => ({ x: minX + (index % columns) * CELL, z: minZ + Math.floor(index / columns) * CELL });
+    const free = new Uint8Array(columns * rows);
+    for (let index = 0; index < free.length; index++) {
+      const { x: px, z: pz } = centre(index);
+      free[index] = blocked(px, pz, target, room) ? 0 : 1;
+    }
+    const [sx, sz] = cellOf(from), [gx, gz] = cellOf(goal);
+    const startIndex = sz * columns + sx, goalIndex = gz * columns + gx;
+    free[startIndex] = 1;
+    free[goalIndex] = 1;
+    const cost = new Float32Array(free.length).fill(Infinity);
+    const previous = new Int32Array(free.length).fill(-1);
+    const open = [startIndex];
+    cost[startIndex] = 0;
+    const estimate = (index) => Math.hypot(index % columns - gx, Math.floor(index / columns) - gz);
+    while (open.length) {
+      let best = 0;
+      for (let i = 1; i < open.length; i++) {
+        if (cost[open[i]] + estimate(open[i]) < cost[open[best]] + estimate(open[best])) best = i;
+      }
+      const current = open[best];
+      open[best] = open[open.length - 1];
+      open.pop();
+      if (current === goalIndex) break;
+      const cx = current % columns, cz = Math.floor(current / columns);
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dz) continue;
+          const nx = cx + dx, nz = cz + dz;
+          if (nx < 0 || nz < 0 || nx >= columns || nz >= rows) continue;
+          const next = nz * columns + nx;
+          if (!free[next] || (dx && dz && (!free[cz * columns + nx] || !free[nz * columns + cx]))) continue;
+          const through = cost[current] + (dx && dz ? Math.SQRT2 : 1);
+          if (through >= cost[next]) continue;
+          if (cost[next] === Infinity) open.push(next);
+          cost[next] = through;
+          previous[next] = current;
+        }
+      }
+    }
+    if (previous[goalIndex] === -1) return undefined;
+    const cells = [];
+    for (let index = goalIndex; index !== -1 && index !== startIndex; index = previous[index]) cells.push(centre(index));
+    cells.reverse();
+    const raw = [from, ...cells.slice(0, -1), goal];
+    // Pull the route taut, keeping only the corners it really needs.
+    const taut = [raw[0]];
+    let anchor = 0;
+    while (anchor < raw.length - 1) {
+      let reach = raw.length - 1;
+      while (reach > anchor + 1 && !clearLine(raw[anchor], raw[reach], target, room)) reach--;
+      taut.push(raw[reach]);
+      anchor = reach;
+    }
+    // Round the corners while keeping both ends in place.
+    let route = taut;
+    for (let pass = 0; pass < 2 && route.length > 2; pass++) {
+      const rounded = [route[0]];
+      for (let i = 0; i < route.length - 1; i++) {
+        const a = route[i], b = route[i + 1];
+        if (i > 0) rounded.push({ x: a.x * .75 + b.x * .25, z: a.z * .75 + b.z * .25 });
+        if (i < route.length - 2) rounded.push({ x: a.x * .25 + b.x * .75, z: a.z * .25 + b.z * .75 });
+      }
+      rounded.push(route[route.length - 1]);
+      route = rounded;
+    }
+    return route;
+  }
+
+  // The closest free spot to a requested destination.
+  function reachable(point, target) {
+    if (!blocked(point.x, point.z, target)) return point;
+    for (let ring = 1; ring < 24; ring++) {
+      const radius = ring * CELL * .8;
+      let best;
+      for (let step = 0; step < 16; step++) {
+        const angle = step * Math.PI / 8;
+        const candidate = safePoint({ x: point.x + Math.cos(angle) * radius, z: point.z + Math.sin(angle) * radius });
+        if (blocked(candidate.x, candidate.z, target)) continue;
+        const distance = Math.hypot(candidate.x - x, candidate.z - z);
+        if (!best || distance < best.distance) best = { ...candidate, distance };
+      }
+      if (best) return { x: best.x, z: best.z };
+    }
+    return point;
+  }
+
+  function along(route, lengths, distance) {
+    let index = 1;
+    while (index < route.length - 1 && lengths[index] < distance) index++;
+    const a = route[index - 1], b = route[index];
+    const span = lengths[index] - lengths[index - 1] || 1;
+    const t = THREE.MathUtils.clamp((distance - lengths[index - 1]) / span, 0, 1);
+    return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, dx: b.x - a.x, dz: b.z - a.z };
   }
 
   function safePoint(point) {
@@ -240,18 +359,20 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
   }
 
   function walk(point, time, motion, { marker: mark = false, needs, ...arrival } = {}) {
-    const to = safePoint(point);
+    const target = arrival.feature;
+    const to = arrival.feature === bed ? safePoint(point) : reachable(safePoint(point), target);
     const from = { x, z };
-    const via = detour(from, to, arrival.feature);
-    const distance = via ? (Math.hypot(via.x - x, via.z - z) + Math.hypot(to.x - via.x, to.z - via.z) + Math.hypot(to.x - x, to.z - z)) / 2
-      : Math.hypot(to.x - x, to.z - z);
+    const route = plan(from, to, target);
+    const lengths = [0];
+    for (let i = 1; i < route.length; i++) lengths.push(lengths[i - 1] + Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z));
+    const distance = lengths[lengths.length - 1];
     const tired = (needs?.energy ?? 80) < 38 || (needs?.health ?? 100) < 42;
     const duration = THREE.MathUtils.clamp(distance * (tired ? .76 : .56), .32, 3.2);
-    // Turn on the spot before setting off when the destination lies behind.
-    const start = via ?? to;
-    const bearing = Math.abs(wrap(Math.atan2(start.x - x, start.z - z) - facing));
+    // Turn on the spot before setting off when the first leg lies behind.
+    const first = route[1] ?? to;
+    const bearing = Math.abs(wrap(Math.atan2(first.x - x, first.z - z) - facing));
     const delay = distance < .13 ? 0 : THREE.MathUtils.clamp((bearing - .8) * .16, 0, .3);
-    trip = { from, via, to, at: time, delay, duration, arrival, mark };
+    trip = { from, to, route, lengths, at: time, delay, duration, arrival, mark };
     activity = undefined;
     if (!motion || distance < .13) finishTrip(time);
   }
@@ -355,23 +476,18 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     if (trip && motion && !sleeping) {
       const age = time - trip.at - trip.delay;
       const progress = easeInOut(age, 0, trip.duration);
-      const { from, via, to } = trip;
+      const { route, lengths } = trip;
+      const total = lengths[lengths.length - 1];
       const before = { x, z };
-      if (via) {
-        const rest = 1 - progress;
-        x = rest * rest * from.x + 2 * rest * progress * via.x + progress * progress * to.x;
-        z = rest * rest * from.z + 2 * rest * progress * via.z + progress * progress * to.z;
-      } else {
-        x = THREE.MathUtils.lerp(from.x, to.x, progress);
-        z = THREE.MathUtils.lerp(from.z, to.z, progress);
-      }
+      const place = along(route, lengths, progress * total);
+      x = place.x;
+      z = place.z;
       stride += Math.hypot(x - before.x, z - before.z);
       walking = easeInOut(age, 0, .16) * (1 - easeInOut(age, trip.duration - .20, trip.duration));
-      // Face along the path: its tangent on a curve, otherwise the straight bearing.
-      const along = THREE.MathUtils.clamp(progress, .02, .98);
-      const tx = via ? 2 * (1 - along) * (via.x - from.x) + 2 * along * (to.x - via.x) : to.x - from.x;
-      const tz = via ? 2 * (1 - along) * (via.z - from.z) + 2 * along * (to.z - via.z) : to.z - from.z;
-      heading = Math.hypot(tx, tz) > .05 && age < trip.duration - .12 ? Math.atan2(tx, tz) : facing;
+      // Face along the route, looking slightly ahead so corners are anticipated.
+      const ahead = along(route, lengths, Math.min(total, progress * total + .18));
+      const tx = ahead.x - x || place.dx, tz = ahead.z - z || place.dz;
+      heading = Math.hypot(tx, tz) > .02 && age < trip.duration - .12 ? Math.atan2(tx, tz) : facing;
       if (trip.mark && age + trip.delay < .62) {
         marker.visible = true;
         marker.position.set(trip.to.x, .067, trip.to.z);
@@ -442,5 +558,5 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     }
   }
 
-  return { features, pick, walk, react, update, projectStations };
+  return { features, pick, walk, react, update, projectStations, setObstacles, blocked };
 }

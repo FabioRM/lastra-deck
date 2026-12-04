@@ -437,3 +437,65 @@ test('a surprise touch beside a gecko sends it running while a tortoise comes to
   const after = viper.run(90);
   assert.ok(Math.hypot(after.x - coiled.x - 3, after.z - coiled.z) > 1.5, 'the viper does not answer the call');
 });
+
+test('rainforest birds veer around one another instead of stalling or climbing straight up', async (t) => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { aquariumResources, seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
+  const { makeHabitatFauna } = await import('../src/renderer/habitat-fauna.mjs');
+  const species = SPECIES.rainforest;
+  const stock = Object.fromEntries(Object.entries(species).filter(([, s]) => ['parrot', 'toucan'].includes(s.form)).slice(0, 5).map(([id]) => [id, 3]));
+  const scene = new THREE.Scene(), resources = aquariumResources();
+  t.after(() => { scene.traverse((node) => { if (node.isInstancedMesh) node.dispose(); }); resources.dispose(); });
+  const sim = makeHabitatFauna({ scene, resources, habitat: 'rainforest', species, stock, width: 9, floorAt: () => 0,
+    quality: 'eco', random: seededRandom(3), smart: () => true });
+  const birds = sim.actors.filter((a) => a.flies);
+  assert.ok(birds.length >= 10);
+  const previous = new Map();
+  let samples = 0, vertical = 0, stalled = 0, time = 0;
+  for (let frame = 0; frame < 30 * 40; frame++) {
+    time += 1 / 30;
+    sim.update(time, 1 / 30, 1, 0);
+    for (const a of birds) {
+      const last = previous.get(a);
+      previous.set(a, [a.x, a.y, a.z]);
+      if (!last || frame < 30 || a.onSupport || a.rest > 0 || !a.visible) continue;
+      samples++;
+      const dx = (a.x - last[0]) * 30, dy = (a.y - last[1]) * 30, dz = (a.z - last[2]) * 30;
+      if (Math.abs(dy) > .3 && Math.abs(dy) > Math.hypot(dx, dz) * 1.2) vertical++;
+      if (Math.hypot(dx, dy, dz) < .1) stalled++;
+    }
+  }
+  assert.ok(vertical / samples < .085, `birds flew mostly vertically ${(100 * vertical / samples).toFixed(1)}% of the time`);
+  assert.ok(stalled / samples < .03, `birds stalled in the air ${(100 * stalled / samples).toFixed(1)}% of the time`);
+});
+
+test('birds gain and lose height on an incline while flying forward, nose along the path', async (t) => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { aquariumResources, seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
+  const { makeHabitatFauna } = await import('../src/renderer/habitat-fauna.mjs');
+  const species = SPECIES.rainforest;
+  const stock = Object.fromEntries(Object.entries(species).filter(([, s]) => s.movement === 'soar').slice(0, 5).map(([id]) => [id, 3]));
+  const scene = new THREE.Scene(), resources = aquariumResources();
+  t.after(() => { scene.traverse((node) => { if (node.isInstancedMesh) node.dispose(); }); resources.dispose(); });
+  const sim = makeHabitatFauna({ scene, resources, habitat: 'rainforest', species, stock, width: 9, floorAt: () => 0,
+    quality: 'eco', random: seededRandom(11), smart: () => true });
+  const birds = sim.actors.filter((a) => a.flies);
+  const previous = new Map();
+  let moving = 0, steep = 0, time = 0;
+  for (let frame = 0; frame < 30 * 40; frame++) {
+    time += 1 / 30;
+    sim.update(time, 1 / 30, 1, 0);
+    for (const a of birds) {
+      const last = previous.get(a);
+      previous.set(a, [a.x, a.base, a.z]);
+      if (!last || frame < 30 || a.onSupport || a.departing || !a.visible) continue;
+      const dx = (a.x - last[0]) * 30, dy = (a.base - last[1]) * 30, dz = (a.z - last[2]) * 30;
+      const level = Math.hypot(dx, dz);
+      if (Math.hypot(level, dy) < .1) continue;
+      moving++;
+      if (Math.abs(dy) > .2 && Math.abs(dy) > level * Math.tan(.55) * 1.2) steep++;
+    }
+  }
+  assert.ok(moving > 1000);
+  assert.ok(steep / moving < .01, `birds rose or sank almost vertically ${(100 * steep / moving).toFixed(2)}% of the time`);
+});

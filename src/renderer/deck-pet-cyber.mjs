@@ -146,7 +146,7 @@ function neonAlley(model, island, theme) {
   mesh(kiosk, 'box', '#654864', [0, .50, -.015], [.46, .27, .32]);
   mesh(kiosk, 'box', '#f46fc3', [0, .54, .154], [.37, .167, .022], 'glow');
   for (const y of [.51, .555, .594]) mesh(kiosk, 'box', '#fff4fc', [-.04, y, .167], [.22 - (y - .51), .011, .009], 'glow');
-  mesh(kiosk, 'disc', radial('terminal halo', '#f578c8', .53, true), [0, .53, .168], [.43, .42, 1]);
+  mesh(kiosk, 'disc', radial('terminal halo', '#f578c8', .53, true), [0, .53, .168], [.43, .42, 1]).material.userData.halo = true;
   for (const x of [-1.28, .99]) {
     lightStrip(model, island, theme.accent, [x, .035, .68], [x + .30, .035, 1.18], .027);
   }
@@ -188,7 +188,7 @@ function cyberGreenhouse(model, island, theme) {
     color: '#5cc4ac', transparent: true, opacity: .28, depthWrite: false, roughness: .15,
   }));
   mesh(reactor, 'column', liquid, [0, .418, 0], [.245, .48, .245]);
-  mesh(reactor, 'disc', radial('reactor halo', '#82ffd4', .48, true), [0, .44, .216], [.51, .45, 1]);
+  mesh(reactor, 'disc', radial('reactor halo', '#82ffd4', .48, true), [0, .44, .216], [.51, .45, 1]).material.userData.halo = true;
   mesh(reactor, 'column', '#89cbb5', [0, .658, 0], [.268, .07, .268]);
   const core = mesh(reactor, 'facet', '#a1ffdb', [0, .44, 0], [.138, .145, .135], 'glow');
   core.userData.moving = true;

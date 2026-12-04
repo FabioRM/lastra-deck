@@ -44,7 +44,7 @@ function earRig(model, head, side, palette) {
     mesh(rig, 'ball', '#f19a89', [0, .116, .159], [.087, .112, .026]);
   } else {
     mesh(rig, 'cone', coat, [0, .18, 0], [.24, .58, .176]);
-    mesh(rig, 'cone', '#ffb4b7', [0, .15, .103], [.126, .35, .081]);
+    mesh(rig, 'cone', '#ffb4b7', [0, .15, .103], [.126, .35, .081]).material.userData.nightGlow = .7;
   }
   return { rig, side, tilt: rig.rotation.z };
 }
@@ -129,6 +129,7 @@ function makeAnimal(model, scene, species) {
       [.061, .015, .019]));
     const cheek = mesh(head, 'ball', '#e88b9c', [side * .39, .146, penguin ? .483 : .441], [.087, .045, .025]);
     cheek.rotation.y = side * .35;
+    cheek.material.userData.nightGlow = .85;
     blush.push(cheek);
     if (species === 'cat') {
       for (const offset of [-1, 1]) {
@@ -139,7 +140,7 @@ function makeAnimal(model, scene, species) {
       for (let spot = 0; spot < 3; spot++) {
         const radius = .016 + spot * .006;
         mesh(head, 'ball', '#ffc3e2', [side * (.37 + spot * .06), .20 + spot * .046, .46 - spot * .041],
-          [radius, radius, .015]);
+          [radius, radius, .015]).material.userData.nightGlow = 1;
       }
     }
   }

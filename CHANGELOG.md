@@ -4,6 +4,14 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 2.4.1
+
+- Fish meeting in the aquarium ease apart by changing depth instead of stopping, and fish in separate depth layers simply pass in front of one another. Fish, birds, paludarium swimmers and sea turtles climb and dive on an incline with the body pitched along the path, instead of rising or sinking straight up; birds veer around one another and bank through turns.
+- Every habitat animal casts a soft contact shadow on the ground beneath it, sized to its body and fading as it climbs, flies or swims away. It follows the daylight and the **Cast shadows** setting.
+- **Settings → Habitats** keeps only the environment, lighting, rendering, touch and behaviour as manual settings. **Generate new scenery** draws the layout, plants, rocks, decorations and animals at random; aquariums start from one of seven biotopes and never mix freshwater with marine species. Saved configurations are replaced by this generator, and existing ones are kept in `aquarium-configurations-backup.json` next to the settings.
+- The deck pet's surface textures were redesigned: plush fur and plumage with a velvet sheen, glossy skin and eyes, and a texture for each surface of the habitat, from grass, snow and sand to bark, rock, crystal, metal plates and planks. **Glow at night** now darkens the scene and lights cheeks, inner ears, crystals, mushrooms, blossoms, corals, lanterns and lamps in their own colours.
+- The deck pet walks around trees, lanterns, crystals, furniture and its care stations instead of through them, and touching the pet or a habitat no longer darkens the whole scene with the browser's tap highlight.
+
 ## 2.4.0
 
 - The desktop window opens on a new **Control center**. It shows whether the XENEON EDGE is connected, switches the deck to Deck Keys, Dashboard, Stats, Feeds, a habitat or the pet without touching the panel, changes the activity profile and links to the most used settings. The header shows the panel state next to a compact reload button, and the sidebar groups its pages under Deck, Views, Data and integrations, and Lastra.

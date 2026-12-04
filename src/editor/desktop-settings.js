@@ -89,12 +89,7 @@
       ['Name and detail', 'pet-details-heading', 'name motion textures nome animazioni texture'],
     ],
     'aquarium-settings': [
-      ['Saved configurations', 'habitat-library-title', 'save load library salva carica configurazioni'],
-      ['Habitat preset', 'aquarium-preset-heading', 'gallery images preset defaults galleria immagini predefiniti'],
-      ['Aquascape', 'aquarium-layout-heading', 'aquarium reef kelp plants sand acqua acquario coralli piante sabbia'],
-      ['Reef growth', 'aquarium-growth-heading', 'seaweed macroalgae coral sponges alghe coralli spugne densità'],
-      ['Decorations', 'aquarium-decor-heading', 'tank props placement arch wreck arredi mappa relitto arco'],
-      ['Inhabitants', 'aquarium-stock-heading', 'fish shrimp crab jellyfish turtles mussels pesci granchi meduse tartarughe mitili'],
+      ['Generate new scenery', 'aquarium-settings-heading', 'random scenery layout plants decorations animals casuale paesaggio arredi animali genera'],
       ['Circadian lighting', 'aquarium-light-heading', 'sunrise sunset solar day night alba tramonto circadiano luce'],
       ['Movement and detail', 'aquarium-motion-heading', 'quality bubbles performance touch qualità bolle prestazioni'],
       ['Feeding', 'aquarium-feeding-heading', 'food feed tap flakes pellets wafers cibo mangime fiocchi granuli'],
@@ -306,7 +301,7 @@
     const curated = (options[panel.id] ?? []).filter(([, target]) => !byId(target) || panel.contains(byId(target)));
     const targets = new Set(curated.map(([, target]) => target));
     const headings = [...panel.querySelectorAll('h3[id], h4[id]')].filter((heading) => !targets.has(heading.id)
-      && heading.tabIndex === -1 && heading.hasAttribute('tabindex') && !heading.closest('#aquarium-preview[hidden]'));
+      && heading.tabIndex === -1 && heading.hasAttribute('tabindex') && !heading.closest('#aquarium-preview[hidden], [data-settings-omit]'));
     return [...curated, ...headings.map((heading) => [heading.textContent.trim(), heading.id, ''])];
   }
 

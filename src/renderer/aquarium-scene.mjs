@@ -1,4 +1,5 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
+import { makeContactShadows } from './habitat-contact-shadows.mjs';
 import { aquariumResources, seededRandom } from './aquarium-materials.mjs';
 import { makeAquariumBloom } from './aquarium-bloom.mjs';
 import { makeTankGlass, makeWaterBackdrop, makeWaterParticles, makeWaterSurface, WATERS } from './aquarium-water.mjs';
@@ -156,6 +157,18 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const animateInhabitants = settings.plantsOnly ? idle : makeInhabitants(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 52773),width,habitat,food,
     { smart, obstacles, visibleWidth, waterline:depth.waterline, swimmers, current:flow, visitors, swimmingContacts, emitters });
   const residents = scene.children.slice(firstSwimmer);
+  // Soft shadows on the sand under swimmers near the bed, fading towards the surface.
+  const contact = makeContactShadows(scene, resources, Math.max(1, swimmingContacts.size), { strength: .42, far: 40 });
+  function shadeBed() {
+    let index = 0;
+    for (const [mesh, actor] of swimmingContacts) {
+      const half = actor.contact?.half;
+      if (!mesh.visible || !half) { contact.hide(index++); continue; }
+      const { x, y, z } = mesh.position, ground = floorAt(x, z), lift = Math.max(0, y - ground);
+      contact.set(index++, x, ground + .03, z, mesh.rotation.y, half[0] * (1 + lift * .12), half[2] * 1.3 * (1 + lift * .12), Math.exp(-lift * .42));
+    }
+    contact.commit();
+  }
   // The six lowest swimmers brush the plants they pass; faster fish part the leaves further.
   const brushedBy = new Map(), brushers = [];
   function brushPlants(delta) {
@@ -183,6 +196,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const fishLights=movingHabitatLights(scene,emitters,settings.quality==='eco'?1:settings.quality==='high'?3:2,{receivers});
   const shadows = habitatShadows(renderer, scene, sun, resources, settings.quality, residents);
   shadows.configure(settings.shadows);
+  contact.setVisible(settings.shadows !== 'off');
   const paintFood = settings.plantsOnly ? idle : makeFood(scene,resources,uniforms,food);
   const particles = makeWaterParticles(scene,resources,uniforms,seededRandom(settings.seed ^ 19753),settings,width,vents,floorAt);
   const { ripple, strength } = surfaceRipple(scene,resources);
@@ -219,7 +233,12 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   });
   return {
     ratio, setTextures: texturesControl.setEnabled,
-    configure(value) { appearance = value; shadows.configure(value.shadows); daylight.set(LIGHT_TONES[value.lightTone]); },
+    configure(value) {
+      appearance = value;
+      shadows.configure(value.shadows);
+      contact.setVisible(value.shadows !== 'off');
+      daylight.set(LIGHT_TONES[value.lightTone]);
+    },
     ...placement,
     isFeeding: food.active,
     setLight({ day, twilight, moon = .6 }, lighting = appearance) {
@@ -280,7 +299,10 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
         animateFish(step,light);
         animateInhabitants(elapsed,step,light);
       }
-      if (!settings.plantsOnly) brushPlants(delta);
+      if (!settings.plantsOnly) {
+        brushPlants(delta);
+        shadeBed();
+      }
       const simulationMs = measuring ? performance.now()-started : 0;
       let reversals;
       if (measuring) {

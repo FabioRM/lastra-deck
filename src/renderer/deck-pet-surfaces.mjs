@@ -1,16 +1,24 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 
-// Procedural surfaces for the pet scene: fur, plumage, skin and brushed metal on the
-// companion, and stone, bark, leaves, crystal and soil on the island. Patterns are
-// computed in object space, so they follow each part as it moves and scale with it.
-// The same patch adds the night glow: a soft rim on every surface, eyeshine, and
-// light caught in crystals and leaf veins.
+// Surfaces and night glow for the pet scene.
+//
+// Companions use soft, low-contrast detail in object space so it follows every part as it moves:
+// plush fur, layered plumage, freckled skin and panelled metal. Scenery uses world space so the
+// detail has the same density on a pebble and on the island: grass, moss, sand, snow, soil, rock,
+// bark, foliage, crystal, metal floor plates and wooden planks. Fine detail fades out before it
+// becomes smaller than a few pixels, and relief comes only from the broad shapes, so nothing
+// shimmers or breaks into blocks on the panel.
+//
+// At night, luminous parts glow in their own colour: cheeks and inner ears, crystals, mushrooms,
+// blossoms, accent shrubs, corals and the seams of metal floors. Additive halos brighten with them.
 
-const FINISHES = { coat: 1, feather: 2, skin: 3, brushed: 4, leaf: 5, wood: 6, crystal: 7, stone: 8, grain: 8, sediment: 8, eye: 9, canopy: 10 };
-// Relief contrast and bump depth for each finish.
-const DEPTH = { 1: [.26, .55], 2: [.40, .7], 3: [.34, .55], 4: [.20, .35], 5: [.40, .45], 6: [.46, .8], 7: [.26, .3], 8: [.40, .7], 9: [0, 0], 10: [.44, .65] };
-// Night emission: base glow and rim weight.
-const GLOW = { 1: [.0, .85], 2: [.0, .8], 3: [.06, .85], 4: [.12, .75], 5: [.16, .26], 6: [.0, .14], 7: [.6, .5], 8: [.012, .12], 9: [.2, 0], 10: [.07, .22] };
+const FINISHES = {
+  grain: 0, coat: 1, feather: 2, skin: 3, brushed: 4, leaf: 10, canopy: 10, wood: 6, crystal: 7, stone: 8,
+  sediment: 12, eye: 9, grass: 11, sand: 12, snow: 13, moss: 14, plate: 15, planks: 16, soil: 17, snowrock: 18,
+};
+const COMPANION = new Set([1, 2, 3, 4, 9]);
+// Luminous parts at night by default; tagged materials add their own strength.
+const LUMINOUS = { 7: .9, 15: .55 };
 
 const SURFACE_GLSL = /* glsl */`
   varying vec3 petPoint;
@@ -28,68 +36,159 @@ const SURFACE_GLSL = /* glsl */`
     return mix(mix(mix(petHash(i), petHash(i + vec3(1, 0, 0)), f.x), mix(petHash(i + vec3(0, 1, 0)), petHash(i + vec3(1, 1, 0)), f.x), f.y),
       mix(mix(petHash(i + vec3(0, 0, 1)), petHash(i + vec3(1, 0, 1)), f.x), mix(petHash(i + vec3(0, 1, 1)), petHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
   }
-  float petRelief(vec3 p, float finish) {
+  float petFbm(vec3 p) {
+    float sum = 0., amplitude = .5;
+    for (int i = 0; i < 4; i++) {
+      sum += amplitude * petNoise(p);
+      p = p * 2.03 + 17.1;
+      amplitude *= .5;
+    }
+    return sum / .9375;
+  }
+  // 1 while one period of a pattern with this frequency spans several pixels, fading to 0 below that.
+  float petDetail(float frequency) {
+    return 1. - smoothstep(.22, .55, length(fwidth(petPoint)) * frequency);
+  }
+  // A line of the given width that keeps at least about a pixel and a half on screen.
+  float petLine(float distanceToLine, float coordinate, float width) {
+    float pixel = fwidth(coordinate);
+    return 1. - smoothstep(width, width + pixel * 1.5, distanceToLine);
+  }
+  // Returns the broad relief; changes colour, roughness and the night pattern in place.
+  float petSurface(vec3 p, float finish, inout vec3 albedo, inout float roughness, inout float pattern) {
+    float tone = petFbm(p * 2.1) - .5;
+    if (finish < .5) {
+      albedo *= 1. + tone * .12;
+      return tone;
+    }
     if (finish < 1.5) {
-      // Fur: soft tufts with strands combed downwards; tips catch the light.
-      float tufts = petNoise(p * 4.2);
-      vec3 comb = p * vec3(15., 3.2, 15.) + vec3(tufts * 2.4, 0., tufts * 1.7);
-      float strands = smoothstep(.15, .95, petNoise(comb));
-      float under = petNoise(p * vec3(30., 6., 30.) + 3.);
-      return .52 * strands + .14 * under + .34 * tufts - .5;
+      // Plush fur: broad tufts, combed fibres and a slightly darker undercoat.
+      float fibre = petNoise(p * vec3(44., 9., 44.) + tone * 3.) - .5;
+      albedo *= 1. + tone * .16 + fibre * .10 * petDetail(44.);
+      roughness = clamp(roughness + .05, 0., 1.);
+      return tone * .7;
     }
     if (finish < 2.5) {
-      // Plumage: overlapping rounded feathers in offset rows with barbs.
-      vec2 g = vec2(atan(p.z, p.x) * 3.2, p.y * 9.);
-      g.x += floor(g.y) * .5;
-      vec2 cell = fract(g) - vec2(.5, .05);
-      float edge = smoothstep(.30, .56, length(cell * vec2(1., 1.25)));
-      float barbs = .5 + .5 * sin((cell.x * 40. + cell.y * 9.));
-      return .34 - .62 * edge + .10 * barbs - .08;
+      // Plumage: soft rows of rounded feathers over a gentle tone.
+      vec2 rows = vec2(atan(p.z, p.x) * 2.3, p.y * 5.4);
+      rows.x += floor(rows.y) * .5;
+      vec2 cell = fract(rows) - .5;
+      float feather = smoothstep(.55, .12, length(cell * vec2(1., 1.55)));
+      float visible = petDetail(9.);
+      albedo *= 1. + tone * .12 + (feather - .5) * .11 * visible;
+      return tone * .5 + feather * .25 * visible;
     }
     if (finish < 3.5) {
-      // Moist skin: mottling with small rounded tubercles and freckles.
-      float mottle = petNoise(p * 9.);
-      float bumps = petNoise(p * 30.);
-      float freckles = smoothstep(.72, .86, petNoise(p * 17. + 4.));
-      return .42 * mottle + .34 * bumps - .30 * freckles - .38;
+      // Moist skin: mottling, freckles and a glossy surface.
+      float freckles = smoothstep(.64, .76, petNoise(p * 8.5 + 3.)) * petDetail(8.5);
+      albedo *= 1. + tone * .14;
+      albedo = mix(albedo, albedo * vec3(.80, .66, .78), freckles * .55);
+      roughness = clamp(roughness - .12, .05, 1.);
+      return tone * .6;
     }
     if (finish < 4.5) {
-      // Brushed panels with seams and fine machining marks.
-      float streaks = petNoise(p * vec3(2.5, 110., 2.5));
-      float seam = 1. - smoothstep(.0, .035, abs(fract(p.y * 2.6 + .5) - .5));
-      return .3 * streaks - .55 * seam - .1;
-    }
-    if (finish < 5.5) {
-      // Leaves: midrib and paired veins over a soft lamina.
-      float midrib = 1. - smoothstep(.0, .06, abs(p.x));
-      float veins = smoothstep(.75, .97, abs(sin(p.y * 14. + abs(p.x) * 9.)));
-      return .3 * midrib + .28 * veins + .2 * petNoise(p * 12.) - .35;
+      // Panelled metal: machining streaks and seams between plates.
+      float streaks = petNoise(p * vec3(3., 64., 3.)) - .5;
+      float seam = petLine(abs(fract(p.y * 2.3 + .5) - .5), p.y * 2.3, .025);
+      albedo *= (1. + streaks * .07 * petDetail(64.)) * (1. - seam * .34);
+      roughness = clamp(roughness + streaks * .12, .05, 1.);
+      pattern = seam;
+      return -seam * .4;
     }
     if (finish < 6.5) {
-      // Bark: long furrows broken by plates.
-      float furrows = abs(sin(atan(p.z, p.x) * 9. + petNoise(p * vec3(3., 1., 3.)) * 4.));
-      float plates = petNoise(p * vec3(5., 15., 5.));
-      return .55 * smoothstep(.15, .9, furrows) + .3 * plates - .5;
+      // Bark: long furrows broken into plates.
+      float furrows = petNoise(p * vec3(15., 1.8, 15.));
+      albedo *= .9 + .22 * furrows * petDetail(15.) + tone * .14;
+      return furrows * .5 * petDetail(15.) + tone * .4;
     }
     if (finish < 7.5) {
-      // Crystal: growth striations and a few internal fractures.
-      float bands = .5 + .5 * sin(p.y * 46. + petNoise(p * 3.) * 3.);
-      return .3 * bands + .2 * petNoise(p * 8.) - .3;
+      // Crystal: a clear body with growth bands catching the light.
+      float bands = .5 + .5 * sin(p.y * 22. + tone * 6.);
+      albedo *= 1. + tone * .10 + (bands - .5) * .08 * petDetail(22.);
+      roughness = clamp(roughness - .12, .04, 1.);
+      pattern = .6 + .4 * bands;
+      return tone * .3;
     }
     if (finish < 8.5) {
-      // Rock and soil: grains, pits and branching cracks.
-      float grains = petNoise(p * 26.);
-      float pits = smoothstep(.70, .88, petNoise(p * 13. + 7.));
-      float crack = 1. - smoothstep(.0, .05, abs(petNoise(p * 4.5) - .5));
-      return .45 * grains + .25 * petNoise(p * 5.) - .35 * pits - .5 * crack - .2;
+      // Rock: broad mottling, fine grains and patches of lichen.
+      float grains = petNoise(p * 17.) - .5;
+      float lichen = smoothstep(.62, .80, petFbm(p * 1.9 + 5.));
+      albedo *= 1. + tone * .30 + grains * .10 * petDetail(17.);
+      albedo = mix(albedo, albedo * vec3(.90, 1.06, .84), lichen * .5);
+      return tone;
     }
-    if (finish > 9.5) {
-      // Canopy: overlapping clusters of leaves with darker gaps between them.
-      float clusters = smoothstep(.38, .78, petNoise(p * vec3(9., 13., 9.)));
-      float leaves = petNoise(p * 26.);
-      return .5 * clusters + .28 * leaves - .45;
+    if (finish < 9.5) return 0.;
+    if (finish < 10.5) {
+      // Foliage: clusters of leaves with lighter tips and darker gaps.
+      float clusters = smoothstep(.5, .85, petNoise(p * 6.5));
+      albedo *= 1. + tone * .24;
+      albedo = mix(albedo, albedo * vec3(1.12, 1.19, 1.04), clusters * .55 * petDetail(6.5));
+      pattern = clusters;
+      return tone + clusters * .3 * petDetail(6.5);
     }
-    return 0.;
+    if (finish < 11.5) {
+      // Grass: a meadow with drier patches and fine blades.
+      float dry = smoothstep(.55, .82, petFbm(p * .55 + 9.));
+      float blades = petNoise(p * vec3(36., 1., 36.)) - .5;
+      albedo *= 1. + tone * .22 + blades * .12 * petDetail(36.);
+      albedo = mix(albedo, albedo * vec3(1.10, 1.05, .80), dry * .45);
+      return tone * .5;
+    }
+    if (finish < 12.5) {
+      // Sand: wind ripples and grains.
+      float ripples = sin(p.x * 6.5 + p.z * 2.2 + petFbm(p * 1.1) * 5.);
+      float grains = petNoise(p * 38.) - .5;
+      albedo *= 1. + tone * .10 + ripples * .06 * petDetail(6.5) + grains * .08 * petDetail(38.);
+      return ripples * .35 * petDetail(6.5);
+    }
+    if (finish < 13.5) {
+      // Snow: soft drifts with blue shadows and glints of ice.
+      float drifts = petFbm(p * 1.1);
+      albedo *= mix(vec3(.84, .90, 1.), vec3(1.04), smoothstep(.25, .75, drifts));
+      roughness = clamp(roughness - .08, .05, 1.);
+      pattern = pow(petNoise(p * 52.), 22.) * petDetail(52.);
+      return (drifts - .5) * .6;
+    }
+    if (finish < 14.5) {
+      // Moss: cushions and clumps.
+      float clumps = smoothstep(.42, .78, petNoise(p * 8.));
+      albedo *= 1. + tone * .22 + (clumps - .5) * .16 * petDetail(8.);
+      return tone * .6 + clumps * .25 * petDetail(8.);
+    }
+    if (finish < 15.5) {
+      // Metal floor plates with seams that light up at night.
+      vec2 q = p.xz * 1.35;
+      vec2 cell = floor(q), local = fract(q);
+      float edge = min(min(local.x, 1. - local.x), min(local.y, 1. - local.y));
+      float seam = max(petLine(min(local.x, 1. - local.x), q.x, .02), petLine(min(local.y, 1. - local.y), q.y, .02));
+      float plate = petHash(vec3(cell, 3.)) - .5;
+      albedo *= (1. + plate * .14 + tone * .08) * (1. - seam * .42);
+      pattern = seam;
+      return -seam * .5 + smoothstep(.0, .12, edge) * .1;
+    }
+    if (finish < 16.5) {
+      // Wooden planks with joints and grain.
+      vec2 q = vec2(p.x * 1.1, p.z * 4.2);
+      float row = floor(q.y);
+      float shift = petHash(vec3(row, 1., 7.));
+      float local = fract(q.y);
+      float joint = max(petLine(min(local, 1. - local), q.y, .03), petLine(abs(fract(q.x + shift) - .5) - .47, q.x, .0));
+      float grain = sin(p.x * 22. + petNoise(vec3(p.x * 2., row, 1.)) * 6.);
+      albedo *= (1. + (shift - .5) * .18 + grain * .05 * petDetail(22.)) * (1. - joint * .45);
+      return -joint * .5;
+    }
+    if (finish < 17.5) {
+      // Soil and rock strata on the island's flanks.
+      float strata = sin(p.y * 15. + petFbm(p * 1.4) * 4.);
+      float pebbles = smoothstep(.70, .80, petNoise(p * 13.)) * petDetail(13.);
+      albedo *= 1. + tone * .22 + strata * .08 * petDetail(15.) + pebbles * .18;
+      return strata * .3 * petDetail(15.) + tone * .5;
+    }
+    // Snow-capped rock keeps its painted bands and gains texture and glints.
+    float grains = petNoise(p * 16.) - .5;
+    albedo *= 1. + tone * .16 + grains * .07 * petDetail(16.);
+    pattern = pow(petNoise(p * 48.), 24.) * petDetail(48.) * smoothstep(.55, .8, dot(albedo, vec3(.333)));
+    return tone * .8;
   }
 `;
 
@@ -98,65 +197,96 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
   const glow = { value: 0 };
   const color = { value: new THREE.Color(glowColor) };
   const patched = new Set();
+  const halos = [];
   scene.traverse((node) => {
     if (!node.isMesh) return;
     for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
-      if (!material?.isMeshStandardMaterial || patched.has(material) || !accept(material)) continue;
-      const finish = FINISHES[material.userData.habitatFinish] ?? 8;
-      if (!finish) continue;
+      if (!material || patched.has(material)) continue;
       patched.add(material);
-      const [contrast, bump] = DEPTH[finish];
-      const [base, rim] = GLOW[finish];
-      const original = material.onBeforeCompile;
-      const key = material.customProgramCacheKey;
-      const originalKey = key === THREE.Material.prototype.customProgramCacheKey ? () => original.toString() : () => key.call(material);
-      material.customProgramCacheKey = () => `${originalKey()}|pet-surface:${finish}`;
-      material.onBeforeCompile = function (shader, renderer) {
-        original.call(this, shader, renderer);
-        if (!shader.fragmentShader) return;
-        Object.assign(shader.uniforms, { petTextured: textured, petGlow: glow, petGlowColor: color });
-        shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 petPoint;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\npetPoint = position;');
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', `#include <common>\n${SURFACE_GLSL}`)
-          .replace('#include <color_fragment>', /* glsl */`
-            #include <color_fragment>
-            float petHeight = petTextured > 0. ? petTextured * petRelief(petPoint, ${finish.toFixed(1)}) : 0.;
-            // Fade the finest relief where a part is tiny on screen instead of letting it shimmer.
-            float petDetail = 1. - smoothstep(.45, 1.6, length(fwidth(petPoint)) * 34.);
-            petHeight *= mix(.45, 1., petDetail);
-            diffuseColor.rgb *= 1. + petHeight * ${contrast.toFixed(2)};
-          `)
-          .replace('#include <roughnessmap_fragment>', /* glsl */`
-            #include <roughnessmap_fragment>
-            roughnessFactor = clamp(roughnessFactor - petHeight * .22, .04, 1.);
-          `)
-          .replace('#include <normal_fragment_maps>', /* glsl */`
-            #include <normal_fragment_maps>
-            if (petTextured > 0. && ${bump.toFixed(2)} > 0.) {
-              vec3 petDx = dFdx(-vViewPosition), petDy = dFdy(-vViewPosition);
-              vec3 petRx = cross(petDy, normal), petRy = cross(normal, petDx);
-              float petDet = dot(petDx, petRx);
-              normal = normalize(normal * max(abs(petDet), .0000001)
-                - sign(petDet) * (dFdx(petHeight) * petRx + dFdy(petHeight) * petRy) * ${bump.toFixed(2)} * .08);
-            }
-          `)
-          .replace('#include <emissivemap_fragment>', /* glsl */`
-            #include <emissivemap_fragment>
-            if (petGlow > 0.) {
-              float petRim = pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.3);
-              vec3 petTint = mix(petGlowColor, sqrt(max(diffuseColor.rgb, vec3(0.))), .35);
-              totalEmissiveRadiance += petTint * petGlow * (${base.toFixed(3)} * (.75 + .5 * max(petHeight, 0.)) + ${rim.toFixed(3)} * petRim);
-            }
-          `);
-      };
-      material.needsUpdate = true;
+      if (material.isMeshBasicMaterial && material.userData.halo) {
+        halos.push({ material, opacity: material.opacity });
+        continue;
+      }
+      if (!material.isMeshStandardMaterial || !accept(material)) continue;
+      patch(material);
     }
   });
+
+  function patch(material) {
+    const finish = FINISHES[material.userData.habitatFinish] ?? 0;
+    const companion = COMPANION.has(finish);
+    const luminous = material.userData.nightGlow ?? LUMINOUS[finish] ?? 0;
+    // Companions keep a faint silhouette at night; scenery glows only where it is luminous.
+    const rim = companion && finish !== 9 ? .16 : 0;
+    const original = material.onBeforeCompile;
+    const key = material.customProgramCacheKey;
+    const originalKey = key === THREE.Material.prototype.customProgramCacheKey ? () => original.toString() : () => key.call(material);
+    material.customProgramCacheKey = () => `${originalKey()}|pet-surface-2:${finish}:${luminous}:${companion}`;
+    material.onBeforeCompile = function (shader, renderer) {
+      original.call(this, shader, renderer);
+      if (!shader.fragmentShader) return;
+      Object.assign(shader.uniforms, { petTextured: textured, petGlow: glow, petGlowColor: color });
+      const position = companion ? 'petPoint = position;' : /* glsl */`
+        vec4 petPlace = vec4(transformed, 1.);
+        #ifdef USE_INSTANCING
+          petPlace = instanceMatrix * petPlace;
+        #endif
+        petPoint = (modelMatrix * petPlace).xyz;`;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 petPoint;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${position}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${SURFACE_GLSL}`)
+        .replace('#include <color_fragment>', /* glsl */`
+          #include <color_fragment>
+          float petPattern = 0.;
+          float petHeight = 0.;
+          float petRoughness = 0.;
+          if (petTextured > 0. || ${luminous.toFixed(2)} > 0. || ${finish} == 13 || ${finish} == 18) {
+            vec3 petAlbedo = diffuseColor.rgb;
+            petHeight = petSurface(petPoint, ${finish.toFixed(1)}, petAlbedo, petRoughness, petPattern);
+            diffuseColor.rgb = mix(diffuseColor.rgb, petAlbedo, petTextured);
+            petHeight *= petTextured;
+          }
+        `)
+        .replace('#include <roughnessmap_fragment>', /* glsl */`
+          #include <roughnessmap_fragment>
+          roughnessFactor = clamp(roughnessFactor + petRoughness * petTextured, .04, 1.);
+        `)
+        .replace('#include <normal_fragment_maps>', /* glsl */`
+          #include <normal_fragment_maps>
+          if (petTextured > 0.) {
+            // Broad relief only: its screen derivatives stay smooth at any size.
+            vec3 petDx = dFdx(-vViewPosition), petDy = dFdy(-vViewPosition);
+            vec3 petRx = cross(petDy, normal), petRy = cross(normal, petDx);
+            float petDet = dot(petDx, petRx);
+            normal = normalize(normal * max(abs(petDet), .0000001)
+              - sign(petDet) * (dFdx(petHeight) * petRx + dFdy(petHeight) * petRy) * .045);
+          }
+        `)
+        .replace('#include <emissivemap_fragment>', /* glsl */`
+          #include <emissivemap_fragment>
+          ${finish === 13 || finish === 18 ? 'totalEmissiveRadiance += vec3(.85, .95, 1.) * petPattern * petTextured * (.35 + .65 * petGlow);' : ''}
+          if (petGlow > 0.) {
+            vec3 petOwn = sqrt(max(diffuseColor.rgb, vec3(0.)));
+            ${luminous > 0 ? /* glsl */`
+              float petLight = ${luminous.toFixed(2)} * (${finish === 15 || finish === 7 ? 'petPattern' : '(.72 + .28 * petPattern)'});
+              totalEmissiveRadiance += mix(petGlowColor, petOwn, .62) * petGlow * petLight;` : ''}
+            ${rim > 0 ? /* glsl */`
+              float petRim = pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.6);
+              totalEmissiveRadiance += mix(petGlowColor, petOwn, .5) * petGlow * ${rim.toFixed(2)} * petRim;` : ''}
+          }
+        `);
+    };
+    material.needsUpdate = true;
+  }
+
   return {
     setTextures(enabled) { textured.value = enabled ? 1 : 0; },
-    setGlow(value) { glow.value = Math.max(0, Math.min(1.5, value)); },
+    setGlow(value) {
+      glow.value = Math.max(0, Math.min(1, value));
+      for (const halo of halos) halo.material.opacity = Math.min(1, halo.opacity * (1 + glow.value * 1.25));
+    },
     setGlowColor(value) { color.value.set(value); },
   };
 }

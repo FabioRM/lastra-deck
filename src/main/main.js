@@ -1782,12 +1782,10 @@ function registerIpc() {
   }
   edit('editor:pet:set', configurePet);
   edit('editor:aquarium:get', () => aquarium.current);
-  edit('editor:aquarium:configurations', () => aquarium.configurations);
-  edit('editor:aquarium:delete-configuration', name => aquarium.deleteConfiguration(name));
   edit('editor:aquarium:lighting-preview', setAquariumLightingPreview);
-  function configureAquarium(settings, name) {
+  function configureAquarium(settings) {
     const wasEnabled = aquarium.current.enabled;
-    const current = aquarium.configure(settings, name);
+    const current = aquarium.configure(settings);
     send('deck:aquarium', current);
     if (!current.enabled) setAquariumLightingPreview(null);
     else if (aquarium.lightingPreview) send('deck:aquarium-lighting-preview', aquarium.lightingPreview);
