@@ -35,11 +35,11 @@ The deck comes with 14 themes and five quick looks. [Deck look](docs/deck-look.m
 
 ## Getting started
 
-Download Lastra 1.9.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v1.9.0/Lastra-Setup-1.9.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v1.9.0/Lastra-1.9.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v1.9.0/Lastra-1.9.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v1.9.0)
+Download Lastra 2.0.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v2.0.0/Lastra-Setup-2.0.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v2.0.0/Lastra-2.0.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v2.0.0/Lastra-2.0.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v2.0.0)
 
 Set the XENEON EDGE to **Extend these displays** in Windows Display settings. The panel runs at 2560 × 720 in landscape and 720 × 2560 in portrait.
 
-**Install the app.** Run `Lastra-Setup-1.9.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
+**Install the app.** Run `Lastra-Setup-2.0.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
 
 **Run from source.** Install **Node.js 22.12.0 or later**, as required by the Electron installer, then run these commands from the project directory. Source runs never check for updates. To build the installer yourself, see [Releasing](docs/releasing.md).
 
@@ -91,7 +91,7 @@ In **Settings → Aquarium**, start with a reef, kelp forest, sunken wreck, or o
 
 Choose **Settings → Aquarium → Environment** to display an aquarium, terrarium, vivarium, paludarium, alien planet or rainforest in the same deck view. Each habitat remembers its own animals, plants and decorations. Use **Day** and **Night** to check the lighting and glow, then **Save aquarium** to apply your choice. Touch the scene to attract land-habitat animals or feed the aquarium.
 
-Enable **Smart animal behaviour** to watch animals react to nearby residents and cover. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 1.9.0](https://fabiorm.github.io/lastra-deck/changelog.html#v1-9-0)
+Enable **Smart animal behaviour** to watch animals react to nearby residents and cover. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 2.0.0](https://fabiorm.github.io/lastra-deck/changelog.html#v2-0-0)
 
 Animation pauses when you switch views or the idle cover appears. [Watch the aquarium and feeding demos](https://fabiorm.github.io/lastra-deck/#aquarium)
 

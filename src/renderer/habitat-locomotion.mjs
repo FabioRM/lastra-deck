@@ -404,6 +404,40 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     }
     return null;
   }
+  // Measure displacement from a stable point. Braking, pivoting, or shuffling
+  // back and forth can report speed for many ticks without leaving a corner.
+  function recoverCourse(a) {
+    const stride=clamp(a.radius*.85,.45,1.35);
+    const side=Math.sin(a.phase)>=0 ? 1 : -1;
+    if(a.flies && a.support && a.returnIn<=0) {
+      a.returnIn=8+a.phase; a.goalLevel=a.homeLevel; a.levelTime=3;
+    }
+    let best=0, bestAngle, bestX, bestZ, bestSpan;
+    for(const offset of [0,Math.PI,.48,-.48,2.66,-2.66,.97,-.97,1.57,-1.57]) {
+      const angle=a.heading+side*offset;
+      // Follow the actual terrain profile. An endpoint across a dip can be
+      // clear even when the first step of that same route hits a rock.
+      for(let i=1;i<=8;i++) {
+        const span=stride*i/6;
+        if(!permits(a,angle,span,.021,a.level,0,true,a.heading)) break;
+        const p=locate(a,angle,span), distance=Math.hypot(p.x-a.x,p.y-a.z);
+        if(distance<span*.65) break;
+        const score=distance*(.8+.2*Math.abs(Math.cos(offset)));
+        if(score>best) {
+          best=score; bestAngle=angle; bestX=p.x; bestZ=p.y; bestSpan=span;
+        }
+      }
+    }
+    if(best>.06) {
+      a.goalX=bestX; a.goalZ=bestZ; a.touchX=null;
+      a.escapeYaw=bestAngle; a.reversing=Math.cos(bestAngle-a.heading)<0;
+      a.maneuver=1; a.escapeTime=clamp(bestSpan/Math.max(.09,a.gait[0]*.63),1.1,4.0);
+      a.planIn=0; a.rest=0; a.turnRate=0; a.side=0;
+      return;
+    }
+    a.planIn=0; a.touchX=null;
+    destination(a);
+  }
   function prev(a,snap=false) {
     a.olderX=snap?a.x:a.oldX; a.olderY=snap?a.y:a.oldY; a.olderZ=snap?a.z:a.oldZ;
     a.oldX=a.x; a.oldZ=a.z; a.oldY=a.y; a.oldYaw=a.heading; a.oldPitch=a.pitch;
@@ -444,12 +478,13 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     a.velocity=0; a.turnRate=0; a.pitch=0; a.roll=0; a.amplitude=a.flies?.57:0;
     a.wingPower=1; a.wingRate=(wingCadence[a.info.form] ?? a.gait[1])*a.pace/Math.sqrt(a.scale);
     a.bout=3+a.phase*1.3;
-    a.supportBlocked=0; a.recoveries=0; a.checkX=a.x; a.checkZ=a.z;
+    a.supportBlocked=0;
     a.thinkAt=0; a.noticeAt=.45+a.phase*.13; a.intent='explore';
     a.rest=0; a.side=0; a.stuck=0; a.escapeTime=0; a.maneuver=0; a.reversing=false;
     a.planIn=0; a.course=a.heading; a.hasCourse=true;
     a.fold=0;
     a.support=findHabitatSupport(a,supports,habitat,p=>{
+      if(a.flies && (p.z< -10 || p.z>6.8 || Math.abs(p.x)>visibleWidth(p.z)*.94)) return false;
       population.near(p.x,p.z,a.radius+largest+.4,a,spawnNeighbors);
       return !spawnNeighbors.some(b=>intersects(a,p.x,p.z,p.y-a.sole,a.heading,b,.16));
     });
@@ -463,6 +498,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     } else clearSpawn(a);
     a.floor=floorAt(a.x,a.z); a.base=baseHeight(a,a.floor); a.y=a.base+verticalMotion(a);
     if(a.onSupport) a.y=a.base=a.support.center.y-a.sole;
+    a.checkX=a.x; a.checkZ=a.z; a.checkBase=a.base;
     a.homeX=a.x; a.homeZ=a.z; a.touchX=null; destination(a); prev(a,true);
     actors.push(a);
   }
@@ -565,13 +601,13 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     }
     const destX=summoned?a.touchX:perch?perch.x:a.goalX,destZ=summoned?a.touchZ:perch?perch.z:a.goalZ;
     let dx=destX-a.x,dz=destZ-a.z,distance=Math.hypot(dx,dz);
-    if(!summoned && !perch && distance<.28 && a.rest<=0) {
+    if(!a.maneuver && !summoned && !perch && distance<.28 && a.rest<=0) {
       a.rest=a.info.movement==='soar' ? 0 : a.flies?.24+random()*.54:.45+random()*2.2;
       destination(a); a.side=0; a.planIn=0;
       dx=a.goalX-a.x; dz=a.goalZ-a.z; distance=Math.hypot(dx,dz);
     }
     a.rest=Math.max(0,a.rest-dt); a.planIn-=dt;
-    if(!summoned && !a.flies && !a.swims && !a.hops && a.rest===0) {
+    if(!a.maneuver && !summoned && !a.flies && !a.swims && !a.hops && a.rest===0) {
       a.bout-=dt;
       if(a.bout<=0) {
         a.rest=(watchful.has(a.info.form)?2.4:.38)+random()*(watchful.has(a.info.form)?3.4:1.45);
@@ -580,7 +616,10 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     }
     if(a.levelTime>0) a.levelTime-=dt;
     else a.goalLevel=a.homeLevel;
-    if(a.escapeTime<=0 && a.velocity<.025) { a.maneuver=0; a.reversing=false; }
+    if(a.maneuver && (a.escapeTime<=0 || distance<.10)) {
+      a.maneuver=0; a.reversing=false; a.planIn=0;
+      destination(a);
+    }
     const moving=a.rest<=0 && distance>.13, escaping=a.maneuver!==0;
     if(escaping) a.escapeTime=Math.max(0,a.escapeTime-dt);
     population.near(a.x,a.z,a.radius+largest+2.6,a,neighbors);
@@ -601,19 +640,21 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     const turnBrake=clamp((Math.cos(angle)+.07)/.89,0,1);
     let target=moving && a.hasCourse ? Math.min(cruise,Math.max(0,distance-.12)*1.7)*turnBrake : 0;
     if(a.info.form==='orb') target*=.70+.64*Math.max(0,Math.cos(a.beat-.48));
-    const travelYaw=a.reversing?yaw+Math.PI:yaw;
-    if(escaping) target=Math.min(.55,cruise*.80,a.escapeTime*1.1);
-    if(target>0 && a.velocity>.09 && !permits(a,travelYaw,.16+a.velocity*.37+a.velocity*a.velocity/(2.4+cruise),.095,a.level,.34,true,yaw)) target=0;
+    let travelYaw=escaping?a.escapeYaw:yaw;
+    if(escaping) target=Math.min(.55,cruise*.85,Math.max(.05,distance)*1.7);
+    if(!escaping && target>0 && a.velocity>.09 && !permits(a,travelYaw,.16+a.velocity*.37+a.velocity*a.velocity/(2.4+cruise),.095,a.level,.34,true,yaw)) target=0;
     let speed=approach(a.velocity,target,dt*(target>a.velocity?.66+cruise*.83:1.04+cruise*1.40));
     if(a.hops) {
       a.jumpWait=Math.max(0,a.jumpWait-dt);
       if(a.jumpPhase===1 && !a.jumpWait && target>.08 && Math.abs(angle)<.78) {
         const launch=Math.min(target*1.75, distance/a.flightTime);
-        if(permits(a,travelYaw,launch*a.flightTime,.04,a.level,.20,true,yaw)) {
+        if(permits(a,travelYaw,launch*a.flightTime,escaping?.021:.04,a.level,escaping?0:.20,true,yaw)) {
+          a.launchYaw=travelYaw;
           a.launchSpeed=launch; a.jumpPhase=0;
         }
       }
       const oldPhase=a.jumpPhase;
+      if(oldPhase<1) travelYaw=a.launchYaw;
       a.jumpPhase=Math.min(1,oldPhase+dt/a.flightTime);
       speed=a.launchSpeed*(a.jumpPhase-oldPhase)*a.flightTime/dt;
       a.beat+=TAU*(a.jumpPhase-oldPhase);
@@ -623,7 +664,8 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     // Following a diagonal riverbank must not amplify a step or shift a resident to a far edge.
     const length=Math.hypot(nx-a.x,nz-a.z),fraction=length>speed*dt && length>0 ? speed*dt/length : 1;
     let x=lerp(a.x,nx,fraction),z=lerp(a.z,nz,fraction),floor=floorAt(x,z);
-    let level=approach(a.level,a.goalLevel,dt*(a.flies?.75:.43));
+    const nextLevel=approach(a.level,a.goalLevel,dt*(a.flies?.75:.43));
+    let level=nextLevel;
     let base=baseHeight(a,floor,level), acceptedYaw=yaw;
     let allowed=canAdvance(a,x,z,base,yaw);
     // A passing resident can block a climb or a pivot while the horizontal corridor
@@ -637,8 +679,12 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       allowed=canAdvance(a,x,z,base,acceptedYaw);
       if(allowed) a.turnRate=0;
     }
+    if(!allowed && a.flies && nextLevel!==a.level && canAdvance(a,a.x,a.z,baseHeight(a,a.floor,nextLevel),a.heading)) {
+      x=a.x; z=a.z; floor=a.floor; level=nextLevel; base=baseHeight(a,floor,level);
+      acceptedYaw=a.heading; allowed=true;
+    }
     if(!allowed && yaw!==a.heading) {
-      x=a.x; z=a.z; floor=a.floor; base=a.base; acceptedYaw=yaw;
+      x=a.x; z=a.z; floor=a.floor; level=a.level; base=a.base; acceptedYaw=yaw;
       allowed=canAdvance(a,x,z,base,yaw);
     }
     if(allowed) {
@@ -657,32 +703,13 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
         a.nextContact=clock+(a.hops?.28:1.55+a.phase*.31);
       }
     }
-    a.stuck=moving && a.velocity<.045 ? a.stuck+dt : Math.max(0,a.stuck-dt*.7);
-    if(!escaping && a.stuck>1.65) {
-      a.stuck=0; a.rest=.24; a.planIn=0; a.side=0;
-      if(Math.hypot(a.x-a.checkX,a.z-a.checkZ)>Math.max(.35,a.radius*.6)) a.recoveries=0;
-      a.checkX=a.x; a.checkZ=a.z;
-      // A repeated forward/backward shuffle can return to the same pocket forever.
-      // Commit to an open lateral waypoint with the full swept body clearance.
-      if(++a.recoveries>=2) {
-        for(let i=0;i<16;i++) {
-          const yaw=a.heading+GOLDEN_ANGLE*(i+1);
-          const stride=(.75+a.radius)*(i<8?1.4:.75);
-          if(!permits(a,yaw,stride,.035,a.level,.2,true)) continue;
-          const waypoint=locate(a,yaw,stride);
-          a.touchX=null; a.goalX=waypoint.x; a.goalZ=waypoint.y;
-          a.course=yaw; a.hasCourse=true; a.thinkAt=clock+3.5;
-          a.recoveries=0; a.rest=0; break;
-        }
-      }
-      if(a.recoveries) {
-        const step=.40+a.radius*.37;
-        if(permits(a,a.heading,step,.05,a.level,.25,true,a.heading)) a.maneuver=1;
-        else if(permits(a,a.heading+Math.PI,step,.05,a.level,.25,true,a.heading)) a.maneuver=-1;
-        if(a.maneuver) { a.escapeTime=1.56; a.reversing=a.maneuver<0; a.rest=0; }
-        else if(summoned && distance<1+a.radius) { a.touchX=a.x; a.touchZ=a.z; }
-        else { a.touchX=null; destination(a); }
-      }
+    const progress=Math.hypot(a.x-a.checkX,a.z-a.checkZ,a.base-a.checkBase);
+    if(progress>clamp(a.gait[0]*.44,.09,.38)) {
+      a.checkX=a.x; a.checkZ=a.z; a.checkBase=a.base; a.stuck=0;
+    } else if((moving || perch) && !escaping) a.stuck+=dt;
+    if(!escaping && a.stuck>2.55) {
+      a.stuck=0;
+      recoverCourse(a);
     }
     // Translate accepted travel into footfalls, tail waves and hops. Wings continue
     // to beat while hovering; planted feet stop when a passage is occupied.

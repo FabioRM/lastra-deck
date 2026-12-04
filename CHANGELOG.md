@@ -4,6 +4,12 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 2.0.0
+
+- Animals that keep turning or taking small steps in the same spot now look for a clear way out. They check the terrain along each route and can back away from a rock before turning. This works with Smart animal behaviour on or off.
+- Birds can abandon an obstructed approach to a perch. Hopping animals keep their direction through a jump, including when they are making room for another animal.
+- Resident and visiting sea turtles can swim around the side of a tall obstacle when there is no room above it, then gradually rejoin their route.
+
 ## 1.9.0
 
 - Animals in the five land habitats now move around branches and rocks and use perches. Enable Smart animal behaviour to let smaller animals retreat from a visible predator and social species follow a neighbour. Solid scenery can break their line of sight.

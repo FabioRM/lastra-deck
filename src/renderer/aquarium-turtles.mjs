@@ -120,7 +120,7 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
       });
       // Include the front flippers throughout their stroke.
       const shape={center:.045,half:[1.43,.82,1.76]};
-      const turtle={node,head,fins,phase:random()*6.28,clock:0,blocked:0,lift:0,velocity:new THREE.Vector3(),
+      const turtle={node,head,fins,phase:random()*6.28,clock:0,blocked:0,lift:0,offset:new THREE.Vector2(),hold:0,side:0,velocity:new THREE.Vector3(),
         contact:fishContact(shape,node.scale.x),trial:fishContact(shape,node.scale.x)};
       turtles.push(turtle);
       visitors?.push(turtle);
@@ -155,13 +155,15 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
         turtlePass(clock,settings.turtleVisits,i);
       turtle.velocity.set(0,0,0);
       if (!pass) {
-        turtle.clock=clock;
+        turtle.clock=clock; turtle.offset.set(0,0); turtle.hold=turtle.blocked=turtle.lift=turtle.side=0;
         node.visible=false;
         continue;
       }
       route(point,pass.progress,pass.direction,i,resident);
       route(ahead,pass.progress+.002,pass.direction,i,resident);
       ahead.sub(point);
+      const decay=turtle.hold>0 ? 1 : Math.exp(-delta*.55);
+      point.x+=turtle.offset.x*decay; point.z+=turtle.offset.y*decay;
       const stroke=time*(1.9+day*.43)+phase;
       point.y+=.094*Math.sin(stroke*2.);
       rotation.set(.07*Math.sin(stroke),-Math.atan2(ahead.z,ahead.x),.11*Math.sin(stroke*.49));
@@ -174,24 +176,42 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
         if((smart && !turtleRoom(turtle)) || !clearWater(turtle)) lift=Math.min(2.6,turtle.lift+delta*.84);
       }
       point.y=THREE.MathUtils.clamp(point.y+lift,.95,bound-1);
+      if(node.visible) point.y=THREE.MathUtils.clamp(point.y,node.position.y-delta*1.6,node.position.y+delta*1.6);
       poseFishContact(turtle.trial,point,rotation);
       let clear=turtleRoom(turtle) && clearWater(turtle);
       let detour=false;
       if(!clear && node.visible && turtle.blocked>.55) {
-        // Yield vertically without advancing the route clock or snapping past a neighbour.
-        point.copy(node.position);
-        const direction=Math.cos(Math.floor(turtle.blocked/3)*Math.PI);
-        point.y=THREE.MathUtils.clamp(point.y+direction*delta*.82,.95,bound-1);
-        poseFishContact(turtle.trial,point,node.rotation);
-        clear=turtleRoom(turtle) && clearWater(turtle);
+        // A tall obstacle can close every vertical route. Follow its side
+        // until there is room to advance along the original pass again.
+        const yaw=rotation.y, preferred=turtle.side || (node.position.z> -4 ? -1 : 1);
+        for(const side of turtle.blocked<1.6 ? [0] : [preferred,-preferred,0]) {
+          point.copy(node.position);
+          if(side) {
+            point.x+=side*Math.sin(yaw)*delta*1.15;
+            point.z+=side*Math.cos(yaw)*delta*1.15;
+            if(point.z< -17 || point.z>8.5 || Math.abs(point.x)>visibleWidth(point.z)*1.45) continue;
+          } else point.y=THREE.MathUtils.clamp(point.y+delta*.82,.95,bound-1);
+          if(point.distanceToSquared(node.position)<1e-10) continue;
+          poseFishContact(turtle.trial,point,node.rotation);
+          clear=turtleRoom(turtle) && clearWater(turtle);
+          if(clear) { turtle.side=side; break; }
+        }
         detour=clear;
       }
       turtle.blocked=clear && !detour ? 0 : turtle.blocked+delta;
       if(!clear && !node.visible) turtle.clock=clock;
       if (clear) {
         if (node.visible && delta>0) turtle.velocity.subVectors(point,node.position).multiplyScalar(1/delta);
-        if(detour) turtle.lift+=point.y-node.position.y;
-        else { turtle.clock=clock; turtle.lift=lift; }
+        if(detour) {
+          turtle.lift+=point.y-node.position.y;
+          turtle.offset.x+=point.x-node.position.x; turtle.offset.y+=point.z-node.position.z;
+          turtle.hold=2.3;
+        } else {
+          turtle.clock=clock; turtle.lift=lift;
+          turtle.offset.multiplyScalar(decay);
+          turtle.hold=Math.max(0,turtle.hold-delta);
+          if(!turtle.hold) turtle.side=0;
+        }
         node.visible=true;
         node.position.copy(point);
         if(!detour) node.rotation.copy(rotation);

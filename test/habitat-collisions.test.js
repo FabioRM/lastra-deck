@@ -89,3 +89,29 @@ test('a small animal retreats from a visible hunter and a solid wall breaks visu
   }
   wall.geometry.dispose();wall.material.dispose();
 });
+
+test('a resident turtle gets around a full-height reef pillar without crossing it', async (t) => {
+  const THREE=await import('../node_modules/three/build/three.module.js');
+  const {aquariumObstacles}=await import('../src/renderer/aquarium-obstacles.mjs');
+  const {aquariumResources,seededRandom}=await import('../src/renderer/aquarium-materials.mjs');
+  const {makeTurtles}=await import('../src/renderer/aquarium-turtles.mjs');
+  const scene=new THREE.Scene(), resources=aquariumResources(), obstacles=aquariumObstacles();
+  const pillar=new THREE.Mesh(resources.keep(new THREE.BoxGeometry(1,12,4)),resources.keep(new THREE.MeshBasicMaterial()));
+  pillar.position.set(4,4,1.8);
+  obstacles.add(pillar); t.after(()=>resources.dispose());
+  const visitors=[];
+  const tour=makeTurtles(scene,resources,{tankTime:{value:0}},{stock:{greenTurtle:1},turtleVisits:'resident'},
+    seededRandom(15),()=>12,{visitors,obstacles});
+  const turtle=visitors[0], previous=new THREE.Vector3();
+  let passed=false;
+  for(let i=0;i<1800;i++) {
+    tour(i/30,1);
+    assert.ok(turtle.node.visible);
+    const {center,bounds}=turtle.contact;
+    assert.ok(obstacles.clear(center,center,bounds.x,bounds.y,bounds.z));
+    if(i) assert.ok(previous.distanceTo(turtle.node.position)<.2,JSON.stringify({i,previous,next:turtle.node.position,blocked:turtle.blocked,lift:turtle.lift}));
+    previous.copy(turtle.node.position);
+    if(previous.x>6.5) passed=true;
+  }
+  assert.ok(passed,'turtle stayed on the near side of the pillar');
+});

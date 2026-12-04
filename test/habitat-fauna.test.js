@@ -239,3 +239,37 @@ test('two flight levels crossing in a flock cannot pin a toucan or a macaw in pl
   }
   log.geometry.dispose(); log.material.dispose();
 });
+
+test('default rainforest residents keep covering ground between rocks and perches, with either behaviour', async (t) => {
+  const THREE=await import('../node_modules/three/build/three.module.js');
+  const {normalizeAquarium,activeHabitat}=require('../src/shared/aquarium');
+  const {aquariumResources,seededRandom}=await import('../src/renderer/aquarium-materials.mjs');
+  const {makeHabitatScenery}=await import('../src/renderer/habitat-scenery.mjs');
+  const {makeHabitatFauna}=await import('../src/renderer/habitat-fauna.mjs');
+  const value=normalizeAquarium({environment:'rainforest'}), settings={...value,...activeHabitat(value)};
+  const visibleWidth=z=>(17.5-z)*Math.tan(Math.PI/10)*(32/9);
+  for(const smart of [false,true]) {
+    const scene=new THREE.Scene(), resources=aquariumResources();
+    t.after(()=>{scene.traverse(node=>{if(node.isInstancedMesh) node.dispose();});resources.dispose();});
+    const terrain=makeHabitatScenery(scene,resources,{...settings,plantDensity:settings.plants,rockDensity:settings.rocks},visibleWidth);
+    const sim=makeHabitatFauna({scene,resources,habitat:'rainforest',species:SPECIES.rainforest,stock:settings.stock,
+      width:visibleWidth(0),visibleWidth,floorAt:terrain.floorAt,staticObstacles:terrain.staticObstacles,
+      decorations:terrain.nodes,quality:settings.quality,random:seededRandom(settings.seed^82717),smart:()=>smart});
+    const tracks=sim.meshes.flatMap(mesh=>Array.from({length:mesh.count},(_,index)=>({
+      mesh,index,anchor:new THREE.Vector3(),still:0
+    })));
+    const matrix=new THREE.Matrix4(),point=new THREE.Vector3();
+    for(let i=1;i<=3600;i++) {
+      sim.update(i/30,1/30,.68,.5);
+      if(i%6) continue;
+      for(const track of tracks) {
+        track.mesh.getMatrixAt(track.index,matrix);
+        point.setFromMatrixPosition(matrix);
+        if(point.distanceToSquared(track.anchor)>.075**2) {
+          track.anchor.copy(point); track.still=0;
+        } else track.still+=6;
+        assert.ok(track.still<360,track.mesh.name+' stalled with Smart '+smart);
+      }
+    }
+  }
+});
