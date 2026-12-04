@@ -1,5 +1,4 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
-import { loadBoulderGeometry } from './aquarium-textures.mjs';
 
 export async function loadHabitatTextures(resources, environment, quality) {
   const loader = new THREE.TextureLoader();
@@ -16,9 +15,7 @@ export async function loadHabitatTextures(resources, environment, quality) {
   const assets = {
     ground: detail(environment + '-soil'), rock: detail(environment === 'terrarium' ? 'sandstone' : 'weathered-stone'),
     bark: detail('bark'), leaf: detail('leaf'),
-    horizon: load(`./habitat-textures/${environment}-horizon.webp`, THREE.ClampToEdgeWrapping),
     foliage: environment === 'alien' ? null : load(`./habitat-textures/${environment}-foliage.webp`, THREE.ClampToEdgeWrapping),
-    boulderGeometry: quality === 'eco' ? null : loadBoulderGeometry(resources),
     boulderMap: quality === 'eco' ? null : load('./aquarium-textures/boulder-albedo.webp', THREE.ClampToEdgeWrapping, false),
   };
   const results = await Promise.allSettled(Object.values(assets));

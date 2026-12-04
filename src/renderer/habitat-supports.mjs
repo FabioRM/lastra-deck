@@ -1,0 +1,65 @@
+import * as THREE from '../../node_modules/three/build/three.module.js';
+
+// Sample actual upward-facing triangles, once at scene creation. The same
+// geometry supplies the route with photographs enabled or disabled.
+export function habitatSupports(meshes, visibleWidth, floorAt) {
+  const paths=[], probe=new THREE.Mesh(), ray=new THREE.Raycaster();
+  const matrix=new THREE.Matrix4(), end=new THREE.Vector3(), start=new THREE.Vector3();
+  const origin=new THREE.Vector3(), hits=[];
+  ray.ray.direction.set(0,-1,0);
+  for(const mesh of meshes) {
+    const kind=mesh.userData.walkable;
+    if(!kind || !mesh.isInstancedMesh) continue;
+    mesh.updateWorldMatrix(true,false);
+    probe.geometry=mesh.geometry; probe.material=mesh.material;
+    for(let i=0;i<mesh.count;i++) {
+      mesh.getMatrixAt(i,matrix); matrix.premultiply(mesh.matrixWorld);
+      if(kind==='wood') { start.set(0,-.40,0); end.set(0,.40,0); }
+      else { start.set(-.56,0,0); end.set(.56,0,0); }
+      start.applyMatrix4(matrix); end.applyMatrix4(matrix);
+      const length=Math.hypot(end.x-start.x,end.z-start.z);
+      if(length<.82 || Math.abs(end.y-start.y)>length*1.35 ||
+        start.z< -15 || end.z< -15 || start.z>6.8 || end.z>6.8 ||
+        Math.abs(start.x)>visibleWidth(start.z)*.90 || Math.abs(end.x)>visibleWidth(end.z)*.90) continue;
+      probe.matrixWorld.copy(matrix);
+      const points=[];
+      for(let j=0;j<=8;j++) {
+        origin.lerpVectors(start,end,j/8);
+        ray.ray.origin.set(origin.x,Math.max(start.y,end.y)+8,origin.z);
+        hits.length=0; probe.raycast(ray,hits);
+        let top=null;
+        for(const hit of hits) if(!top || hit.distance<top.distance) top=hit;
+        if(!top || top.point.y<floorAt(origin.x,origin.z)+.09 || top.point.y>7.8) break;
+        points.push(top.point);
+      }
+      if(points.length===9) paths.push({kind,points,length,center:points[4],taken:false});
+    }
+  }
+  return paths;
+}
+
+const climbers=new Set(['dayGecko','crestedGecko','leafGecko','electricGecko','greenAnole','treeSnail',
+  'treeBoa','greenPython','tokay','greenIguana','eyelashViper','pinkToe','leafInsect','twigInsect']);
+
+export function findHabitatSupport(actor,paths,habitat,available) {
+  const {form,id}=actor.info;
+  const canPerch=actor.info.group==='birds' && form!=='wader' && form!=='hummingbird';
+  const onRock=habitat==='terrarium' && ['agama','gecko','iguana','tortoise'].includes(form);
+  const onWood=form==='chameleon' || form==='monkey' || climbers.has(id);
+  if(!(canPerch || onRock || onWood) || actor.index%2===1) return null;
+  let best=null, nearest=Infinity;
+  for(const path of paths) {
+    if(path.taken || (!canPerch && path.kind!==(onRock?'rock':'wood')) ||
+      path.length<Math.max(.8,actor.halfX*(canPerch?.72:1.55))) continue;
+    if(canPerch && path.kind==='rock' && habitat!=='terrarium') continue;
+    const p=path.center, distance=Math.hypot(actor.x-p.x,actor.z-p.z);
+    if(distance<nearest && available(p)) {nearest=distance;best=path;}
+  }
+  if(best) best.taken=true;
+  return best;
+}
+
+export function sampleHabitatSupport(route,t,out) {
+  const index=THREE.MathUtils.clamp(t,0,1)*8,i=Math.min(7,Math.floor(index));
+  return out.lerpVectors(route.points[i],route.points[i+1],index-i);
+}

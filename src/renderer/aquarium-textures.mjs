@@ -34,10 +34,10 @@ export async function loadAquariumTextures(resources, quality) {
       return null;
     }
   }
-  const [rock, sand, sandNormal, boulderMap, boulderGeometry] = await Promise.all([
+  const [rock, sand, sandNormal, boulderMap] = await Promise.all([
     load('rock-albedo', true), load('sand-albedo', true, [21, 16]),
     quality === 'eco' ? null : load('sand-normal', false, [21, 16]),
-    load('boulder-albedo', true, [1,1], false), loadBoulderGeometry(resources),
+    load('boulder-albedo', true, [1,1], false),
   ]);
-  return { rock, sand, sandNormal, boulderMap, boulderGeometry };
+  return { rock, sand, sandNormal, boulderMap };
 }

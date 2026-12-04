@@ -1,5 +1,6 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { aquariumObstacles } from './aquarium-obstacles.mjs';
+import { findHabitatSupport, sampleHabitatSupport } from './habitat-supports.mjs';
 
 const { clamp, lerp } = THREE.MathUtils;
 const TAU=Math.PI*2, GOLDEN_ANGLE=2.39996323;
@@ -17,6 +18,17 @@ const gaits={
   wade:[.30,3.2,0,.014],swim:[.64,4.4,0,.078],
 };
 const turns=[.38,.74,1.10,1.48,1.88,2.32,2.72];
+// Distance between successive contacts of the same foot, in unscaled model units.
+const strides = { gecko:.40, agama:.53, lizard:.43, iguana:.53, tortoise:.27,
+  rodent:.37, fox:.73, ant:.24, beetle:.28, mantis:.38, stick:.46,
+  scorpion:.29, spider:.43, millipede:.19, chameleon:.37, salamander:.39,
+  wader:.52, crab:.32, turtle:.32, newt:.37, monkey:.57, tapir:.64, strider:.96, spire:.63, grazer:.42,
+  stalker:.49, trilobe:.21 };
+// Angular cadence at scene scale. The smallest wings use a reduced visible
+// frequency so the stroke remains legible at the panel's 30 Hz Eco cadence.
+const wingCadence = { bird:18, parrot:11, toucan:13, hummingbird:48, kingfisher:22,
+  dragonfly:39, firefly:30, butterfly:16, moth:26, sail:5.3, orb:2.6, petal:7.8 };
+const watchful=new Set(['viper','chameleon','mantis','spider','wader','toad','scorpion','stalker']);
 
 function sceneryIndex(fixed,nodes) {
   const terrain=aquariumObstacles(),matrices=nodes.map(()=>new THREE.Matrix4());
@@ -33,9 +45,10 @@ function sceneryIndex(fixed,nodes) {
       }
       if(!changed) return false;
       furniture=aquariumObstacles();
-      for(const node of nodes) node.traverse(part=>{if(part.isMesh) furniture.add(part);});
+      for(const node of nodes) node.traverse(part=>{if(part.isMesh && part.userData.solidHabitatPart!==false) furniture.add(part);});
       return true;
     },
+    furnitureClear(from,to,rx,ry,rz) {return furniture.clear(from,to,rx,ry,rz);},
     clear(from,to,rx,ry,rz) {
       return terrain.clear(from,to,rx,ry,rz) && furniture.clear(from,to,rx,ry,rz);
     },
@@ -85,17 +98,21 @@ export function bodyFootprint(geometry) {
   return {x:Math.max(-min.x,max.x),z:Math.max(-min.z,max.z),minY:min.y,maxY:max.y,reach:Math.sqrt(reach),parts};
 }
 
-export function habitatLocomotion({actors,random,width,visibleWidth,habitat,channelZ,waterLevel,floorAt,decorations,staticObstacles}) {
+export function habitatLocomotion({actors,random,width,visibleWidth,habitat,channelZ,waterLevel,floorAt,decorations,staticObstacles,onContact,supports=[],smart=()=>false}) {
   const wet=habitat==='paludarium' && typeof channelZ==='function';
   const scenery=sceneryIndex(staticObstacles,decorations),population=populationIndex();
   const from=new THREE.Vector3(),to=new THREE.Vector3(),where=new THREE.Vector2();
-  const neighbors=[],spawnNeighbors=[];
+  const neighbors=[],spawnNeighbors=[],sensed=[];
+  let daylight=1;
+  const socialForms=new Set(['bird','parrot','fish','ant','grazer','orb','petal']);
+  const supportPoint=new THREE.Vector3(),tangent=new THREE.Vector3();
   let largest=0,clock=0,remainder=0,calling=0;
   scenery.refresh();
 
   function lane(actor,x,z) {
     if(!wet || actor.flies) return clamp(z,-10,6.8);
     const channel=channelZ(x),distance=z-channel;
+    if(actor.amphibious) return channel+clamp(distance,-4.75,4.75);
     if(actor.swims) return channel+clamp(distance,-2.36,2.36);
     if(actor.info.movement==='wade') return channel+actor.bank*clamp(distance*actor.bank,3.05,3.65);
     return channel+actor.bank*clamp(distance*actor.bank,4.45,7.40);
@@ -111,18 +128,23 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     return where.set(x,lane(actor,x,z));
   }
   function baseHeight(a,floor,level=a.level) {
-    if(a.flies) return floor+level;
+    if(a.flies) return Math.max(floor+.38,level);
     if(a.swims) {
-      const high=waterLevel-a.maxY-.045,low=floor-a.minY+.043;
+      const high=waterLevel-a.maxY-.045,low=floor-a.sole+(a.amphibious?.009:.043);
       return lerp(low,Math.max(low,high),level);
     }
-    return floor+.012;
+    return floor-a.sole+.008;
   }
   function verticalMotion(a) {
-    if(a.flies) return a.gait[3]*Math.sin(clock*.61+a.phase)+.045*Math.sin(a.beat);
-    if(a.swims) return .034*Math.sin(a.beat*.52);
-    const wave=(1-Math.cos(a.beat))*.5;
-    return a.gait[3]*(a.info.movement==='hop'?wave*wave:wave)*a.amplitude;
+    if(a.hops) return 4*a.jumpHeight*a.jumpPhase*(1-a.jumpPhase);
+    if(a.flies) {
+      if(a.info.form==='orb') return .075*Math.sin(a.beat-.85);
+      if(a.info.movement==='hover') return .018*Math.sin(clock*1.41+a.phase);
+      return .047*Math.sin(clock*.83+a.phase)+.028*a.wingPower*Math.sin(a.beat-.7);
+    }
+    if(a.swims) return .015*Math.sin(a.beat)*a.amplitude*(a.immersion ?? 1);
+    const wave=(1-Math.cos(a.beat*2))*.5;
+    return a.gait[3]*(a.info.movement==='hop'?(1-Math.cos(a.beat))*.5:wave*.36)*a.amplitude;
   }
   function obstacleFree(a,x,z,y,nx,nz,ny,heading=a.heading,precise=true) {
     const mid=(a.maxY+a.minY)*.5;
@@ -133,7 +155,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     if(!precise) return false;
     from.set(x,y+.22*a.scale,z); to.set(nx,ny+.22*a.scale,nz);
     if(!scenery.clear(from,to,a.scale*.21,a.scale*.13+a.bob,a.scale*.21)) return false;
-    const c=Math.cos(heading),s=Math.sin(heading);
+    const bodyYaw=heading+a.facingOffset, c=Math.cos(bodyYaw),s=Math.sin(bodyYaw);
     for(const part of a.parts) {
       const midY=(part.minY+part.maxY)*.5,rx=Math.abs(c)*part.hx+Math.abs(s)*part.hz,rz=Math.abs(s)*part.hx+Math.abs(c)*part.hz;
       from.set(x+c*part.x,y+midY,z-s*part.x); to.set(nx+c*part.x,ny+midY,nz-s*part.x);
@@ -151,7 +173,8 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     const advance=b.velocity*lead*(b.reversing?-1:1);
     const dx=b.x+b.cos*advance-x,dz=b.z-b.sin*advance-z,reach=a.radius+b.radius+margin;
     if(dx*dx+dz*dz>=reach*reach || !sharesHeight(a,y,b)) return false;
-    const c=Math.cos(h),s=Math.sin(h),bc=b.cos,bs=b.sin;
+    const c=Math.cos(h+a.facingOffset),s=Math.sin(h+a.facingOffset);
+    const bc=Math.cos(b.heading+b.facingOffset),bs=Math.sin(b.heading+b.facingOffset);
     const parallel=Math.abs(c*bc+s*bs),crossed=Math.abs(c*bs-s*bc);
     const overlaps=Math.abs(dx*c-dz*s)<a.halfX+b.halfX*parallel+b.halfZ*crossed+margin &&
       Math.abs(dx*s+dz*c)<a.halfZ+b.halfX*crossed+b.halfZ*parallel+margin &&
@@ -206,16 +229,124 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     a.bank=originalBank; a.heading=originalHeading; a.visible=false;
     a.retryIn=2.7+a.phase*.56; return false;
   }
+  // Decide at individual intervals. Reuse the collision index for perception; a
+  // crowded foreground must not make every animal scan the whole population per frame.
+  function chooseInterest(a) {
+    population.near(a.x,a.z,7,a,sensed);
+    let refuge=null, nearest=36;
+    const inspect=p=>{
+      const distance=(a.x-p.x)**2+(a.z-p.z)**2;
+      if(distance<nearest) {refuge=p;nearest=distance;}
+    };
+    for(const node of decorations) inspect(node.position);
+    for(const path of supports) inspect(path.center);
+    const active=a.nightActive ? 1-daylight : daylight;
+    let best=-Infinity;
+    for(let i=0;i<14;i++) {
+      const angle=a.heading+i*GOLDEN_ANGLE+a.phase*.23;
+      const radius=(a.flies?5.8:3.3)*(.32+.68*((i*5%14)/13));
+      const p=inBounds(a,a.x+Math.cos(angle)*radius,a.z-Math.sin(angle)*radius);
+      const x=p.x,z=p.y,travel=Math.hypot(x-a.x,z-a.z);
+      if(travel<.55) continue;
+      const base=baseHeight(a,floorAt(x,z)), heading=Math.atan2(a.z-z,x-a.x);
+      if(!obstacleFree(a,a.x,a.z,a.base,x,z,base,heading)) continue;
+      let interest='explore',score=travel*.16+.32*Math.cos(heading-a.heading);
+      score-=.14*Math.hypot(x-a.homeX,z-a.homeZ);
+      if(a.lastX!==undefined) score-=1.4/(.35+Math.hypot(x-a.lastX,z-a.lastZ));
+      if(refuge && active<.58) {
+        score-=.48*Math.abs(Math.hypot(x-refuge.x,z-refuge.z)-1.4-a.radius);
+        interest='shelter';
+      } else if(a.info.group==='reptiles' && daylight>.65) {
+        score+=.75*clamp(floorAt(x,z)-a.floor,-1,1);
+        interest='bask';
+      }
+      for(const b of sensed) {
+        if(!b.visible || Math.abs(b.base-base)>2.7) continue;
+        const gap=Math.hypot(x-b.x,z-b.z)-a.radius-b.radius;
+        if(gap<.15) {score=-Infinity;break;}
+        score-=.9/(gap+.25);
+        if(socialForms.has(a.info.form) && b.info.id===a.info.id && gap<4) {
+          score+=.9*Math.exp(-((gap-1.6)**2)); interest='group';
+        } else if(b.scale>a.scale*1.65 && gap<3) {
+          score-=1.5*(3-gap); interest='give-space';
+        }
+      }
+      if(score>best) {best=score;a.goalX=x;a.goalZ=z;a.intent=interest;}
+    }
+    a.thinkAt=clock+4.8+a.phase*.47;
+    if(best===-Infinity) return false;
+    a.lastX=a.x;a.lastZ=a.z;
+    return true;
+  }
+  // Reactions have a short commitment so a passing animal cannot flip the
+  // chosen heading every tick. Cover can break visual contact.
+  const hunters=new Set(['fox','stalker','mantis','viper','snake','spider']);
+  function reactToResident(a) {
+    a.noticeAt=clock+.48+a.depth*.41;
+    population.near(a.x,a.z,5.8,a,sensed);
+    let partner, response, best=Infinity;
+    for(const b of sensed) {
+      if(!b.visible || Math.abs(a.base-b.base)>1.4) continue;
+      const gap=Math.hypot(a.x-b.x,a.z-b.z)-a.radius-b.radius;
+      let intent, priority;
+      if(hunters.has(b.info.form) && b.scale>a.scale*1.12 && gap<3.6) {
+        intent='retreat'; priority=0;
+      } else if(hunters.has(a.info.form) && a.scale>b.scale*1.12 && gap>1.3 && gap<4.4) {
+        intent='track'; priority=10;
+      } else if(socialForms.has(a.info.form) && a.info.id===b.info.id && b.velocity>.12 && gap>1 && gap<3.8) {
+        intent='follow'; priority=20;
+      } else continue;
+      const score=priority+gap;
+      if(score>=best) continue;
+      from.set(a.x,a.base+(a.minY+a.maxY)*.5,a.z);
+      to.set(b.x,b.base+(b.minY+b.maxY)*.5,b.z);
+      if(!scenery.clear(from,to,.025,.025,.025)) continue;
+      partner=b; response=intent; best=score;
+    }
+    if(!partner) return false;
+    const dx=a.x-partner.x,dz=a.z-partner.z;
+    const retreat=response==='retreat';
+    const spacing=retreat ? 3.4+a.radius : a.radius+partner.radius+(response==='track'?1.1:.7);
+    const cx=retreat?a.x:partner.x, cz=retreat?a.z:partner.z;
+    const lead=response==='follow' ? Math.min(.95,partner.velocity*.7) : 0;
+    const direction=Math.atan2(dz,dx);
+    for(const turn of [0,.62,-.62,1.12,-1.12]) {
+      const p=inBounds(a,cx+Math.cos(direction+turn)*spacing+partner.cos*lead,
+        cz+Math.sin(direction+turn)*spacing-partner.sin*lead);
+      const base=baseHeight(a,floorAt(p.x,p.y)),yaw=Math.atan2(a.z-p.y,p.x-a.x);
+      if(Math.hypot(p.x-a.x,p.y-a.z)<.4 || !obstacleFree(a,a.x,a.z,a.base,p.x,p.y,base,yaw)) continue;
+      a.goalX=p.x; a.goalZ=p.y; a.intent=response;
+      a.noticeAt=clock+(retreat?1.7:1.15); a.thinkAt=a.noticeAt+.3;
+      a.planIn=0; a.rest=0;
+      return true;
+    }
+    return false;
+  }
   function destination(a) {
+    if(smart() && chooseInterest(a)) return;
     const span=a.flies?5.8:3.6,roam=a.flies?width*.55:Math.min(width*.44,7.7);
+    const visitBank=a.amphibious && random()<.42;
     let spare=null;
     for(let i=0;i<12;i++) {
-      const p=inBounds(a,a.homeX+(random()*2-1)*roam,a.homeZ+(random()-.5)*span);
+      const aimX=a.homeX+(random()*2-1)*roam;
+      const aimZ=a.amphibious ? channelZ(aimX)+a.bank*(visitBank ? 3.9+random()*.72 : random()*1.9)
+        : a.homeZ+(random()-.5)*span;
+      const p=inBounds(a,aimX,aimZ);
       const x=p.x,z=p.y,base=baseHeight(a,floorAt(x,z));
       const heading=Math.atan2(a.z-z,x-a.x);
       if(!obstacleFree(a,x,z,base,x,z,base,heading) || Math.hypot(x-a.x,z-a.z)<.65) continue;
       if(obstacleFree(a,a.x,a.z,a.base,x,z,base,heading)) { a.goalX=x; a.goalZ=z; return; }
       if(!spare) spare={x,z};
+    }
+    // A home-range sample may repeatedly land inside a large rock. First try
+    // short reachable steps around the current position, including along a bank.
+    for(let i=0;i<12;i++) {
+      const yaw=a.heading+i*GOLDEN_ANGLE;
+      const p=inBounds(a,a.x+Math.cos(yaw)*1.5,a.z-Math.sin(yaw)*1.5);
+      const base=baseHeight(a,floorAt(p.x,p.y));
+      if(Math.hypot(p.x-a.x,p.y-a.z)>.4 && obstacleFree(a,a.x,a.z,a.base,p.x,p.y,base,yaw)) {
+        a.goalX=p.x; a.goalZ=p.y; return;
+      }
     }
     a.goalX=spare?.x??a.x; a.goalZ=spare?.z??a.z;
   }
@@ -234,6 +365,10 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       if(intersects(a,x,z,base,facing,b,margin) || intersects(a,x,z,base,facing,b,margin,lead)) return false;
     }
     return true;
+  }
+  function canAdvance(a,x,z,base,yaw) {
+    return Math.abs(x)<=visibleWidth(z)*.951 && obstacleFree(a,a.x,a.z,a.base,x,z,base,yaw) &&
+      !neighbors.some(b=>intersects(a,x,z,base,yaw,b,.018));
   }
   function chooseLevel(a,direct,look) {
     if(!a.flies && !a.swims) return false;
@@ -272,29 +407,139 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
   function prev(a,snap=false) {
     a.olderX=snap?a.x:a.oldX; a.olderY=snap?a.y:a.oldY; a.olderZ=snap?a.z:a.oldZ;
     a.oldX=a.x; a.oldZ=a.z; a.oldY=a.y; a.oldYaw=a.heading; a.oldPitch=a.pitch;
-    a.oldRoll=a.roll; a.oldBeat=a.beat; a.oldAmplitude=a.amplitude; a.oldFloor=a.floor;
+    a.oldRoll=a.roll; a.oldBeat=a.beat; a.oldAmplitude=a.amplitude; a.oldFloor=a.floor; a.oldBase=a.base;
+    a.oldWingPower=a.wingPower;
+    a.oldFold=a.fold;
   }
   function start(a,shape) {
     a.gait=gaits[a.info.movement]; a.flies=flights.has(a.info.movement); a.swims=a.info.movement==='swim';
+    a.amphibious=wet && ['newt','turtle'].includes(a.info.form);
+    a.sidewinding=a.info.id==='sidewinder' || a.info.id==='hornedViper';
+    a.facingOffset=a.sidewinding ? .84 : a.info.form==='crab' ? Math.PI/2 : 0;
+    a.immersion=a.swims ? 1 : 0;
+    a.stride = strides[a.info.form] ?? .48;
+    a.hops=a.info.movement==='hop' || ['jerboa','kangarooRat'].includes(a.info.id);
+    if(a.hops) {
+      const short=a.info.form==='toad', long=a.info.form==='hare' || a.info.id==='jerboa';
+      a.flightTime=(short ? .31 : long ? .49 : .38)*Math.sqrt(a.scale);
+      a.jumpHeight=(short ? .105 : long ? .30 : .21)*a.scale;
+      a.jumpPhase=1; a.jumpWait=0; a.launchSpeed=0;
+    }
     a.nightActive=nightAnimals.has(a.info.form);
     a.halfX=Math.max(shape.x,.31)*a.scale+.025; a.halfZ=Math.max(shape.z,.31)*a.scale+.025;
     a.turnClearance=shape.reach*a.scale+.04;
     a.minY=Math.min(shape.minY,.09)*a.scale; a.maxY=Math.max(shape.maxY,.40)*a.scale;
+    a.sole=shape.minY*a.scale;
+    a.nextContact=0;
     a.parts=shape.parts.map(p=>({x:p.x*a.scale,hx:p.hx*a.scale,hz:p.hz*a.scale,minY:p.minY*a.scale,maxY:p.maxY*a.scale}));
     a.radius=Math.hypot(a.halfX,a.halfZ);
-    a.bob=a.flies?a.gait[3]+.075:a.swims?.055:a.info.movement==='hop'?.35:.04;
+    a.bob=a.flies?a.gait[3]+.075:a.swims?.055:a.hops?a.jumpHeight:a.sidewinding?.27*a.scale:.04;
     a.cos=Math.cos(a.heading); a.sin=Math.sin(a.heading);
     largest=Math.max(largest,a.radius);
     a.beat=random()*TAU; a.phase=random()*TAU; a.altitude=.67+.75*random();
+    if(a.hops) a.beat=TAU;
     a.pace=.84+.34*random(); a.depth=a.info.form==='catfish'||a.info.form==='shrimp'?.12:.16+random()*.31;
+    if(['ricefish','killifish'].includes(a.info.id)) a.depth=.72+.23*a.depth;
     a.homeLevel=a.flies?a.gait[2]*a.altitude:a.depth; a.level=a.goalLevel=a.homeLevel; a.levelTime=0;
     a.velocity=0; a.turnRate=0; a.pitch=0; a.roll=0; a.amplitude=a.flies?.57:0;
+    a.wingPower=1; a.wingRate=(wingCadence[a.info.form] ?? a.gait[1])*a.pace/Math.sqrt(a.scale);
+    a.bout=3+a.phase*1.3;
+    a.supportBlocked=0; a.recoveries=0; a.checkX=a.x; a.checkZ=a.z;
+    a.thinkAt=0; a.noticeAt=.45+a.phase*.13; a.intent='explore';
     a.rest=0; a.side=0; a.stuck=0; a.escapeTime=0; a.maneuver=0; a.reversing=false;
     a.planIn=0; a.course=a.heading; a.hasCourse=true;
-    clearSpawn(a);
+    a.fold=0;
+    a.support=findHabitatSupport(a,supports,habitat,p=>{
+      population.near(p.x,p.z,a.radius+largest+.4,a,spawnNeighbors);
+      return !spawnNeighbors.some(b=>intersects(a,p.x,p.z,p.y-a.sole,a.heading,b,.16));
+    });
+    if(a.support) {
+      const {center,points}=a.support;
+      a.supportT=.5; a.supportDirection=1; a.supportWait=1.2+a.phase*.48;
+      a.x=center.x; a.z=center.z;
+      a.heading=Math.atan2(points[0].z-points[8].z,points[8].x-points[0].x);
+      a.cos=Math.cos(a.heading); a.sin=Math.sin(a.heading);
+      a.onSupport=true; a.visible=true; a.fold=a.flies?1:0; population.place(a);
+    } else clearSpawn(a);
     a.floor=floorAt(a.x,a.z); a.base=baseHeight(a,a.floor); a.y=a.base+verticalMotion(a);
+    if(a.onSupport) a.y=a.base=a.support.center.y-a.sole;
     a.homeX=a.x; a.homeZ=a.z; a.touchX=null; destination(a); prev(a,true);
     actors.push(a);
+  }
+
+  function supportRoom(a,x,z,base,yaw) {
+    // The branch under the feet is a support. Furniture and other residents
+    // still occupy space while the feet or wings are moving along the perch.
+    const mid=(a.maxY+a.minY)*.5;
+    from.set(a.x,a.base+mid,a.z); to.set(x,base+mid,z);
+    population.near(x,z,a.radius+largest+.20,a,neighbors);
+    return scenery.furnitureClear(from,to,a.halfZ,(a.maxY-a.minY)*.5,a.halfZ) &&
+      !neighbors.some(b=>intersects(a,x,z,base,yaw,b,.035));
+  }
+  function supportedStep(a,summoned) {
+    const route=a.support, dt=TICK;
+    const at=sampleHabitatSupport(route,a.supportT,supportPoint);
+    a.supportWait=Math.max(0,a.supportWait-dt);
+    if(smart() && clock>=a.thinkAt) {
+      population.near(a.x,a.z,3.8,a,sensed);
+      const intruder=sensed.find(b=>b.visible && b.scale>a.scale*1.35 && Math.abs(a.base-b.base)<2 &&
+        Math.hypot(a.x-b.x,a.z-b.z)<a.radius+b.radius+1.3);
+      if(intruder) {
+        if(a.flies) a.departing=true;
+        else {
+          const end=route.points[8],start=route.points[0];
+          const along=(intruder.x-a.x)*(end.x-start.x)+(intruder.z-a.z)*(end.z-start.z);
+          a.supportDirection=along>0?-1:1;
+        }
+        a.supportWait=0;
+      }
+      a.thinkAt=clock+1.1+a.depth;
+    }
+    if(a.flies) {
+      // Land vertically over a real perch and open the wings before lifting off.
+      if(summoned || (a.supportWait===0 && a.fold>.995)) a.departing=true;
+      const ground=at.y-a.sole, top=ground+a.scale*1.4;
+      const fold=a.departing ? 0 : 1-THREE.MathUtils.smoothstep(a.base-ground,.02,a.scale*.48);
+      a.fold=approach(a.fold,fold,dt*1.8);
+      const x=approach(a.x,at.x,dt*.35),z=approach(a.z,at.z,dt*.35);
+      const height=a.departing && a.fold<.70 ? top : ground;
+      const base=approach(a.base,height,dt*(a.departing?1.18:.78));
+      if(supportRoom(a,x,z,base,a.heading)) {
+        a.x=x; a.z=z; a.base=base; population.place(a);
+      } else if(!a.departing) a.departing=true;
+      a.y=a.base; a.beat+=dt*a.wingRate*(1-a.fold); a.wingPower=1-a.fold;
+      if(a.departing && a.base>=top-.005) {
+        a.onSupport=a.departing=false; a.returnIn=8+a.phase*1.7;
+        a.level=a.goalLevel=a.base; a.planIn=0; destination(a);
+      }
+      return;
+    }
+    const next=sampleHabitatSupport(route,a.supportT+a.supportDirection*.025,tangent);
+    const heading=Math.atan2(at.z-next.z,next.x-at.x),turn=wrap(heading-a.heading);
+    const yaw=a.heading+clamp(turn,-dt*1.8,dt*1.8);
+    const cruise=a.gait[0]*a.pace*(summoned?1.15:.76);
+    let speed=approach(a.velocity,a.supportWait || Math.abs(turn)>.85 ? 0 : cruise,dt*.95);
+    const progress=clamp(a.supportT+a.supportDirection*speed*dt/route.length,.08,.92);
+    const p=sampleHabitatSupport(route,progress,supportPoint);
+    if(!supportRoom(a,p.x,p.z,p.y-a.sole,yaw)) {
+      speed=0;
+      a.supportBlocked+=dt;
+      if(a.supportBlocked>1.2 && !a.supportWait) {
+        a.supportDirection*=-1; a.supportWait=.22; a.supportBlocked=0;
+      }
+    } else {
+      a.supportBlocked=0;
+      a.supportT=progress; a.x=p.x; a.z=p.z; a.base=p.y-a.sole;
+      a.heading=yaw; a.cos=Math.cos(yaw); a.sin=Math.sin(yaw);
+      const slope=Math.atan2(next.y-p.y,Math.max(.001,Math.hypot(next.x-p.x,next.z-p.z)));
+      a.pitch=lerp(a.pitch,clamp(slope,-.80,.80)*Math.cos(turn),.18);
+      population.place(a);
+    }
+    if((a.supportDirection>0 && a.supportT>=.92) || (a.supportDirection<0 && a.supportT<=.08)) {
+      a.supportWait=1.2+a.phase*.30; a.supportDirection*=-1;
+    }
+    a.velocity=speed; a.amplitude=lerp(a.amplitude,Math.min(1,speed/cruise),.18);
+    a.beat+=TAU*speed*dt/(a.stride*a.scale); a.y=a.base;
   }
   function step(a,day) {
     if(!a.visible) {
@@ -304,14 +549,35 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     }
     prev(a);
     const dt=TICK, summoned=calling>0 && a.touchX!==null;
-    const destX=summoned?a.touchX:a.goalX,destZ=summoned?a.touchZ:a.goalZ;
+    if(a.onSupport) { supportedStep(a,summoned); return; }
+    if(a.flies && a.support) a.returnIn-=dt;
+    const perch=a.flies && !summoned && a.support && a.returnIn<=0 ? a.support.center : null;
+    if(perch) {
+      a.goalLevel=perch.y-a.sole+a.scale*1.40; a.levelTime=.5;
+      if(Math.hypot(a.x-perch.x,a.z-perch.z)<.17 && Math.abs(a.base-a.goalLevel)<.22) {
+        a.onSupport=true; a.supportWait=3+a.phase*.69; a.velocity=0; a.departing=false;
+        return;
+      }
+    }
+    if(smart() && !summoned && !perch && !a.maneuver) {
+      if(clock>=a.noticeAt) reactToResident(a);
+      if(clock>=a.thinkAt && !a.rest) { destination(a); a.planIn=0; }
+    }
+    const destX=summoned?a.touchX:perch?perch.x:a.goalX,destZ=summoned?a.touchZ:perch?perch.z:a.goalZ;
     let dx=destX-a.x,dz=destZ-a.z,distance=Math.hypot(dx,dz);
-    if(!summoned && distance<.28 && a.rest<=0) {
-      a.rest=a.flies?.24+random()*.54:.45+random()*2.2;
+    if(!summoned && !perch && distance<.28 && a.rest<=0) {
+      a.rest=a.info.movement==='soar' ? 0 : a.flies?.24+random()*.54:.45+random()*2.2;
       destination(a); a.side=0; a.planIn=0;
       dx=a.goalX-a.x; dz=a.goalZ-a.z; distance=Math.hypot(dx,dz);
     }
     a.rest=Math.max(0,a.rest-dt); a.planIn-=dt;
+    if(!summoned && !a.flies && !a.swims && !a.hops && a.rest===0) {
+      a.bout-=dt;
+      if(a.bout<=0) {
+        a.rest=(watchful.has(a.info.form)?2.4:.38)+random()*(watchful.has(a.info.form)?3.4:1.45);
+        a.bout=3.0+random()*8.5;
+      }
+    }
     if(a.levelTime>0) a.levelTime-=dt;
     else a.goalLevel=a.homeLevel;
     if(a.escapeTime<=0 && a.velocity<.025) { a.maneuver=0; a.reversing=false; }
@@ -325,62 +591,131 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       a.planIn=.14+.038*Math.cos(a.phase);
     }
     const activity=lerp(.63,1,a.nightActive?1-day:day);
-    const cruise=a.gait[0]*a.pace*activity*(summoned?1.32:1);
+    const cruise=a.gait[0]*a.pace*activity*(summoned?1.32:smart() && a.intent==='retreat' && clock<a.noticeAt?1.40:1)*(a.amphibious ? .46+.54*a.immersion : 1);
     const angle=moving && a.hasCourse && !escaping ? wrap(a.course-a.heading) : 0;
-    const idealTurn=clamp(3.2*angle,-2.35,2.35);
+    const turnLimit=a.info.form==='tortoise' ? 1.12 : 2.35;
+    const turnResponse=a.info.form==='orb' || a.info.form==='grazer' ? 1.65 : 3.2;
+    const idealTurn=clamp(turnResponse*angle,-turnLimit,turnLimit);
     a.turnRate=approach(a.turnRate,idealTurn,(a.flies?5.5:6.4)*dt);
-    const yaw=a.heading+a.turnRate*dt;
+    const yaw=a.hops && a.jumpPhase<1 ? a.heading : a.heading+a.turnRate*dt;
     const turnBrake=clamp((Math.cos(angle)+.07)/.89,0,1);
     let target=moving && a.hasCourse ? Math.min(cruise,Math.max(0,distance-.12)*1.7)*turnBrake : 0;
+    if(a.info.form==='orb') target*=.70+.64*Math.max(0,Math.cos(a.beat-.48));
     const travelYaw=a.reversing?yaw+Math.PI:yaw;
     if(escaping) target=Math.min(.55,cruise*.80,a.escapeTime*1.1);
     if(target>0 && a.velocity>.09 && !permits(a,travelYaw,.16+a.velocity*.37+a.velocity*a.velocity/(2.4+cruise),.095,a.level,.34,true,yaw)) target=0;
-    const speed=approach(a.velocity,target,dt*(target>a.velocity?.66+cruise*.83:1.04+cruise*1.40));
+    let speed=approach(a.velocity,target,dt*(target>a.velocity?.66+cruise*.83:1.04+cruise*1.40));
+    if(a.hops) {
+      a.jumpWait=Math.max(0,a.jumpWait-dt);
+      if(a.jumpPhase===1 && !a.jumpWait && target>.08 && Math.abs(angle)<.78) {
+        const launch=Math.min(target*1.75, distance/a.flightTime);
+        if(permits(a,travelYaw,launch*a.flightTime,.04,a.level,.20,true,yaw)) {
+          a.launchSpeed=launch; a.jumpPhase=0;
+        }
+      }
+      const oldPhase=a.jumpPhase;
+      a.jumpPhase=Math.min(1,oldPhase+dt/a.flightTime);
+      speed=a.launchSpeed*(a.jumpPhase-oldPhase)*a.flightTime/dt;
+      a.beat+=TAU*(a.jumpPhase-oldPhase);
+      if(oldPhase<1 && a.jumpPhase===1) a.jumpWait=(a.info.form==='toad'?.52:.16)+.28*a.depth;
+    }
     const p=locate(a,travelYaw,speed*dt),nx=p.x,nz=p.y;
     // Following a diagonal riverbank must not amplify a step or shift a resident to a far edge.
     const length=Math.hypot(nx-a.x,nz-a.z),fraction=length>speed*dt && length>0 ? speed*dt/length : 1;
-    const x=lerp(a.x,nx,fraction),z=lerp(a.z,nz,fraction),floor=floorAt(x,z);
-    const level=approach(a.level,a.goalLevel,dt*(a.flies?.75:.43));
-    const base=baseHeight(a,floor,level);
-    let allowed=Math.abs(x)<=visibleWidth(z)*.951 && obstacleFree(a,a.x,a.z,a.base,x,z,base,yaw);
-    let acceptedYaw=yaw;
-    if(allowed) for(const b of neighbors) if(intersects(a,x,z,base,yaw,b,.018)) {
-      // The tail can be unable to swing past a neighbor even when our next footfall
-      // has space. Keep coasting out of the bottleneck and postpone that part of the turn.
-      allowed=!neighbors.some(other=>intersects(a,x,z,base,a.heading,other,.018));
-      acceptedYaw=a.heading; a.turnRate=0; break;
+    let x=lerp(a.x,nx,fraction),z=lerp(a.z,nz,fraction),floor=floorAt(x,z);
+    let level=approach(a.level,a.goalLevel,dt*(a.flies?.75:.43));
+    let base=baseHeight(a,floor,level), acceptedYaw=yaw;
+    let allowed=canAdvance(a,x,z,base,yaw);
+    // A passing resident can block a climb or a pivot while the horizontal corridor
+    // remains open. Accept the safe components separately before declaring a stall.
+    if(!allowed && level!==a.level) {
+      level=a.level; base=baseHeight(a,floor,level);
+      allowed=canAdvance(a,x,z,base,yaw);
+    }
+    if(!allowed && yaw!==a.heading) {
+      acceptedYaw=a.heading;
+      allowed=canAdvance(a,x,z,base,acceptedYaw);
+      if(allowed) a.turnRate=0;
+    }
+    if(!allowed && yaw!==a.heading) {
+      x=a.x; z=a.z; floor=a.floor; base=a.base; acceptedYaw=yaw;
+      allowed=canAdvance(a,x,z,base,yaw);
     }
     if(allowed) {
+      a.velocity=Math.hypot(x-a.x,z-a.z)/dt;
       a.x=x; a.z=z; a.base=base; a.floor=floor; a.heading=acceptedYaw; a.level=level;
       a.cos=Math.cos(acceptedYaw); a.sin=Math.sin(acceptedYaw);
-      a.velocity=length*fraction/dt; population.place(a);
+      population.place(a);
     } else {
       a.velocity=0; a.turnRate=0; a.planIn=Math.min(a.planIn,.05);
+    }
+    if(a.amphibious) a.immersion=THREE.MathUtils.smoothstep(waterLevel-a.floor,.04,a.maxY-a.minY+.12);
+    if(onContact && !a.flies && (!a.swims || a.amphibious) && clock>=a.nextContact) {
+      const landed=a.hops && a.jumpPhase===1 && a.jumpWait>0 && a.velocity>0;
+      if(landed || (!a.hops && a.velocity>.12)) {
+        onContact(a.x,a.base,a.z);
+        a.nextContact=clock+(a.hops?.28:1.55+a.phase*.31);
+      }
     }
     a.stuck=moving && a.velocity<.045 ? a.stuck+dt : Math.max(0,a.stuck-dt*.7);
     if(!escaping && a.stuck>1.65) {
       a.stuck=0; a.rest=.24; a.planIn=0; a.side=0;
-      const step=.40+a.radius*.37;
-      if(permits(a,a.heading,step,.05,a.level,.25,true,a.heading)) a.maneuver=1;
-      else if(permits(a,a.heading+Math.PI,step,.05,a.level,.25,true,a.heading)) a.maneuver=-1;
-      if(a.maneuver) { a.escapeTime=1.56; a.reversing=a.maneuver<0; a.rest=0; }
-      else if(summoned && distance<1+a.radius) { a.touchX=a.x; a.touchZ=a.z; }
-      else { a.touchX=null; destination(a); }
+      if(Math.hypot(a.x-a.checkX,a.z-a.checkZ)>Math.max(.35,a.radius*.6)) a.recoveries=0;
+      a.checkX=a.x; a.checkZ=a.z;
+      // A repeated forward/backward shuffle can return to the same pocket forever.
+      // Commit to an open lateral waypoint with the full swept body clearance.
+      if(++a.recoveries>=2) {
+        for(let i=0;i<16;i++) {
+          const yaw=a.heading+GOLDEN_ANGLE*(i+1);
+          const stride=(.75+a.radius)*(i<8?1.4:.75);
+          if(!permits(a,yaw,stride,.035,a.level,.2,true)) continue;
+          const waypoint=locate(a,yaw,stride);
+          a.touchX=null; a.goalX=waypoint.x; a.goalZ=waypoint.y;
+          a.course=yaw; a.hasCourse=true; a.thinkAt=clock+3.5;
+          a.recoveries=0; a.rest=0; break;
+        }
+      }
+      if(a.recoveries) {
+        const step=.40+a.radius*.37;
+        if(permits(a,a.heading,step,.05,a.level,.25,true,a.heading)) a.maneuver=1;
+        else if(permits(a,a.heading+Math.PI,step,.05,a.level,.25,true,a.heading)) a.maneuver=-1;
+        if(a.maneuver) { a.escapeTime=1.56; a.reversing=a.maneuver<0; a.rest=0; }
+        else if(summoned && distance<1+a.radius) { a.touchX=a.x; a.touchZ=a.z; }
+        else { a.touchX=null; destination(a); }
+      }
     }
     // Translate accepted travel into footfalls, tail waves and hops. Wings continue
     // to beat while hovering; planted feet stop when a passage is occupied.
     const effort=clamp(a.velocity/(a.gait[0]*a.pace),0,1.5);
     const amplitude=a.flies?.56+.43*Math.min(1,effort):Math.min(1,effort);
     a.amplitude=lerp(a.amplitude,amplitude,1-Math.exp(-dt*5.8));
-    a.beat+=dt*a.gait[1]*(a.flies?.61+.42*effort:.036+effort);
+    const travel=a.velocity*dt/a.scale*(a.reversing?-1:1);
+    if(a.flies) {
+      const glide=a.info.movement==='soar' && effort>.62 && Math.abs(a.turnRate)<.66;
+      const pulse=.5+.5*Math.sin(clock*(a.info.form==='sail'?.76:1.48)+a.phase);
+      const power=glide ? THREE.MathUtils.smoothstep(pulse,.24,.68) : 1;
+      a.wingPower=lerp(a.wingPower,power,1-Math.exp(-dt*5.2));
+      a.beat+=dt*a.wingRate*(.65+.35*a.wingPower);
+    } else if (strides[a.info.form] && !a.hops) {
+      // Take small steps around the outside of a pivot even with the body nearly stationary.
+      const pivot=Math.abs(a.heading-a.oldYaw)*a.halfZ/a.scale;
+      const stepPhase=TAU*(travel+Math.sign(travel || 1)*pivot)/a.stride;
+      a.beat+=a.amphibious ? lerp(stepPhase,dt*a.gait[1]*(.036+effort),a.immersion) : stepPhase;
+    } else if (a.info.movement==='slither') a.beat+=travel*4.35;
+    else if(!a.hops) a.beat+=dt*a.gait[1]*(.036+effort);
     let pitch=0,roll=0;
     if(a.flies) {
-      roll=clamp(a.turnRate*effort*.13,-.30,.30);
+      roll=clamp(a.turnRate*effort*(a.info.movement==='hover'?.065:.22),-.44,.44);
+      pitch=clamp(Math.atan2(a.base-a.oldBase,Math.max(.03,a.velocity*dt)),-.24,.24);
     } else if(a.swims) {
       roll=clamp(a.turnRate*effort*.05,-.13,.13);
+      pitch=clamp(Math.atan2(a.base-a.oldBase,Math.max(.018,a.velocity*dt)),-.24,.24);
     } else {
       const ahead=floorAt(a.x+.37*a.cos,a.z-.37*a.sin);
       pitch=clamp(Math.atan2(ahead-a.floor,.37),-.48,.48);
+      const across=floorAt(a.x+.33*a.sin,a.z+.33*a.cos);
+      roll=clamp(-Math.atan2(across-a.floor,.33),-.35,.35);
+      if(a.hops) pitch+=.19*Math.sin(TAU*a.jumpPhase);
     }
     a.y=a.base+verticalMotion(a);
     a.pitch=lerp(a.pitch,pitch,1-Math.exp(-dt*6.2));
@@ -410,8 +745,12 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     return true;
   }
   function update(delta,day) {
+    daylight=day;
     if(scenery.refresh()) for(const a of actors) {
-      if(!a.visible || !obstacleFree(a,a.x,a.z,a.base,a.x,a.z,a.base,a.heading)) {
+      if(a.onSupport && !supportRoom(a,a.x,a.z,a.base,a.heading)) {
+        a.onSupport=false; a.returnIn=8;
+      }
+      if(!a.onSupport && (!a.visible || !obstacleFree(a,a.x,a.z,a.base,a.x,a.z,a.base,a.heading))) {
         clearSpawn(a); a.floor=floorAt(a.x,a.z); a.base=baseHeight(a,a.floor);
         a.y=a.base+verticalMotion(a); a.velocity=0; a.turnRate=0; a.planIn=0; prev(a,true);
       }

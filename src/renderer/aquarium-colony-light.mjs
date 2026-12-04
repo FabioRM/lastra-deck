@@ -15,24 +15,32 @@ function tissueColour(x, z, kind) {
     lerp(lerp(.61,1.10,blue),.94,violet)];
 }
 
-export function colonyLightMap(resources, uniforms) {
+export function colonyLightMap(resources, uniforms, extent) {
   const sources = [];
+  let texture;
   function add(x, z, radius, strength, kind = 'coral') {
-    sources.push({x,z,radius,strength,colour:tissueColour(x,z,kind)});
+    sources.push({x,z,radius,strength,colour:Array.isArray(kind)?kind:tissueColour(x,z,kind)});
   }
-  function bake() {
+  function bake(decorations=[]) {
+    const all=sources.concat(decorations);
     let left=0, right=0, back=0, front=0;
-    for (const {x,z,radius} of sources) {
+    for (const {x,z,radius} of all) {
       left=Math.min(left,x-radius); right=Math.max(right,x+radius);
       back=Math.min(back,z-radius); front=Math.max(front,z+radius);
     }
     // Keep an unlit border for clamped lookups outside the planted area.
     left-=1; right+=1; back-=1; front+=1;
-    const width=sources.length ? Math.min(384,Math.ceil((right-left)*4)) : 1;
-    const height=sources.length ? Math.min(192,Math.ceil((front-back)*4)) : 1;
+    if(extent) ({left,right,back,front}=extent);
+    const width=all.length || extent ? Math.min(384,Math.ceil((right-left)*4)) : 1;
+    const height=all.length || extent ? Math.min(192,Math.ceil((front-back)*4)) : 1;
     const dx=(right-left)/width, dz=(front-back)/height;
-    const pixels=new Uint8Array(width*height*4);
-    for (const {x,z,radius,strength,colour} of sources) {
+    if(texture && (texture.image.width!==width || texture.image.height!==height)) {
+      texture.dispose();
+      texture.image={width,height,data:new Uint8Array(width*height*4)};
+    }
+    const pixels=texture?.image.data ?? new Uint8Array(width*height*4);
+    pixels.fill(0);
+    for (const {x,z,radius,strength,colour} of all) {
       const startX=Math.max(0,Math.floor((x-radius-left)/dx)), endX=Math.min(width,Math.ceil((x+radius-left)/dx));
       const startZ=Math.max(0,Math.floor((z-radius-back)/dz)), endZ=Math.min(height,Math.ceil((z+radius-back)/dz));
       for (let j=startZ;j<endZ;j++) {
@@ -46,11 +54,14 @@ export function colonyLightMap(resources, uniforms) {
         }
       }
     }
-    const texture=resources.keep(new THREE.DataTexture(pixels,width,height));
+    if(!texture) {
+      texture=resources.keep(new THREE.DataTexture(pixels,width,height));
+      uniforms.habitatLightMap={value:texture};
+      uniforms.habitatLightUV={value:new THREE.Vector4()};
+    }
     texture.magFilter=texture.minFilter=THREE.LinearFilter;
     texture.needsUpdate=true;
-    uniforms.habitatLightMap={value:texture};
-    uniforms.habitatLightUV={value:new THREE.Vector4(1/(right-left),1/(front-back),-left/(right-left),-back/(front-back))};
+    uniforms.habitatLightUV.value.set(1/(right-left),1/(front-back),-left/(right-left),-back/(front-back));
   }
   return {add,bake};
 }

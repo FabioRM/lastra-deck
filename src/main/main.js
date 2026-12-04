@@ -3066,6 +3066,17 @@ if (opts.preview) {
   app.on('second-instance', (_event, argv) => {
     if (edgeExit) return;
     const requested = parseArgs(argv);
+    if (!app.isPackaged && process.argv.includes('--live') && win && aquarium) {
+      const habitat = argv.find((arg) => arg.startsWith('--show-habitat='))?.slice('--show-habitat='.length);
+      if (habitat && Object.hasOwn(ENVIRONMENTS, habitat)) {
+        showDeck();
+        void win.webContents.executeJavaScript(`(async () => {
+          await window.lastra.setToolHabitat('environment', ${JSON.stringify(habitat)});
+          await window.lastra.setDeckView('aquarium');
+        })()`).catch((error) => log('Could not show habitat:', error.message));
+        return;
+      }
+    }
     if (requested.reload) {
       reloadFrontend();
       return;

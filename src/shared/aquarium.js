@@ -119,6 +119,7 @@
     feedType: { flakes: 'Floating flakes', pellets: 'Slow-sinking pellets', wafers: 'Bottom wafers' },
     lighting: { solar: 'Follow the sun', schedule: 'Local schedule' },
     motion: { natural: 'Natural movement', gentle: 'Gentle movement', still: 'Still scene' },
+    shadows: { off: 'Off', static: 'Fixed scenery', dynamic: 'Scenery and animals' },
     quality: { eco: 'Economy', balanced: 'Balanced', high: 'High detail' },
   };
   const STOCK_LIMIT = 68;
@@ -150,6 +151,7 @@
     }
     return {
       plant: choose(catalog.plants, value.plant, 'mixed'),
+      texturesEnabled: value.texturesEnabled !== false,
       plants: bounded(value.plants, 0, 100, 67), rocks: bounded(value.rocks, 0, 100, 58),
       seed: Number.isSafeInteger(value.seed) && value.seed >= 0 ? value.seed >>> 0 : 24437,
       stock, decorations: normalizeDecorations(value.decorations ?? catalog.defaultDecorations, catalog.decorations),
@@ -193,6 +195,7 @@
     const brightness = bounded(value.brightness, 35, 145, 100);
     return {
       enabled: value.enabled !== false,
+      texturesEnabled: value.texturesEnabled !== false,
       environment: choose(ENVIRONMENTS, value.environment, 'aquarium'),
       habitats: Object.fromEntries(Object.keys(scenery).map((id) => [id, normalizeHabitat(id, value.habitats?.[id])])),
       preset, stock,
@@ -218,11 +221,15 @@
       spongeDensity: bounded(value.spongeDensity, 0, 100, source.spongeDensity),
       bubbleDensity: bounded(value.bubbleDensity, 0, 100, 41),
       brightness,
+      gamma: Number.isFinite(value.gamma) ? bounded(value.gamma*100,65,160,100)/100 : 1,
       ...normalizeNightLighting(value, brightness),
       portion: bounded(value.portion, 1, 3, 2),
       decorations: normalizeDecorations(value.decorations ?? source.decorations),
       lighting: choose(CHOICES.lighting, value.lighting, 'solar'),
       motion: choose(CHOICES.motion, value.motion, 'natural'),
+      shadows: choose(CHOICES.shadows, value.shadows, value.quality === 'eco' ? 'off' : 'static'),
+      ambientOcclusion: value.ambientOcclusion === true,
+      smartAnimals: value.smartAnimals === true,
       quality: choose(CHOICES.quality, value.quality, 'balanced'),
       dawn: dawn === dusk ? '07:00' : dawn, dusk: dawn === dusk ? '19:00' : dusk,
       bubbles: value.bubbles !== false, touch: value.touch !== false,

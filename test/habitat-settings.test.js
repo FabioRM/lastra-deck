@@ -10,6 +10,53 @@ const { normalizeAquarium, activeHabitat, ENVIRONMENTS, STOCK_LIMIT, DECORATION_
 const { SPECIES } = require('../src/shared/habitat-fauna');
 const scenery = require('../src/shared/habitat-scenery');
 
+test('turning off textures or leaving an environment disposes late arrivals', async () => {
+  const { habitatTextureSwitch } = await import('../src/renderer/habitat-texture-switch.mjs');
+  const loads = [], applied = [], released = [];
+  const control = habitatTextureSwitch(pool => new Promise(resolve => {
+    const id = loads.length;
+    pool.keep({ dispose() { released.push(id); } });
+    loads.push(() => resolve({ id }));
+  }), maps => applied.push(maps.id));
+  const first = control.setEnabled(true);
+  await control.setEnabled(false);
+  const second = control.setEnabled(true);
+  loads[1]();
+  await second;
+  loads[0]();
+  await first;
+  assert.deepEqual(applied,[undefined,1]);
+  assert.deepEqual(released,[0]);
+  await control.setEnabled(false);
+  const last = control.setEnabled(true);
+  control.dispose();
+  loads[2]();
+  await last;
+  assert.deepEqual(released,[0,1,2]);
+  assert.deepEqual(applied,[undefined,1,undefined]);
+});
+
+test('texture choices survive switching, reopening and backing up each environment', (t) => {
+  const directory = tempDir(t, 'lastra-texture-settings-');
+  const file = path.join(directory, 'aquarium.json');
+  const store = new AquariumSettings(file);
+  const ids = Object.keys(ENVIRONMENTS);
+  const expected = new Map(ids.map(id => [id, true]));
+  const read = settings => ids.map(environment => activeHabitat({ ...settings, environment }).texturesEnabled);
+  assert.deepEqual(read(store.current), [...expected.values()]);
+  for (const id of [...ids, ...ids].reverse()) {
+    const settings = store.current;
+    const texturesEnabled = !expected.get(id);
+    expected.set(id, texturesEnabled);
+    const change = id === 'aquarium' ? { texturesEnabled } : {
+      habitats: { ...settings.habitats, [id]: { ...settings.habitats[id], texturesEnabled } },
+    };
+    store.configure({ ...settings, ...change, environment: id });
+    assert.deepEqual(read(new AquariumSettings(file).current), [...expected.values()]);
+    assert.deepEqual(read(readSettings(directory).files['aquarium.json'].settings), [...expected.values()]);
+  }
+});
+
 test('a legacy tank stays selectable alongside five independently editable environments', (t) => {
   const directory = tempDir(t, 'lastra-habitats-');
   const file = path.join(directory, 'aquarium.json');

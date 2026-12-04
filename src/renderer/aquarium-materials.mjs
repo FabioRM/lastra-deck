@@ -39,12 +39,12 @@ const causticShader = /* glsl */`
 
 export function waterLit(resources, uniforms, options, { grain = 'none', sway = 0, nightGlow = false, nightPattern = '', habitatBounce = false } = {}) {
   const material = resources.keep(new THREE.MeshStandardMaterial({ ...options, fog: grain !== 'sand' }));
-  const rockMap=grain==='rock' && Boolean(uniforms.tankRockMap?.value);
-  const sandMap=grain==='sand' && Boolean(uniforms.tankSandMap?.value);
-  const key = `aquarium-surface-${grain}-${sway}-${rockMap || sandMap}-${nightGlow}-${habitatBounce}-${nightPattern}`;
-  material.customProgramCacheKey = () => key;
+  const image = grain === 'rock' ? uniforms.tankRockMap : grain === 'sand' ? uniforms.tankSandMap : null;
+  material.customProgramCacheKey = () => `aquarium-surface-${grain}-${sway}-${Boolean(image?.value)}-${nightGlow}-${habitatBounce}-${nightPattern}`;
   const patternCoordinates = nightPattern ? 'varying vec3 tankLocal; varying vec2 tankUv;' : '';
   material.onBeforeCompile = (shader) => {
+    const rockMap = grain === 'rock' && image?.value;
+    const sandMap = grain === 'sand' && image?.value;
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = /* glsl */`
       uniform float tankTime;

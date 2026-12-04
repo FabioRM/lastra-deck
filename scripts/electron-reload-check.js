@@ -78,6 +78,61 @@ async function checkFocusAndHabitats(deck) {
   await click('pet-tab');
   console.log('Tools habitat choices, both focus entry points, exclusive controls, pause, exit and stop verified.');
 }
+async function checkTextureEditor(editor) {
+  const evaluate = source => editor.webContents.executeJavaScript(source);
+  const form = "document.getElementById('aquarium-preferences')";
+  const toggle = form + ".elements.namedItem('texturesEnabled')";
+  const select = form + ".elements.namedItem('environment')";
+  const choose = id => evaluate(`{ const select = ${select}; select.value='${id}'; select.dispatchEvent(new Event('change', {bubbles:true})); }`);
+  const click = id => evaluate(`document.getElementById('${id}').click()`);
+  await evaluate("document.querySelector('[data-desktop-tab=settings]').click(); document.querySelector('[data-settings-section=aquarium-settings]').click()");
+  await choose('aquarium');
+  assert.equal(await evaluate(toggle + '.checked'), true);
+  const gamma=form+".elements.namedItem('gamma')";
+  const setGamma = value => evaluate(`{ const slider=${gamma}; slider.value=${value}; slider.dispatchEvent(new Event('input',{bubbles:true})); }`);
+  const setEffects=async()=>evaluate(`{
+    const controls=${form}.elements;
+    controls.namedItem('shadows').value='dynamic';
+    controls.namedItem('shadows').dispatchEvent(new Event('input',{bubbles:true}));
+    controls.namedItem('ambientOcclusion').click();
+    controls.namedItem('smartAnimals').click();
+  }`);
+  await setEffects();
+  await setGamma(1.23);
+  await choose('rainforest');
+  assert.equal(await evaluate(gamma+'.valueAsNumber'),1.23);
+  await click('aquarium-gamma-reset');
+  assert.equal(await evaluate(gamma+'.valueAsNumber'),1);
+  await choose('aquarium');
+  await evaluate(toggle + '.click()');
+  await choose('rainforest');
+  assert.equal(await evaluate(toggle + '.checked'), true);
+  await choose('aquarium');
+  assert.equal(await evaluate(toggle + '.checked'), false);
+  await setGamma(1.35);
+  await click('aquarium-discard');
+  await choose('aquarium');
+  assert.equal(await evaluate(toggle + '.checked'), true);
+  assert.equal(await evaluate(gamma+'.valueAsNumber'),1);
+  assert.equal(await evaluate(form+".elements.namedItem('ambientOcclusion').checked"),false);
+  assert.equal(await evaluate(form+".elements.namedItem('smartAnimals').checked"),false);
+  await setEffects();
+  await setGamma(1.18);
+  await evaluate(toggle + '.click()');
+  await click('aquarium-save');
+  const due = Date.now() + 5000;
+  while (await evaluate('lastraEditor.getAquarium().then(settings => settings.texturesEnabled)')) {
+    if (Date.now() >= due) throw new Error('Aquarium texture choice did not persist');
+    await wait(50);
+  }
+  assert.equal(await evaluate('lastraEditor.getAquarium().then(s => s.habitats.rainforest.texturesEnabled)'),true);
+  assert.equal(await evaluate('lastraEditor.getAquarium().then(s => s.gamma)'),1.18);
+  assert.deepEqual(await evaluate('lastraEditor.getAquarium().then(s => [s.shadows,s.ambientOcclusion,s.smartAnimals])'),
+    ['dynamic',true,true]);
+  await evaluate("document.querySelector('[data-desktop-tab=profile]').click()");
+  console.log('Aquarium textures, shared gamma, per-environment drafts, discard and save verified.');
+}
+
 async function check() {
   let deck,editor;
   for (;;) {
@@ -90,6 +145,7 @@ async function check() {
   }
   const field = "document.querySelector('#profile-fields input[type=text]')";
   await checkFocusAndHabitats(deck);
+  await checkTextureEditor(editor);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory,'watchlist.json'),'utf8')), watchlist);
   await editor.webContents.executeJavaScript(`{const input=${field}; input.value='Unsaved draft'; input.dispatchEvent(new Event('input',{bubbles:true}));}`);
   assert.equal(await editor.webContents.executeJavaScript("document.querySelector('#save-state').dataset.state"),'dirty');

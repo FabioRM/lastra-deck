@@ -3,6 +3,18 @@
 {
   const messages = Object.freeze({
     "Environment": "Ambiente",
+    "This space is occupied by another decoration.": "Questo spazio è occupato da un altro arredo.",
+    "Surface textures": "Texture delle superfici",
+    "Cast shadows": "Ombre proiettate",
+    "Fixed scenery": "Elementi fissi",
+    "Scenery and animals": "Elementi fissi e animali",
+    "Ambient occlusion": "Occlusione ambientale",
+    "Smart animal behaviour": "Comportamento smart degli animali",
+    "Reset gamma": "Ripristina gamma",
+    "Grayscale reference": "Scala di grigi di riferimento",
+    "Seasonal solar cycle for {place}.": "Ciclo solare stagionale per {place}.",
+    "The habitat follows the local sunrise and sunset times below.": "L’ambiente segue gli orari locali di alba e tramonto indicati qui sotto.",
+    "Set a location in Feeds → Weather for seasonal daylight. Until then the times below apply.": "Imposta la località in Feed → Meteo per seguire le stagioni. In assenza di una località si applicano gli orari qui sotto.",
     "Displayed habitat": "Habitat visualizzato",
     "World": "Mondo",
     "Time": "Tempo",

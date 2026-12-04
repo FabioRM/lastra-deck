@@ -4,6 +4,31 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { SPECIES, STOCK } = require('../src/shared/habitat-fauna');
 
+test('hoppers travel in the air and hold the landing between jumps', async () => {
+  const { habitatLocomotion } = await import('../src/renderer/habitat-locomotion.mjs');
+  const { seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
+  const actors = [], shape = { x:.47, z:.23, minY:0, maxY:.33, reach:.52, parts:[] };
+  const sim = habitatLocomotion({ actors, random:seededRandom(17), width:12, visibleWidth:() => 12,
+    habitat:'terrarium', floorAt:() => 0, decorations:[], staticObstacles:[] });
+  const info = SPECIES.terrarium.jerboa;
+  sim.start({ info, x:-3, z:0, scale:info.size, heading:0, bank:1 }, shape);
+  sim.attract(4,0);
+  const actor = actors[0];
+  let flights = 0, restingFrames = 0;
+  for (let frame=0; frame<300; frame++) {
+    const phase = actor.jumpPhase, x = actor.x, z = actor.z;
+    sim.update(1/30,1);
+    if (actor.jumpPhase < 1) {
+      assert.ok(actor.y > actor.base);
+      if (phase === 1) flights++;
+    } else if (phase === 1 && actor.jumpWait > 0) {
+      assert.ok(Math.hypot(actor.x-x,actor.z-z) < 1e-8);
+      restingFrames++;
+    }
+  }
+  assert.ok(flights >= 3 && restingFrames >= 6);
+});
+
 async function route(t, habitat, speciesId, obstacle, floor, channelZ, generated=false) {
   const THREE = await import('../node_modules/three/build/three.module.js');
   const { aquariumResources } = await import('../src/renderer/aquarium-materials.mjs');
@@ -143,4 +168,74 @@ test('rendering 30 Hz, 60 Hz and irregular intervals samples the same continuous
   const base=run(Array(15).fill(1/30));
   for(const path of [run(Array(30).fill(1/60)),run([.083,.025,.065,.044,.078,.073,.064,.068])])
     assert.ok(path.every((value,i)=>Math.abs(value-base[i])<1e-5));
+});
+
+test('a resident finds a local way out when every sampled home destination coincides with its feet', async () => {
+  const {habitatLocomotion}=await import('../src/renderer/habitat-locomotion.mjs');
+  const actors=[], info=SPECIES.terrarium.leopardGecko;
+  const sim=habitatLocomotion({actors,random:()=>.5,width:10,visibleWidth:()=>10,habitat:'terrarium',
+    floorAt:()=>0,decorations:[],staticObstacles:[]});
+  sim.start({info,x:0,z:0,scale:1,heading:0,bank:1}, {x:.45,z:.2,minY:0,maxY:.3,reach:.5,parts:[]});
+  let travel=0;
+  for(let i=0;i<600;i++) {
+    sim.update(1/30,1);
+    const a=actors[0];
+    const distance=Math.hypot(a.x-a.oldX,a.z-a.oldZ);
+    assert.ok(distance<.08);
+    travel+=distance;
+  }
+  assert.ok(travel>1.5);
+});
+
+test('smart night-active residents select reachable cover in daylight and explore after dark', async () => {
+  const THREE=await import('../node_modules/three/build/three.module.js');
+  const {habitatLocomotion}=await import('../src/renderer/habitat-locomotion.mjs');
+  const {seededRandom}=await import('../src/renderer/aquarium-materials.mjs');
+  const actors=[], info=SPECIES.terrarium.leopardGecko;
+  const cover=new THREE.Group();
+  cover.position.set(2,0,0);
+  let enabled=true;
+  const sim=habitatLocomotion({actors,random:seededRandom(33),width:12,visibleWidth:()=>12,habitat:'terrarium',
+    floorAt:()=>0,decorations:[cover],staticObstacles:[],smart:()=>enabled});
+  sim.start({info,x:0,z:0,scale:1,heading:0,bank:1}, {x:.47,z:.24,minY:0,maxY:.33,reach:.52,parts:[]});
+  const animal=actors[0];
+  assert.equal(animal.intent,'shelter');
+  let travelled=0;
+  for(let i=0;i<660;i++) {
+    sim.update(1/30,0);
+    travelled+=Math.hypot(animal.x-animal.oldX,animal.z-animal.oldZ);
+  }
+  assert.ok(travelled>2);
+  assert.equal(animal.intent,'explore');
+  enabled=false;
+  sim.attract(-2,1);
+  assert.ok(sim.isAttracted());
+});
+
+test('two flight levels crossing in a flock cannot pin a toucan or a macaw in place', async () => {
+  const THREE=await import('../node_modules/three/build/three.module.js');
+  const {habitatLocomotion}=await import('../src/renderer/habitat-locomotion.mjs');
+  const {seededRandom}=await import('../src/renderer/aquarium-materials.mjs');
+  const random=seededRandom(442), actors=[];
+  const log=new THREE.Mesh(new THREE.BoxGeometry(2.5,1.3,1.3),new THREE.MeshBasicMaterial());
+  log.position.set(-1,.50,0);
+  const sim=habitatLocomotion({actors,random,width:15,visibleWidth:()=>15,habitat:'rainforest',
+    floorAt:()=>0,decorations:[log],staticObstacles:[],smart:()=>true});
+  const flock=['scarletMacaw','blueMacaw','eclectus','sunConure','toco','keelToucan','aracari','woodnymph',
+    'hermitHummer','thorntail','cotinga','pitta'];
+  for(const [i,id] of flock.entries()) {
+    const info=SPECIES.rainforest[id];
+    sim.start({info,x:(i%4-1.5)*2.1,z:(Math.floor(i/4)-1)*1.6,scale:info.size,heading:random()*Math.PI*2,bank:i%2?1:-1},
+      {x:.49,z:.25,minY:0,maxY:.34,reach:.55,parts:[{x:0,hx:.47,hz:.24,minY:0,maxY:.34}]});
+  }
+  const stationary=actors.map(()=>0);
+  for(let frame=0;frame<900;frame++) {
+    sim.update(1/30,1);
+    for(const [i,a] of actors.entries()) {
+      const travel=Math.hypot(a.x-a.oldX,a.z-a.oldZ);
+      stationary[i]=travel<.0005 ? stationary[i]+1 : 0;
+      assert.ok(stationary[i]<300,flock[i]+' remained stationary for 10 seconds');
+    }
+  }
+  log.geometry.dispose(); log.material.dispose();
 });

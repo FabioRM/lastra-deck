@@ -153,6 +153,7 @@
         if (!isCurrent()) return;
         scene = await create(canvas, settings, isCurrent, { editable });
         scene?.configure(settings);
+        if (scene) refreshTextures();
         scene?.setCamera?.(camera);
         if (placement) scene?.previewDecoration?.(placement.index, placement.item);
         if (decorationIndex !== null) scene?.highlightDecoration?.(decorationIndex);
@@ -177,7 +178,15 @@
         clearFailure();
       } else if (changedMotion) stop();
       scene?.configure(updated);
+      if (scene) refreshTextures();
       start();
+    }
+
+    function refreshTextures() {
+      const owner = scene;
+      owner.setTextures(settings.texturesEnabled).then(() => {
+        if (scene === owner) requestPaint();
+      }).catch((error) => { if (scene === owner) console.warn('Could not update habitat textures.', error); });
     }
 
     function labelCanvas() {

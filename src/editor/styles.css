@@ -533,6 +533,8 @@ main {
 }
 #aquarium-preview-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 #aquarium-preview-light-controls { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+#habitat-gray-scale { display:flex; height:12px; margin-block:10px; border:1px solid var(--border); }
+#habitat-gray-scale span { flex:1; }
 #aquarium-preview-light-controls button { min-height: 32px; padding: 3px 8px; font-size: .85rem; }
 #aquarium-preview-light-controls button[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); background: var(--selected-surface); }
 #aquarium-preview-tank {

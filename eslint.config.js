@@ -41,7 +41,7 @@ module.exports = [
     languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.node } },
   },
   {
-    files: ['src/renderer/**/*.mjs'],
+    files: ['src/renderer/**/*.mjs', 'src/editor/**/*.mjs'],
     languageOptions: { sourceType: 'module', globals: globals.browser },
   },
   {

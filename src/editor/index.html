@@ -169,6 +169,7 @@
             <button type="button" data-aquarium-camera="reset" class="quiet">Reset view</button>
             <button id="aquarium-preview-feeding" type="button" class="quiet" hidden>Feed the aquarium</button>
           </div>
+          <div id="habitat-gray-scale" role="img" aria-label="Grayscale reference"></div>
           <p id="aquarium-preview-help" class="muted">Drag a decoration to move it. Drag the background or use the arrow keys to rotate. Scroll or use − and + to zoom.</p>
         </aside>
         <div id="aquarium-controls" data-settings-scroll>
@@ -187,6 +188,10 @@
           <section class="deck-settings-card aquarium-wide" aria-labelledby="aquarium-environment-heading">
             <h3 id="aquarium-environment-heading">Environment</h3>
             <label class="field">Displayed habitat<select name="environment"></select></label>
+            <label class="check"><input name="texturesEnabled" type="checkbox">Surface textures</label>
+            <label class="field"><span>Gamma <output data-aquarium-range="gamma"></output></span>
+              <input name="gamma" type="range" min="0.65" max="1.60" step="0.01"></label>
+            <button type="button" class="quiet" id="aquarium-gamma-reset">Reset gamma</button>
             <label class="check"><input name="enabled" type="checkbox">Show Aquarium in the view switcher</label>
           </section>
           <section class="deck-settings-card aquarium-wide" aria-labelledby="aquarium-preset-heading" data-aquatic>
@@ -289,7 +294,7 @@
           <section class="deck-settings-card" aria-labelledby="aquarium-light-heading">
             <h3 id="aquarium-light-heading" tabindex="-1">Circadian lighting</h3>
             <label class="field">Light cycle<select name="lighting" aria-describedby="aquarium-light-help"></select></label>
-            <p id="aquarium-light-help" class="muted">The solar cycle uses the location in Feeds → Weather, or the local times below when no location is set.</p>
+            <p id="aquarium-light-help" class="muted"></p>
             <div class="aquarium-options">
               <label class="field">Light colour<select name="lightTone"></select></label>
               <label class="field"><span>Day brightness <output data-aquarium-range="brightness"></output></span>
@@ -314,6 +319,9 @@
               <label class="field">Movement<select name="motion"></select></label>
               <label class="field">Render quality<select name="quality"></select></label>
             </div>
+            <label class="field">Cast shadows<select name="shadows"></select></label>
+            <label class="check"><input name="ambientOcclusion" type="checkbox">Ambient occlusion</label>
+            <label class="check"><input name="smartAnimals" type="checkbox">Smart animal behaviour</label>
             <label class="check" data-aquatic><input name="bubbles" type="checkbox">Show rising bubbles</label>
             <div class="aquarium-options" data-aquatic>
               <label class="field">Bubble pattern<select name="bubblePattern"></select></label>

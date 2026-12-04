@@ -63,7 +63,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   const facing = new THREE.Vector3();
   const beforeMove = new THREE.Vector3();
   const claims = new Set();
-  let time = 0;
+  let time = 0, daylight = 1;
+  const preferred = new THREE.Vector3();
 
   function isAvailable(piece) {
     if (claims.has(piece)) return false;
@@ -132,13 +133,30 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   }
 
   function nextGoal(fish) {
+    const deciding=options.smart?.() && fish.mesh.visible;
+    let score=-Infinity;
     for (let attempt=0; attempt<LANES.length; attempt++) {
       const period = fish.behaviour.patrol;
       if (period && fish.visits++ % period >= 2) positionNearHome(fish.goal,fish,fish.visits);
       else lane(fish.goal,fish,fish.lane++);
-      if (openPosition(fish.goal,fish)) return;
+      if (!openPosition(fish.goal,fish)) continue;
+      if (!deciding) return;
+      const goal=fish.goal;
+      let value=0;
+      for(const other of actors) {
+        if(other===fish || !other.mesh.visible) continue;
+        value-=2.2/(.4+goal.distanceToSquared(other.mesh.position));
+      }
+      const clearCourse=free(fish.mesh.position,goal,fish);
+      value+=clearCourse?1:0;
+      if(fish.home.size && (daylight<.4 || fish.behaviour.patrol)) {
+        value-=.12*Math.hypot(goal.x-fish.home.x,goal.z-fish.home.z);
+      }
+      value+=Math.min(1,goal.distanceTo(fish.mesh.position)/4);
+      if(value>score) {score=value;preferred.copy(goal);}
+      if(attempt>=4) break;
     }
-    fish.goal.copy(fish.mesh.position);
+    fish.goal.copy(score>-Infinity ? preferred : fish.mesh.position);
   }
 
   function contactClear(fish, contact) {
@@ -168,6 +186,11 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     nextGoal(fish);
     if (!fish.leader) fish.heading.subVectors(fish.goal,position).normalize();
     fish.mesh.rotation.set(0,-Math.atan2(fish.heading.z,fish.heading.x),0,'YZX');
+    placeNearby(fish);
+  }
+
+  function placeNearby(fish) {
+    const position=fish.mesh.position;
     const origin=position.clone();
     let placed=spawnPosition(fish,position);
     for (let i=0; !placed && i<48; i++) {
@@ -192,6 +215,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       placed=spawnPosition(fish,position);
     }
     fish.mesh.visible=placed;
+    fish.retryAt=time+2.7+fish.phase*.3;
     fish.checkpoint.copy(position);
   }
 
@@ -347,7 +371,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     }
     const bottom=fish.behaviour.bed !== undefined;
     if (fish.piece && (!feeding || fish.piece.eaten || fish.piece.age>21 || time>fish.pursueUntil
-      || (!bottom && (fish.piece.grounded || fish.piece.y-fish.piece.bed<.62)))) releaseFood(fish,true);
+      || (!bottom && fish.piece.y-fish.piece.bed<.62))) releaseFood(fish,true);
     if (feeding && time>=fish.escapeUntil && fish.seek<=0 && !fish.pause && !fish.piece) {
       fish.seek=.26+(fish.index%4)*.047;
       if (fish.missedPiece && (fish.missedPiece.eaten || fish.missedAt.distanceToSquared(fish.missedPiece)>1)) {
@@ -660,12 +684,16 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
 
   function tick(delta, day) {
     time+=delta;
+    daylight=day;
     const feeding=food.active();
     for (const fish of actors) {
       fish.previousCenter.copy(fish.contact.center);
     }
     for (const fish of actors) {
-      if (!fish.mesh.visible) continue;
+      if (!fish.mesh.visible) {
+        if (time>=fish.retryAt) spawn(fish);
+        if (!fish.mesh.visible) continue;
+      }
       watchProgress(fish,delta);
       setTarget(fish,feeding,delta,day);
       beforeMove.copy(fish.mesh.position);
@@ -705,7 +733,18 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     }
   }
 
+  let revision=obstacles?.revision;
   function draw(delta, day) {
+    if(revision!==obstacles?.revision) {
+      revision=obstacles.revision;
+      for(const fish of actors) {
+        if(fish.mesh.visible && clearContact(fish.contact,fish.contact.center)) continue;
+        releaseFood(fish);
+        placeNearby(fish);
+        fish.velocity.set(0,0,0);
+        fish.checkpointAge=0; fish.reroute=0;
+      }
+    }
     const seconds=Math.min(delta,.12);
     if (seconds<=0) return;
     const steps=Math.ceil(seconds/(1/30));

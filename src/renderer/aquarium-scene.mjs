@@ -7,7 +7,11 @@ import { makeFish } from './aquarium-fish.mjs';
 import { makeInhabitants } from './aquarium-inhabitants.mjs';
 import { createFoodSimulation, makeFood } from './aquarium-feeding.mjs';
 import { makeDecorations } from './aquarium-decorations.mjs';
-import { loadAquariumTextures } from './aquarium-textures.mjs';
+import { loadAquariumTextures, loadBoulderGeometry } from './aquarium-textures.mjs';
+import { habitatTextureSwitch } from './habitat-texture-switch.mjs';
+import { movingHabitatLights } from './habitat-local-light.mjs';
+import { habitatShadows } from './habitat-shadows.mjs';
+import { habitatSkylight } from './habitat-skylight.mjs';
 import { makeTurtles } from './aquarium-turtles.mjs';
 import { aquariumObstacles } from './aquarium-obstacles.mjs';
 import { habitatPlacement, habitatViewport } from './habitat-viewport.mjs';
@@ -18,14 +22,7 @@ const DEPTHS = { shallow: { lens: 33, eye: 4.1, aim: 3.05, waterline: 6.8 },
   deep: { lens: 39, eye: 4.03, aim: 3.31, waterline: 8.15 } };
 const EYE_Z = 17.5;
 
-function configureShadows(renderer, light, width, quality) {
-  if (quality === 'eco') return;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
-  light.castShadow = true;
-  light.shadow.mapSize.setScalar(quality === 'high' ? 2048 : 1024);
+function fitSunShadow(light, width) {
   light.shadow.radius = 2.6;
   light.shadow.normalBias = .055;
   light.shadow.bias = -.0005;
@@ -69,7 +66,7 @@ function surfaceRipple(scene, resources) {
 
 export async function createAquarium(canvas, settings, isCurrent = () => true, { editable = false } = {}) {
   const resources = aquariumResources();
-  const textures = await loadAquariumTextures(resources,settings.quality);
+  const textures = { boulderGeometry: await loadBoulderGeometry(resources) };
   if (!isCurrent()) {
     resources.dispose();
     return null;
@@ -98,6 +95,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const daylight = new THREE.Color(LIGHT_TONES[settings.lightTone]), moonlight = new THREE.Color('#b1d2f7'), evening = new THREE.Color('#ffd29b');
   const dayFloor = new THREE.Color('#92c2c6'), nightFloor = new THREE.Color('#7299b6');
   const water = WATERS[settings.water];
+  habitatSkylight(scene,renderer,resources,'#8fbac3',water.deep,.05);
   const dayFog = new THREE.Color(water.deep), darkFog = new THREE.Color(water.dark).lerp(dayFog,.32);
   const reefFog = new THREE.Color('#102344'), reefMoon = new THREE.Color('#7caee7'), reefRim = new THREE.Color('#7770ff');
   const dayRim = new THREE.Color('#319eb7');
@@ -123,28 +121,41 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const visibleWidth = (z) => Math.max(.7,(EYE_Z-z)*slope);
   const width = visibleWidth(0);
   const parallax = Math.min(.74,width*.052);
-  configureShadows(renderer,sun,width,settings.quality);
+  fitSunShadow(sun,width);
+  let appearance = settings;
+  const smart = () => appearance.smartAnimals;
   const obstacles = aquariumObstacles();
+  const firstScenery=scene.children.length;
   const habitat = makeHabitat(scene,resources,uniforms,settings,seededRandom(settings.seed),visibleWidth,textures,obstacles);
   const { vents, nodes: decorations } = makeDecorations(scene,resources,uniforms,floorAt,width,settings.decorations,
-    seededRandom(settings.seed ^ 72289),settings.quality,obstacles);
+    seededRandom(settings.seed ^ 72289),settings.quality,obstacles,editable);
   const placement = habitatPlacement({ editable, canvas, scene, camera, target, decorations, items: settings.decorations,
-    width, floorAt, resources, renderer });
-  const food = createFoodSimulation({ random: seededRandom(settings.seed ^ 31071), floor: floorAt, flow });
+    width, floorAt, resources, renderer, shadeDecorations:node=>obstacles.refresh(node) });
+  const food = createFoodSimulation({ random: seededRandom(settings.seed ^ 31071), floor: floorAt, flow, obstacles });
+  for(const root of scene.children.slice(firstScenery)) root.traverse(node=>{
+    if(node.material?.isMeshStandardMaterial && !node.material.transparent && node.material.name!=='Substrate') {
+      node.castShadow=true;
+    }
+  });
   const firstSwimmer=scene.children.length;
   const visitors=[], swimmingContacts=new Map();
+  const emitters=[];
   const animateFish = makeFish(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 82717),width,habitat,food,
-    { visibleWidth, waterline:depth.waterline, obstacles, visitors, swimmingContacts });
+    { visibleWidth, waterline:depth.waterline, obstacles, smart, visitors, swimmingContacts, emitters });
+  const fishLights=movingHabitatLights(scene,emitters,settings.quality==='eco'?1:2);
   const animateTurtles = makeTurtles(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 8139),visibleWidth,
-    { visitors, swimmingContacts });
+    { visitors, swimmingContacts, obstacles, smart, waterline:depth.waterline });
   animateTurtles(0,1);
   const swimmers=scene.children.slice(firstSwimmer);
   const animateInhabitants = makeInhabitants(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 52773),width,habitat,food,
-    { obstacles, visibleWidth, waterline:depth.waterline, swimmers, current:flow, visitors, swimmingContacts });
+    { smart, obstacles, visibleWidth, waterline:depth.waterline, swimmers, current:flow, visitors, swimmingContacts });
+  const residents = scene.children.slice(firstSwimmer);
+  const shadows = habitatShadows(renderer, scene, sun, resources, settings.quality, residents);
+  shadows.configure(settings.shadows);
   const paintFood = makeFood(scene,resources,uniforms,food);
   const sizeParticles = makeWaterParticles(scene,resources,uniforms,seededRandom(settings.seed ^ 19753),settings,width,vents,floorAt);
   const { ripple, strength } = surfaceRipple(scene,resources);
-  if (renderer.shadowMap.enabled) scene.traverse((node)=>{
+  scene.traverse((node)=>{
     if (node.isMesh && node.material.isMeshStandardMaterial) node.receiveShadow=true;
   });
   const ray = new THREE.Raycaster();
@@ -156,15 +167,25 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const targetStep = new THREE.Vector3();
   let previousSample;
   let light = 1;
-  let appearance = settings;
   const resize = habitatViewport(canvas, renderer, camera, bloom, settings.quality, (w, h) => {
     backdrop.resize(camera.aspect, w, h);
     sizeParticles(h);
   });
 
+  const texturesControl = habitatTextureSwitch(pool => loadAquariumTextures(pool, settings.quality), maps => {
+    uniforms.tankRockMap.value = maps.rock ?? null;
+    uniforms.tankSandMap.value = maps.sand ?? null;
+    const materials = new Set();
+    scene.traverse(node => { if (node.material?.isMeshStandardMaterial) materials.add(node.material); });
+    for (const material of materials) {
+      if (material.name === 'Substrate') material.normalMap = maps.sandNormal ?? null;
+      if (material.name === 'Coastal boulders') material.map = maps.boulderMap ?? null;
+      material.needsUpdate = true;
+    }
+  });
   return {
-    ratio,
-    configure(value) { appearance = value; daylight.set(LIGHT_TONES[value.lightTone]); },
+    ratio, setTextures: texturesControl.setEnabled,
+    configure(value) { appearance = value; shadows.configure(value.shadows); daylight.set(LIGHT_TONES[value.lightTone]); },
     ...placement,
     isFeeding: food.active,
     setLight({ day, twilight, moon = .6 }, lighting = appearance) {
@@ -176,6 +197,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       const emission=lighting.nightBioluminescence === false ? 0 : night*lighting.glowIntensity/100;
       const adaptation=Math.min(1,emission);
       uniforms.tankNight.value=emission;
+      scene.environmentIntensity=(.030+.24*day)*brightness;
       uniforms.tankLight.value=.12+day*.88;
       sky.color.copy(moonlight).lerp(daylight,day).lerp(evening,twilight*.21).lerp(reefMoon,adaptation*.70);
       sky.groundColor.copy(nightFloor).lerp(dayFloor,day);
@@ -251,13 +273,16 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
         camera.lookAt(target);
       }
       paintFood();
-      if (uniforms.tankNight.value > 0) bloom.draw(scene,camera,uniforms.tankNight.value);
-      else renderer.render(scene,camera);
-      if (measuring) return {simulationMs,reversals};
+      fishLights(delta,uniforms.tankNight.value);
+      shadows.update(delta);
+      const geometry=bloom.draw(scene,camera,uniforms.tankNight.value,appearance.gamma,measuring,appearance.ambientOcclusion);
+      if (measuring) return {simulationMs,reversals,geometry};
     },
     dispose() {
+      texturesControl.dispose();
       scene.traverse((object) => { if (object.isInstancedMesh) object.dispose(); });
       resources.dispose();
+      scene.children.forEach(node=>{if(node.isPointLight) node.shadow.dispose();});
       sun.shadow.dispose();
       // A rebuilt scene reuses this canvas and its WebGL context, including pixel-store state.
       renderer.resetState();

@@ -3,6 +3,7 @@ import { placeInstances, placeMesh, seededRandom, waterLit } from './aquarium-ma
 import { makeSeaweed, makeSponges } from './aquarium-growth.mjs';
 import { HABITAT_LIGHT } from './aquarium-habitat-light.mjs';
 import { colonyLightMap } from './aquarium-colony-light.mjs';
+import { habitatRidge } from './habitat-ridges.mjs';
 
 const BEDS = {
   aragonite: { sand: '#cbb79a', rock: '#737c6c', pebbles: ['#a5a391', '#778e85', '#e0c5a3', '#697572', '#8c8277'] },
@@ -99,14 +100,19 @@ export function makeHabitat(scene, resources, uniforms, settings, random, visibl
   const bed = BEDS[settings.substrate];
   const bounce = colonyLightMap(resources,uniforms);
   const ridges = landforms(settings, random, visibleWidth);
+  if(settings.rocks) habitatRidge(scene,resources,{width:visibleWidth(-30)*1.35,z:-33,
+    height:(settings.layout==='canyon'?5.8:3.35)*settings.rocks/100,depth:3.6,
+    opening:settings.layout==='bank'?-.40:.14,color:bed.rock,accent:bed.sand,
+    random:seededRandom(settings.seed^6851),quality:settings.quality});
   const sand = resources.keep(new THREE.PlaneGeometry(Math.max(105,visibleWidth(-35)*2.45),87,183,127));
   sand.rotateX(-Math.PI/2).translate(0, 0, -29);
   const vertex = sand.attributes.position;
   for (let i=0; i<vertex.count; i++) vertex.setY(i, floorAt(vertex.getX(i), vertex.getZ(i)));
   sand.computeVertexNormals();
-  const sandMaterial = waterLit(resources, uniforms, { color:bed.sand, roughness:.93, normalMap:textures.sandNormal,
+  const sandMaterial = waterLit(resources, uniforms, { color:bed.sand, roughness:.93, normalMap:textures.sandNormal ?? null,
     normalScale:new THREE.Vector2(.39,.39) }, { grain:'sand', nightPattern:HABITAT_LIGHT.sand, habitatBounce:true });
   placeMesh(scene,sand,sandMaterial,0,0,0);
+  sandMaterial.name = 'Substrate';
 
   const stoneMaterial = waterLit(resources, uniforms, { color: '#ffffff', roughness: .95 },
     { grain: 'rock', nightPattern: HABITAT_LIGHT.stone, habitatBounce:true });
@@ -115,7 +121,7 @@ export function makeHabitat(scene, resources, uniforms, settings, random, visibl
     scale:[size*1.28,size*.89,1], rotation:[-Math.PI/2,0,0] });
   for (const { x, z, size, plane } of settings.rocks ? ridges : []) {
     const mound = plane === 'front' ? .81 : settings.layout === 'canyon' || settings.layout === 'shelf' ? .94 : .73;
-    if (plane==='front' && ['mixed','coastal'].includes(settings.rockStyle) && textures.boulderGeometry && textures.boulderMap) {
+    if (plane==='front' && ['mixed','coastal'].includes(settings.rockStyle) && textures.boulderGeometry) {
       scanned.push({ position:[x,floorAt(x,z)-size*.24,z],scale:[size*1.26,size*1.09,size*.92],
         rotation:[(random()-.5)*.31,random()*6.28,(random()-.5)*.29],
         color:settings.substrate==='silt' ? '#aaa18a' : settings.substrate==='basalt' ? '#b5b9ae' : '#d9d6bf' });
@@ -165,9 +171,10 @@ export function makeHabitat(scene, resources, uniforms, settings, random, visibl
     obstacles.add(rocks);
   }
   if (scanned.length) {
-    const scannedMaterial=waterLit(resources,uniforms,{color:'#fff',map:textures.boulderMap,roughness:.94},
+    const scannedMaterial=waterLit(resources,uniforms,{color:'#fff',map:textures.boulderMap ?? null,roughness:.94},
       {nightPattern:HABITAT_LIGHT.stone,habitatBounce:true});
     const rocks = placeInstances(scene,textures.boulderGeometry,scannedMaterial,scanned);
+    scannedMaterial.name = 'Coastal boulders';
     rocks.castShadow=true;
     obstacles.add(rocks);
   }

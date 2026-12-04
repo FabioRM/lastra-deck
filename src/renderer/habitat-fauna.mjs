@@ -2,19 +2,23 @@ import * as THREE from '../../node_modules/three/build/three.module.js';
 import { makeHabitatAnimalGeometry } from './habitat-animal-geometry.mjs';
 import { shadeAnimalSurface } from './habitat-animal-surface.mjs';
 import { bodyFootprint, habitatLocomotion } from './habitat-locomotion.mjs';
+import { habitatSupports } from './habitat-supports.mjs';
 
-function animalMaterial(resources) {
+const animationStyles={crab:1,turtle:2,newt:3,fish:4,catfish:4,shrimp:5,orb:6,petal:7,hummingbird:8,firefly:10};
+
+function animalMaterial(resources, habitat) {
   const night={value:0};
   const material=resources.keep(new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,
     roughness:.74,metalness:.035}));
+  if (habitat === 'alien') material.defines = {ALIEN_PIGMENT: 1};
   material.onBeforeCompile=(shader)=>{
     shader.uniforms.habitatGlow=night;
     shader.vertexShader=shader.vertexShader.replace('#include <common>', /* glsl */`
       #include <common>
       attribute vec4 habitatJoint;
       attribute vec2 habitatDetail;
-      attribute vec2 habitatBeat;
-      attribute vec3 habitatKnee;
+      attribute vec4 habitatBeat;
+      attribute vec4 habitatAction;
       varying float animalGlowMask;
       mat2 habitatTurn(float a) { return mat2(cos(a),sin(a),-sin(a),cos(a)); }
       vec3 poseAnimal(vec3 p, vec3 origin, bool normalOnly) {
@@ -24,34 +28,100 @@ function animalMaterial(resources) {
         float phase=habitatDetail.x;
         vec3 q=p-origin;
         if(kind==1. || kind==7.) {
-          float stride=beat+phase;
-          if(kind==7.) {
-            vec3 knee=normalOnly ? vec3(0.) : habitatKnee-origin;
-            q.xy=knee.xy+habitatTurn(-.48*smoothstep(-.16,.93,cos(stride))*gait)*(q.xy-knee.xy);
-          }
-          q.xy=habitatTurn(sin(stride)*gait*.35)*q.xy;
-          if (!normalOnly) {
-            float ankle=1.-smoothstep(.07,.22,position.y);
-            float lift=.065*smoothstep(.04,.93,cos(stride))*gait;
-            q.y=max(q.y,ankle*lift+.008-origin.y);
+          // A linear stance cancels forward body travel at the sole. The foot
+          // returns on a shorter lifted arc while the other feet bear the load.
+          float cycle=fract((beat+phase)/6.2831853);
+          float stance=.62, swing=clamp((cycle-stance)/(1.-stance),0.,1.);
+          float stepX=cycle<stance ? stance*.5-cycle : stance*(smoothstep(0.,1.,swing)-.5);
+          float lift=sin(3.14159265*swing);
+          float reach=habitatBeat.z, hip=habitatJoint.z;
+          float weight=1.-smoothstep(.055,max(.09,hip),position.y);
+          if (reach<0.) {
+            float flight=fract(beat/6.2831853);
+            float hind=step(habitatJoint.y,0.);
+            float extension=sin(3.14159265*min(1.,flight*1.7));
+            float brace=sin(3.14159265*clamp((flight-.42)/.58,0.,1.));
+            q.xy=habitatTurn(-hind*.92*extension+(1.-hind)*.39*brace)*q.xy;
+            if(!normalOnly && kind==7.) q.x-=hind*.14*extension*weight;
+          } else if (!normalOnly) {
+            float contact=reach*stepX*weight;
+            float immersed=habitatAction.y;
+            if(habitatAction.x==1.) q.z+=contact;
+            else q.x+=contact*(1.-immersed);
+            q.y+=reach*.22*lift*lift*weight*min(1.,gait*3.)*(1.-immersed);
+            if(immersed>0.) {
+              float side=sign(habitatJoint.w);
+              q.xz=habitatTurn(side*immersed*gait*.68*sin(beat+phase))*q.xz;
+              q.y+=.04*weight*immersed*(1.+cos(beat+phase));
+            }
+          } else {
+            q.y+=q.x*reach*stepX/max(.10,hip)*sin(3.14159*weight);
           }
         } else if(kind==2.) {
           // The wingtip lags the shoulder and cups on the recovery stroke.
           float outer=smoothstep(.16,.88,abs(position.z-habitatJoint.w));
-          float stroke=phase*(.13+.85*sin(beat-outer*.52)-.13*outer*cos(beat));
-          q.zy=habitatTurn(stroke)*q.zy;
+          float power=habitatAction.w;
+          float stroke=phase*(.10+power*(.90*sin(beat-outer*.52)-.13*outer*cos(beat)));
+          if(habitatAction.x==7.) {
+            // A flexible ray-like membrane carries an undulation to its trailing edge.
+            stroke=phase*(.13+.48*sin(beat-1.6*outer+position.x*2.7));
+          }
+          if(habitatAction.x==8.) {
+            // Hummingbird sweep lies largely in the horizontal plane. The
+            // membrane pitches at reversal while the trunk can hold position.
+            q.xz=habitatTurn(phase*.84*sin(beat-.18*outer))*q.xz;
+            q.xy=habitatTurn(.39*cos(beat))*q.xy;
+            stroke*=.32;
+          }
+          float fold=habitatAction.z;
+          q.zy=habitatTurn(mix(stroke,.29*phase,fold))*q.zy;
+          q.xz=habitatTurn(phase*1.14*fold)*q.xz;
+          q.z*=1.-.41*fold;
         } else if(kind==3.) {
           float distal=smoothstep(.01,.63,abs(position.x-habitatJoint.y));
-          q.xz=habitatTurn(.27*distal*sin(beat*.66-distal*.62)*gait)*q.xz;
+          float trail=-habitatBeat.w*.23*distal+.16*sin(beat-distal*1.7)*gait;
+          q.xz=habitatTurn(distal*trail)*q.xz;
         } else if(kind==4.) {
-          float amplitude=(.025+.075*(1.-smoothstep(-1.1,.98,position.x)))*gait;
+          float amplitude=(.045+.15*(1.-smoothstep(-1.1,.98,position.x)))*gait;
           float wave=beat+4.35*position.x;
-          if(normalOnly) q.x-=amplitude*4.35*cos(wave)*q.z;
+          if(habitatAction.x==9.) {
+            // Sidewinding lifts successive sections out of contact with the sand.
+            // In the contact phase the cross-body stroke opposes sideways travel.
+            float width=.23*gait, rise=.15*gait;
+            if(normalOnly) q.x-=4.35*(-width*cos(wave)*q.z+rise*sin(wave)*q.y);
+            else {
+              q.z-=width*sin(wave);
+              q.y+=rise*max(0.,.77-cos(wave));
+            }
+          } else if(normalOnly) q.x-=amplitude*4.35*cos(wave)*q.z;
           else q.z+=amplitude*sin(wave);
         } else if(kind==5.) {
           q.yz=habitatTurn(.16*sin(beat*.81+phase))*q.yz;
         } else if(kind==6.) {
           q.xz=habitatTurn(.39*sin(beat+phase))*q.xz;
+        } else if(kind==8. && !normalOnly) {
+          // Contraction travels along the soft foot under a rigid gastropod shell.
+          float sole=1.-smoothstep(.06,.21,position.y);
+          q.x+=.028*sole*sin(beat*2.+position.x*11.)*gait;
+          q.y+=.009*sole*(1.+cos(beat*2.+position.x*11.))*gait;
+        } else if(kind==9.) {
+          q.xy=habitatTurn(-1.03*(1.-habitatAction.z))*q.xy;
+        }
+        if(habitatAction.x==3. || habitatAction.x==4.) {
+          // A moving wave bends the posterior body and its attached tail and fins together.
+          float rear=1.-smoothstep(-.78,.24,position.x);
+          float wave=beat+position.x*5.;
+          float bend=rear*habitatAction.y*gait;
+          if(normalOnly) q.x-=.60*bend*cos(wave)*q.z;
+          else q.z+=.12*bend*sin(wave);
+        }
+        if(habitatAction.x==6.) {
+          float pulse=.5+.5*cos(beat);
+          if(!normalOnly) {
+            vec3 center=vec3(0.,.43,0.);
+            vec3 delta=position-center;
+            q+=delta*vec3(.060,-.082,.060)*pulse;
+          }
         }
         return q+origin;
       }
@@ -62,6 +132,7 @@ function animalMaterial(resources) {
       #include <begin_vertex>
       transformed=poseAnimal(transformed,habitatJoint.yzw,false);
       animalGlowMask=habitatDetail.y*(.90+.10*sin(habitatBeat.x*.42+position.x*2.7));
+      if(habitatAction.x==10. || habitatAction.x==6.) animalGlowMask*=habitatAction.y;
     `);
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>', /* glsl */`
       #include <common>
@@ -70,7 +141,15 @@ function animalMaterial(resources) {
     `).replace('#include <emissivemap_fragment>', /* glsl */`
       #include <emissivemap_fragment>
       vec3 luminousPigment=mix(vec3(.25,.79,.64),sqrt(max(diffuseColor.rgb,vec3(0.))),.72);
-      totalEmissiveRadiance+=luminousPigment*animalGlowMask*habitatGlow*2.3;
+      #ifdef ALIEN_PIGMENT
+        // Photophores embedded in the tissue, with softer emission toward the limb.
+        float grain=coatNoise(coatPoint.xy*18.+coatPoint.z*8.);
+        float facing=abs(dot(normal,normalize(vViewPosition)));
+        float tissueLight=(.62+.38*grain)*(.38+.62*sqrt(facing));
+        totalEmissiveRadiance+=sqrt(max(diffuseColor.rgb,vec3(0.)))*animalGlowMask*habitatGlow*1.95*tissueLight;
+      #else
+        totalEmissiveRadiance+=luminousPigment*animalGlowMask*habitatGlow*2.3;
+      #endif
     `);
     shadeAnimalSurface(shader);
   };
@@ -78,7 +157,7 @@ function animalMaterial(resources) {
 }
 
 function contactShadows(scene,resources,actors) {
-  const grounded=actors.filter(actor=>!actor.flies && actor.movement!=='swim');
+  const grounded=actors.filter(actor=>!actor.flies && (actor.movement!=='swim' || actor.amphibious));
   if(!grounded.length) return null;
   const quad=resources.keep(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2));
   const material=resources.keep(new THREE.MeshBasicMaterial({color:'#272026',transparent:true,opacity:.32,depthWrite:false,
@@ -99,10 +178,11 @@ function contactShadows(scene,resources,actors) {
 
 export function makeHabitatFauna({scene,resources,habitat,species=globalThis.LastraHabitatFauna?.SPECIES[habitat],
   stock,width,visibleWidth=(z)=>width*THREE.MathUtils.clamp((17.5-z)/17.5,.57,1.65),floorAt,random,
-  quality='balanced',channelZ,waterLevel=.38,decorations=[],staticObstacles=[]}) {
-  const {material,night}=animalMaterial(resources);
+  quality='balanced',channelZ,waterLevel=.38,decorations=[],staticObstacles=[],smart,onContact}) {
+  const {material,night}=animalMaterial(resources,habitat);
   const actors=[],batches=[],pose=new THREE.Object3D();
-  const movement=habitatLocomotion({actors,random,width,visibleWidth,habitat,channelZ,waterLevel,floorAt,decorations,staticObstacles});
+  const supports=habitatSupports(staticObstacles,visibleWidth,floorAt);
+  const movement=habitatLocomotion({actors,random,width,visibleWidth,habitat,channelZ,waterLevel,floorAt,decorations,staticObstacles,onContact,supports,smart});
   const total=Object.values(stock).reduce((sum,n)=>sum+(Number.isInteger(n) && n>0?n:0),0);
   // Stratify the initial population across the panorama; species still share the full territory.
   const territories=Array.from({length:total},(_,i)=>(i+.12+random()*.76)/total);
@@ -115,7 +195,10 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
     if(!info || !Number.isInteger(count) || count<=0) continue;
     const n=Math.min(count,info.max), geometry=makeHabitatAnimalGeometry(resources,info,quality);
     const shape=bodyFootprint(geometry);
-    const beats=new THREE.InstancedBufferAttribute(new Float32Array(n*2),2);
+    const beats=new THREE.InstancedBufferAttribute(new Float32Array(n*4),4);
+    const actions=new THREE.InstancedBufferAttribute(new Float32Array(n*4),4);
+    actions.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('habitatAction',actions);
     beats.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('habitatBeat',beats);
     const mesh=new THREE.InstancedMesh(geometry,material,n);
@@ -123,18 +206,31 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
     mesh.receiveShadow=true;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled=false;
-    scene.add(mesh); batches.push({mesh,beats});
+    scene.add(mesh); batches.push({mesh,beats,actions});
     for(let i=0;i<n;i++) {
       const z=THREE.MathUtils.lerp(-8.3,6.0,random());
       const x=(territories[actors.length]*2-1)*visibleWidth(z)*.89;
       const bank=random()<.51?1:-1, heading=random()*Math.PI*2, scale=info.size*(.90+.18*random());
-      movement.start({mesh,beats,index:i,info,movement:info.movement,x,z,bank,heading,scale},shape);
+      const style=animationStyles[info.form] ?? 0;
+      movement.start({mesh,beats,actions,style,index:i,info,movement:info.movement,x,z,bank,heading,scale},shape);
     }
+  }
+  const emitters=[];
+  for(const a of actors) {
+    const orb=a.info.form==='orb', firefly=a.info.form==='firefly';
+    const scorpion=habitat==='terrarium' && a.info.form==='scorpion';
+    if(!orb && !firefly && !scorpion) continue;
+    a.lightPosition=new THREE.Vector3();
+    a.lightSource={position:a.lightPosition,visible:()=>a.visible,pulse:1,
+      color:new THREE.Color(orb?a.info.accent:firefly?'#e4ff88':'#88d7b3'),
+      power:orb?5.8:firefly?1.1:.48,radius:orb?5.4:firefly?2.45:1.55};
+    a.flashPhase=a.x*.47+a.z*.83;
+    emitters.push(a.lightSource);
   }
   const shadows=contactShadows(scene,resources,actors);
   const {lerp,clamp}=THREE.MathUtils;
 
-  function update(_time,delta,day,glow) {
+  function update(time,delta,day,glow) {
     night.value=glow;
     const blend=movement.update(delta,day);
     // A convex quadratic spline reconstructs continuous velocity at any render rate.
@@ -144,23 +240,40 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       const x=w0*a.olderX+w1*a.oldX+w2*a.x,z=w0*a.olderZ+w1*a.oldZ+w2*a.z;
       const yaw=lerp(a.oldYaw,a.heading,blend),pitch=lerp(a.oldPitch,a.pitch,blend);
       pose.position.set(x,w0*a.olderY+w1*a.oldY+w2*a.y,z);
+      if(a.lightPosition) a.lightPosition.set(x,pose.position.y+.32*a.scale,z);
       pose.rotation.set(lerp(a.oldRoll,a.roll,blend),yaw,pitch,'YXZ');
+      if(a.facingOffset) pose.rotateY(a.facingOffset);
       pose.scale.setScalar(a.visible?a.scale:0); pose.updateMatrix();
       a.mesh.setMatrixAt(a.index,pose.matrix);
-      a.beats.setXY(a.index,lerp(a.oldBeat,a.beat,blend),lerp(a.oldAmplitude,a.amplitude,blend));
+      a.beats.setXYZW(a.index,lerp(a.oldBeat,a.beat,blend),lerp(a.oldAmplitude,a.amplitude,blend),
+        a.hops ? -1 : a.stride,clamp(a.turnRate,-1.7,1.7));
+      // Flying fireflies use the immersion channel for their abdominal flash.
+      // Drive both the pigment and the light on nearby leaves from this pulse.
+      let actionLevel=a.immersion;
+      if(a.style===animationStyles.orb) {
+        const contraction=.5+.5*Math.cos(lerp(a.oldBeat,a.beat,blend)-.55);
+        actionLevel=a.lightSource.pulse=.63+.37*contraction;
+      } else if(a.style===animationStyles.firefly) {
+        const flash=Math.max(0,Math.cos(time*(2.5+.23*Math.sin(a.flashPhase))+a.flashPhase));
+        actionLevel=a.lightSource.pulse=.035+.965*flash**5;
+      }
+      a.actions.setXYZW(a.index,a.sidewinding?9:a.style,actionLevel,lerp(a.oldFold,a.fold,blend),lerp(a.oldWingPower,a.wingPower,blend));
       if(a.shadowSlot!==undefined) {
         const floor=lerp(a.oldFloor,a.floor,blend);
         const across=floorAt(x+Math.sin(yaw)*.27,z+Math.cos(yaw)*.27);
         pose.position.y=floor+.031;
         pose.rotation.set(clamp(-Math.atan2(across-floor,.27),-.52,.52),yaw,pitch,'YXZ');
-        const size=a.visible?a.scale:0;
+        if(a.facingOffset) pose.rotateY(a.facingOffset);
+        const size=a.visible && !a.onSupport?a.scale*(1-a.immersion):0;
         pose.scale.set(size*1.52,1,size*.87); pose.updateMatrix();
         shadows.setMatrixAt(a.shadowSlot,pose.matrix);
       }
     }
-    for(const {mesh,beats} of batches) { mesh.instanceMatrix.needsUpdate=true; beats.needsUpdate=true; }
+    for(const {mesh,beats,actions} of batches) {
+      mesh.instanceMatrix.needsUpdate=true; beats.needsUpdate=true; actions.needsUpdate=true;
+    }
     if(shadows) shadows.instanceMatrix.needsUpdate=true;
   }
   update(0,0,1,0);
-  return {update,isAttracted:movement.isAttracted,attract:movement.attract};
+  return {update,emitters,meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract};
 }

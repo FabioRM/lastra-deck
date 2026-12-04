@@ -23,7 +23,7 @@ export function decorationCoordinates(x, z, width) {
   };
 }
 
-export function makeDecorations(scene, resources, uniforms, floorAt, width, decorations, random, quality, obstacles) {
+export function makeDecorations(scene, resources, uniforms, floorAt, width, decorations, random, quality, obstacles, editable = false) {
   const vents = [], nodes = [];
   if (!decorations.length) return { vents, nodes };
   const stone = waterLit(resources,uniforms,{color:'#fff',roughness:.91},{grain:'rock',nightPattern:HABITAT_LIGHT.stone});
@@ -152,6 +152,12 @@ export function makeDecorations(scene, resources, uniforms, floorAt, width, deco
     positionDecoration(group,item,floorAt,width);
     scene.add(group);
     nodes.push(group);
+    const register=(node,clusters)=>{
+      if(!node) return;
+      node.userData.solidHabitatPart=true;
+      node.userData.collisionClusters=clusters;
+      obstacles?.add(node,clusters,editable ? group : undefined);
+    };
     switch (item.type) {
       case 'arch': arch(group); break;
       case 'wreck': wreck(group); break;
@@ -164,7 +170,7 @@ export function makeDecorations(scene, resources, uniforms, floorAt, width, deco
       case 'tubeSponges': makeSpongePatch(group,resources,uniforms,random,'tube'); break;
       case 'fanSponge': makeSpongePatch(group,resources,uniforms,random,'fan'); break;
       case 'musselBed': makeMusselBed(group,resources,uniforms,random); break;
-      case 'coralThicket': makeCoralThicket(group,resources,uniforms,random,quality,obstacles); break;
+      case 'coralThicket': makeCoralThicket(group,resources,uniforms,random,quality,{add:register}); break;
       case 'jar': vase(group,false); break;
       case 'vent':
         placeMesh(group,pebble,iron,0,.08,0,.64,.15,.57);
@@ -175,7 +181,7 @@ export function makeDecorations(scene, resources, uniforms, floorAt, width, deco
     group.traverse((node)=>{
       if (!node.isMesh) return;
       if (node.material.isMeshStandardMaterial) node.castShadow=true;
-      if (solid) obstacles.add(node);
+      if (solid) register(node);
     });
   }
   return { vents, nodes };

@@ -2,8 +2,9 @@ import * as THREE from '../../node_modules/three/build/three.module.js';
 import '../shared/habitat-scenery.js';
 import { positionDecoration } from './aquarium-decorations.mjs';
 import { seededRandom } from './aquarium-materials.mjs';
+import { colonyLightMap } from './aquarium-colony-light.mjs';
+import { habitatRidge } from './habitat-ridges.mjs';
 import { habitatForms, objectModel, plantModel } from './habitat-forms.mjs';
-import { horizonSampling } from './habitat-horizon.mjs';
 
 const catalog = globalThis.LastraHabitatScenery;
 const TAU = Math.PI*2;
@@ -25,7 +26,7 @@ export function habitatChannelZ(x) {
   return .10+2.55*Math.sin(x*.13)+1.2*Math.sin(x*.24+.65);
 }
 
-function groundFunction(id) {
+export function groundFunction(id) {
   return (x,z)=>{
     const near=.14*Math.sin(x*.38+z*.31)+.17*Math.cos(z*.57-x*.13)+.061*Math.sin(x*1.63+z*.72);
     const distant=Math.min(3.35,Math.max(0,(-z-10)*.094));
@@ -65,7 +66,7 @@ function makeGround(scene, resources, forms, environment, palette, visibleWidth,
   scene.add(ground);
 }
 
-function atmosphere(scene,resources,uniforms,palette,id,horizonPhoto) {
+function atmosphere(scene,resources,uniforms,palette,id) {
   const day={value:.8},twilight={value:0},exposure={value:1};
   const color=(key)=>({value:new THREE.Color(palette[key])});
   const material=resources.keep(new THREE.ShaderMaterial({
@@ -83,7 +84,6 @@ function atmosphere(scene,resources,uniforms,palette,id,horizonPhoto) {
       varying vec3 direction;
       uniform float day,twilight,exposure;
       uniform vec3 zenith,horizon,hill,nightSky,nightMist;
-      ${horizonPhoto?horizonSampling:''}
       float hash(vec2 p){return fract(sin(dot(mod(p,512.),vec2(12.9898,78.233)))*43758.5453);}
       float noise(vec2 p){
         vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
@@ -101,7 +101,7 @@ function atmosphere(scene,resources,uniforms,palette,id,horizonPhoto) {
         vec2 star=uv*vec2(180.,182.);
         float stars=step(.987,hash(floor(star)))*(1.-smoothstep(.01,.17,length(fract(star)-.5)));
         base+=vec3(.70,.81,1.)*stars*(1.-day)*smoothstep(.025,.15,elev);
-        vec2 sun=uv-vec2(-.49,.195),moon=uv-vec2(.43,.218);
+        vec2 sun=uv-vec2(-.62,.075+day*.49),moon=uv-vec2(.43,.218);
         float disc=length(sun);
         base+=vec3(.74,.52,.24)*day*(exp(-disc*19.)*.46+(1.-smoothstep(.023,.026,disc))*.82);
         ${id==='alien' ? `
@@ -117,26 +117,6 @@ function atmosphere(scene,resources,uniforms,palette,id,horizonPhoto) {
           base=mix(base,vec3(.71,.64,.76)*(.5+day*.32),rings*(orb.y<-.31*orb.x ? .83 : .80*(1.-planet)));`
           : `float lun=1.-smoothstep(.015,.017,length(moon));
           base=mix(base,vec3(.66,.77,.91),lun*(1.-day)*.85);`}
-        float farRidge=.031+.10*noise(vec2(angle*3.1,3.7))+.04*noise(vec2(angle*11.,4.1));
-        float nearRidge=.012+.067*noise(vec2(angle*5.4,8.2))+.021*noise(vec2(angle*21.,1.2));
-        vec3 ridge=mix(nightMist*.81,hill,day);
-        base=mix(base,mix(base,ridge,.53),1.-smoothstep(farRidge,farRidge+.003,elev));
-        vec3 foothills=mix(ridge,mix(nightMist,horizon,day),.48);
-        base=mix(base,foothills,1.-smoothstep(nearRidge,nearRidge+.002,elev));
-        base=mix(base,mix(nightMist,mix(horizon,hill,.34),day),1.-smoothstep(-.075,.012,elev));
-        ${horizonPhoto ? `
-          // Project distant terrain cylindrically. The sky's direction follows a camera orbit
-          // while actual rocks, branches and roots move with parallax in front of it.
-          float v=(elev+.125)/.417;
-          vec3 terrain=texture2D(habitatHorizon,horizonUv(dir)).rgb;
-          float luminance=dot(terrain,vec3(.2126,.7152,.0722));
-          vec3 lit=horizonRadiance(terrain,day)/max(.001,exposure);
-          float extent=smoothstep(-.065,.024,v)*(1.-smoothstep(.88,1.08,v));
-          ${id==='alien' ? 'extent*=1.-.91*max(planet,rings);' : ''}
-          base=mix(base,lit,extent*.98);
-          base+=vec3(.46,.59,.79)*stars*(1.-day)*smoothstep(.38,.77,v)*step(.18,luminance);
-          ${id!=='alien'&&id!=='vivarium' ? 'base+=vec3(.58,.68,.78)*lun*(1.-day)*smoothstep(.12,.42,luminance);' : ''}
-        `:''}
         gl_FragColor=vec4(base*exposure,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -148,16 +128,15 @@ function atmosphere(scene,resources,uniforms,palette,id,horizonPhoto) {
   scene.add(sky);
   const fogDay=new THREE.Color(palette.horizon).lerp(new THREE.Color(palette.hill),.34);
   const fogNight=new THREE.Color(palette.mist);
-  scene.fog=new THREE.FogExp2(fogDay,horizonPhoto ? palette.fog*.39:palette.fog);
+  scene.fog=new THREE.FogExp2(fogDay,palette.fog*.68);
   return (d,tw,brightness,glow)=>{
     day.value=d; twilight.value=tw; exposure.value=brightness;
     uniforms.habitatGlow.value=glow; uniforms.habitatDay.value=d;
-    uniforms.habitatTwilight.value=tw;uniforms.habitatExposure.value=brightness;
     scene.fog.color.copy(fogNight).lerp(fogDay,d).multiplyScalar(brightness);
   };
 }
 
-function creek(scene,resources,uniforms,visibleWidth,floorAt,horizonPhoto) {
+function creek(scene,resources,uniforms,visibleWidth,floorAt) {
   const reach=Math.max(43,visibleWidth(-18)*1.46);
   const geometry=resources.keep(new THREE.PlaneGeometry(reach*2,11.3,140,21));
   geometry.rotateX(-Math.PI/2);
@@ -175,9 +154,8 @@ function creek(scene,resources,uniforms,visibleWidth,floorAt,horizonPhoto) {
   }));
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
-    shader.uniforms.creekSky={value:horizonPhoto??null};
     shader.vertexShader='attribute float streamDepth; varying float creekDepth; varying vec2 creekCoord;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncreekCoord=position.xz;creekDepth=streamDepth;');
-    shader.fragmentShader='varying vec2 creekCoord; varying float creekDepth; uniform sampler2D creekSky;\nuniform float habitatTime,habitatDay;\n'+shader.fragmentShader
+    shader.fragmentShader='varying vec2 creekCoord; varying float creekDepth;\nuniform float habitatTime,habitatDay; uniform vec4 habitatContacts[6];\n'+shader.fragmentShader
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         vec2 p=creekCoord;
         float meander=sin(p.x*.61+p.y*.41+habitatTime*.23)+cos(p.x*.29-p.y*.68);
@@ -185,6 +163,13 @@ function creek(scene,resources,uniforms,visibleWidth,floorAt,horizonPhoto) {
         float crossWave=sin(dot(p,vec2(-3.64,4.71))-habitatTime*1.23+1.6*slow);
         float ripple=sin(dot(p,vec2(6.32,10.80))+habitatTime*1.65+2.18*crossWave);
         vec2 slope=vec2(.036*slow+.038*crossWave+.018*ripple,.052*slow-.063*crossWave+.030*ripple);
+        for(int i=0;i<6;i++) {
+          float age=habitatTime-habitatContacts[i].w;
+          vec2 offset=p-habitatContacts[i].xz;
+          float r=length(offset),rim=r-1.10*age;
+          if(age<1.15 && abs(habitatContacts[i].y-.38)<.65)
+            slope+=offset/max(.05,r)*.15*sin(18.*rim)*exp(-9.*rim*rim-2.7*age);
+        }
         vec3 nWorld=normalize(vec3(-slope.x,1.,-slope.y));
         normal=normalize((viewMatrix*vec4(nWorld,0.)).xyz);
         vec3 eye=normalize(cameraPosition-vec3(p.x,.38,p.y));
@@ -193,11 +178,12 @@ function creek(scene,resources,uniforms,visibleWidth,floorAt,horizonPhoto) {
         diffuseColor.a=clamp(.065+.35*column+.46*fresnel,.05,.80);
         diffuseColor.rgb*=mix(vec3(1.31,1.08,.82),vec3(.50,.83,.94),column);`)
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-        vec3 reflected=reflect(-eye,nWorld),env=vec3(.30,.46,.54);
-        ${horizonPhoto ? `float lon=atan(reflected.x,-reflected.z)*.48+.5;
-          vec2 uv=vec2(1.-abs(mod(lon,2.)-1.),clamp((reflected.y+.125)/.417,0.,1.));
-          env=texture2D(creekSky,uv).rgb;` : ''}
-        float sunlight=smoothstep(.973,.998,dot(reflected,normalize(vec3(-.57,.47,-.76))));
+        vec3 reflected=reflect(-eye,nWorld);
+        vec3 env=mix(vec3(.15,.24,.21),vec3(.39,.60,.69),smoothstep(-.04,.60,reflected.y));
+        float elevation=.075+.49*habitatDay;
+        float reach=sqrt(1.-elevation*elevation);
+        vec3 sunDirection=vec3(reach*sin(-.62),elevation,-reach*cos(-.62));
+        float sunlight=smoothstep(.973,.998,dot(reflected,sunDirection));
         totalEmissiveRadiance+=(env*fresnel*.87+sunlight*vec3(.39,.33,.23))*(.063+habitatDay*.937);`);
   };
   const water=new THREE.Mesh(geometry,material);
@@ -268,6 +254,29 @@ function tree(b,palette,rand,height,habit) {
       }
     }
   }
+}
+
+function forestBackdrop(scene,forms,id,palette,width,floorAt,random,density) {
+  if(!density) return;
+  const batch=forms.batch(scene);
+  const swamp=id==='paludarium', forest=id==='rainforest';
+  const columns=Math.ceil((forest?26:swamp?15:19)*density/100);
+  for(let row=0;row<2;row++) for(let i=0;i<columns;i++) {
+    const u=(i+.18+.64*random())/columns*2.35-1.17;
+    const z=(swamp?-16:forest?-26:-19)-row*12-random()*6;
+    const x=u*width(z),h=(forest?12:swamp?6.7:8.6)*(.58+random()*.72);
+    batch.at(x,floorAt(x,z)-.1,z,1,random()*TAU);
+    const lean=(random()-.5)*h*.19;
+    batch.line([0,0,0],[lean,h*.76,0],h*.041,'#625749','wood','limb');
+    for(let arm=0;arm<3;arm++) {
+      const a=arm*2.4+random()*.44,r=h*(.12+random()*.12);
+      const tip=[lean+Math.cos(a)*r,h*(.78+random()*.24),Math.sin(a)*r];
+      batch.line([lean*.72,h*.54,0],tip,h*.022,'#625749','wood','limb');
+      batch.piece('crown','canopy',palette.foliage,...tip,r*1.52,r*(swamp?.58:.76),r*1.20,.12,a);
+      if(swamp || arm===0) batch.line([0,h*.27,0],[Math.cos(a)*h*.13,0,Math.sin(a)*h*.13],h*.024,'#63574a','wood','buttress');
+    }
+  }
+  batch.finish();
 }
 
 function gnarledWood(b,rand,side,span,height,swamp=false) {
@@ -417,7 +426,7 @@ function addLandscape(b,id,palette,random,width,floorAt,rocks,plants,quality,sha
   }
 }
 
-function vegetation(b,{environment:id,plant,plantDensity,quality},random,width,floorAt,shade) {
+function vegetation(b,{environment:id,plant,plantDensity,quality},random,width,floorAt,shade,groundLight) {
   const models=catalog[id].plantModels;
   const keys=Object.hasOwn(models,plant) ? [plant] : Object.keys(models);
   const groups=Math.round(plantDensity*(quality==='eco' ? .61:quality==='high' ? 1.18:.91)*(id==='rainforest' ? 1.27 : 1));
@@ -438,6 +447,7 @@ function vegetation(b,{environment:id,plant,plantDensity,quality},random,width,f
     const size=model.size*(.58+random()*.74)*(front ? .89:1);
     b.at(x,y??floorAt(x,z),z,size,random()*TAU);
     plantModel(b,model,random);
+    if(groundLight && key==='lantern') groundLight.add(x,z,size*2.7,.65,[1,.43,.13]);
     if(y===undefined)shade(x+.06*size,z-.14*size,size*1.04,size*.74,.80);
   }
   if(plant==='mixed' && groups && (id==='terrarium' || id==='paludarium' || id==='vivarium') && b.hasFoliage) {
@@ -447,6 +457,7 @@ function vegetation(b,{environment:id,plant,plantDensity,quality},random,width,f
       if(id==='paludarium' && Math.abs(z-habitatChannelZ(x))<3.86)continue;
       const size=(id==='terrarium'?.42:.57)+random()**1.4*(id==='vivarium'?1.26:.96);
       b.at(x,floorAt(x,z)-.024,z,size,random()*TAU);
+      b.bend(id==='terrarium' ? .14 : .22);
       const count=id==='vivarium' ? 4:2;
       for(let j=0;j<count;j++){
         const a=j*2.39+random()*.38,r=j*.18,s=.67+random()*.37;
@@ -473,6 +484,7 @@ function vegetation(b,{environment:id,plant,plantDensity,quality},random,width,f
     }else if(rainforest && i%4===0)plantModel(b,models.treeFern,random);
     else {
       const shape=rainforest ? 'heart':'blade';
+      b.bend(rainforest ? .20 : .31);
       for(let j=0;j<(rainforest ? 7:12);j++){
         const a=j*2.4,length=.32+random()*.47;
         b.piece(shape,'leaf',j%3 ? '#527839':'#7b964a',Math.cos(a)*.24,.05,Math.sin(a)*.24,length,length,length,.83+random()*.33,a);
@@ -523,6 +535,8 @@ function skyParticles(scene,resources,uniforms,id,width,random,quality) {
 
 const NIGHT_COLORS={terrarium:'#a6c7a0',vivarium:'#92eab7',paludarium:'#7ddcde',alien:'#b88dff',rainforest:'#87efa5'};
 const newUniforms=(environment)=>({habitatTime:{value:0},habitatGlow:{value:0},habitatDay:{value:1},
+  habitatContacts:{value:Array.from({length:6},()=>new THREE.Vector4(0,0,0,-10))},
+  habitatWind:{value:({terrarium:1.10,vivarium:.44,paludarium:.88,alien:.70,rainforest:.80})[environment]},
   habitatWaterLevel:{value:environment==='paludarium'?HABITAT_WATER_LEVEL:-50},
   habitatCanopy:{value:environment==='rainforest' ? .88 : environment==='vivarium' ? .68 : environment==='paludarium' ? .19 : 0},
   habitatFluorescence:{value:new THREE.Color(NIGHT_COLORS[environment])}});
@@ -544,14 +558,28 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
   const floorAt=groundFunction(environment);
   const staticObstacles=[];
   const uniforms=newUniforms(environment);
-  Object.assign(uniforms,{habitatHorizon:{value:textures.horizon??null},habitatTwilight:{value:0},habitatExposure:{value:1}});
-  const forms=habitatForms(resources,uniforms,textures),parts=forms.batch(scene,staticObstacles);
+  const groundLight=environment==='alien' ? colonyLightMap(resources,uniforms,{
+    left:-visibleWidth(-16)*1.3,right:visibleWidth(-16)*1.3,back:-23,front:12}) : null;
+  const forms=habitatForms(resources,uniforms,textures,options.referenceMaterials),parts=forms.batch(scene,staticObstacles);
   const shade=groundShadows(resources,uniforms,visibleWidth);
-  const light=atmosphere(scene,resources,uniforms,palette,environment,textures.horizon);
+  const light=atmosphere(scene,resources,uniforms,palette,environment);
   makeGround(scene,resources,forms,environment,palette,visibleWidth,floorAt,quality);
-  if(environment==='paludarium')creek(scene,resources,uniforms,visibleWidth,floorAt,textures.horizon);
+  const ridgeRandom=seededRandom(seed^49157);
+  if(options.ridges!==false && rockDensity && (environment==='alien' || environment==='terrarium')) {
+    const crater=environment==='alien', density=.46+.54*rockDensity/100;
+    for(const [z,h,depth,gap] of (crater?[[-49,15,8,-.25],[-31,9,6,.17]]:[[-52,17,10,-.18],[-30,10.4,6,.27]])) {
+      habitatRidge(scene,resources,{width:visibleWidth(z)*1.5,z,height:h*density,depth,
+        opening:gap+.10*ridgeRandom(),color:palette.rock,accent:palette.stripe,random:ridgeRandom,quality});
+    }
+  }
+  if(environment==='paludarium')creek(scene,resources,uniforms,visibleWidth,floorAt);
+  if(['vivarium','paludarium','rainforest'].includes(environment)) {
+    forestBackdrop(scene,forms,environment,palette,visibleWidth,floorAt,ridgeRandom,plantDensity);
+    if(environment==='paludarium') habitatRidge(scene,resources,{width:visibleWidth(-23)*1.45,z:-20,
+      height:3.15,depth:3.1,opening:-.38,color:palette.gravel,accent:palette.soil,random:ridgeRandom,quality});
+  }
   addLandscape(parts,environment,palette,seededRandom(seed^7169),visibleWidth,floorAt,rockDensity,plantDensity,quality,shade);
-  vegetation(parts,options,seededRandom(seed^12653),visibleWidth,floorAt,shade);
+  vegetation(parts,options,seededRandom(seed^12653),visibleWidth,floorAt,shade,groundLight);
   parts.finish();
   const shadowTexture=uniforms.habitatShadeMap.value;
   const staticShade=options.editable ? shadowTexture.image.data.slice() : null;
@@ -561,6 +589,9 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
     batch.at(0,0,0,model.size);
     objectModel(batch,model,seededRandom(seed^((index+1)*1933)));
     batch.finish();
+    if(environment==='alien' && item.type==='fault') {
+      for(const surface of node.children) surface.material=forms.material('obsidian');
+    }
     positionDecoration(node,item,floorAt,visibleWidth(0));
     scene.add(node);
     return node;
@@ -572,8 +603,20 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
       shade(node.position.x+.15*radius,node.position.z-.08*radius,1.85*radius,1.14*radius,.92);
     }
     shadowTexture.needsUpdate=true;
+    groundLight?.bake(nodes.filter(node=>node.name==='ionGeode' || node.name==='crystalField').map(node=>({
+      x:node.position.x,z:node.position.z,radius:3.1*node.scale.x,strength:.94,colour:[.24,.82,1]})));
   }
   shadeDecorations();
   skyParticles(scene,resources,uniforms,environment,visibleWidth,seededRandom(seed^29731),quality);
-  return {floorAt,nodes,staticObstacles,light,shadeDecorations,update(elapsed){uniforms.habitatTime.value=elapsed;}};
+  function setTextures(maps) {
+    forms.setTextures(maps);
+  }
+  setTextures(textures);
+  function contact(x,y,z) {
+    const now=uniforms.habitatTime.value, contacts=uniforms.habitatContacts.value;
+    // Let each response settle. Overwriting an active impulse makes fronds snap back.
+    const slot=contacts.find(p=>now-p.w>1.15);
+    slot?.set(x,y,z,now);
+  }
+  return {floorAt,nodes,staticObstacles,light,shadeDecorations,setTextures,contact,update(elapsed){uniforms.habitatTime.value=elapsed;}};
 }

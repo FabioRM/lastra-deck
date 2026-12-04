@@ -30,12 +30,29 @@
   const catalogLabel = (label) => window.LastraI18n.language === 'it' ? translations?.[label] ?? t(label) : label;
   const fields = [...Object.keys(CHOICES), 'dawn', 'dusk'];
   const nightRanges = ['nightBrightness', 'glowIntensity'];
-  const ranges = ['rocks', 'plants', 'algaeDensity', 'coralDensity', 'spongeDensity', 'bubbleDensity', 'brightness', ...nightRanges, 'portion'];
+  const grayScale=document.getElementById('habitat-gray-scale');
+  const graySteps=Array.from({length:11},()=>grayScale.appendChild(document.createElement('span')));
+  const ranges = ['rocks', 'plants', 'algaeDensity', 'coralDensity', 'spongeDensity', 'bubbleDensity', 'brightness', ...nightRanges, 'portion','gamma'];
   const rangeSamples = Object.fromEntries(ranges.map((name) => [name,
-    rangeSample(form.elements.namedItem(name), nightRanges.includes(name) ? 'nightSamples' : 'samples')]));
+    name==='gamma' ? updateGrayScale : rangeSample(form.elements.namedItem(name), nightRanges.includes(name) ? 'nightSamples' : 'samples')]));
+  let weatherLocation;
+  function updateGrayScale() {
+    const gamma=form.elements.namedItem('gamma').valueAsNumber;
+    graySteps.forEach((step,i)=>{
+      const linear=(i/(graySteps.length-1))**2.2;
+      const corrected=linear**(1/gamma);
+      const value=Math.round(255*(corrected<=.0031308?12.92*corrected:1.055*corrected**(1/2.4)-.055));
+      step.style.backgroundColor='rgb('+value+' '+value+' '+value+')';
+    });
+  }
+  document.getElementById('aquarium-gamma-reset').addEventListener('click',()=>{
+    const input=form.elements.namedItem('gamma');
+    input.value='1';
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  });
   const lightControls = [...document.querySelectorAll('[data-aquarium-light-preview]')];
   let lightPreview = 'auto';
-  const checks = ['enabled', 'bubbles', 'touch', 'nightBioluminescence'];
+  const checks = ['enabled', 'bubbles', 'touch', 'nightBioluminescence', 'smartAnimals', 'ambientOcclusion'];
   const stockGroup = document.getElementById('aquarium-stock-group');
   const stockSearch = document.getElementById('aquarium-stock-search');
   const stockedOnly = document.getElementById('aquarium-stock-populated');
@@ -180,6 +197,10 @@
   }
 
   function presentRange(output, value, name) {
+    if(name==='gamma') {
+      output.value=Number(value).toLocaleString(window.LastraI18n.language,{minimumFractionDigits:2,maximumFractionDigits:2});
+      return;
+    }
     output.value = value + (name === 'rotation' ? '°' : name === 'portion' ? '' : '%');
   }
 
@@ -250,6 +271,7 @@
     if (environment !== value.environment) selectEnvironment(value.environment);
     form.elements.namedItem('environment').value = environment;
     const profile = activeHabitat(value);
+    form.elements.namedItem('texturesEnabled').checked = profile.texturesEnabled;
     if (environment !== 'aquarium') {
       form.elements.namedItem('plant').value = profile.plant;
       renderPlantPictures();
@@ -291,7 +313,8 @@
       return [id, Number.isFinite(amount) ? amount : 0];
     }));
     const plant = environment === 'aquarium' ? {} : { plant: form.elements.namedItem('plant').value };
-    return changeHabitat(value, { ...plant, stock, plants: form.elements.namedItem('plants').valueAsNumber,
+    return changeHabitat(value, { ...plant, stock, texturesEnabled: form.elements.namedItem('texturesEnabled').checked,
+      plants: form.elements.namedItem('plants').valueAsNumber,
       rocks: form.elements.namedItem('rocks').valueAsNumber });
   }
 
@@ -302,6 +325,7 @@
       return;
     }
     const value = read();
+    showCycleLocation(value.lighting);
     const count = Object.values(activeHabitat(value).stock).reduce((sum, amount) => sum + amount, 0);
     total.textContent = t('{count} / {limit} animals', { count, limit: STOCK_LIMIT });
     total.classList.toggle('invalid', count > STOCK_LIMIT);
@@ -425,7 +449,7 @@
     const key=target.dataset.decorField;
     if (key) editDecoration({ [key]: target.valueAsNumber }, false);
     if (fields.includes(target.name) || checks.includes(target.name) || ranges.includes(target.name)
-      || Object.hasOwn(counts,target.name)) edited(target.name === 'brightness' || nightControl);
+      || Object.hasOwn(counts,target.name)) edited(target.name === 'brightness' || target.name==='gamma' || nightControl);
   });
   form.addEventListener('change', ({ target }) => {
     if (target.name === 'environment') {
@@ -442,6 +466,7 @@
       renderPlantPictures();
       edited(true);
     }
+    if (target.name === 'texturesEnabled') edited(true);
     if (fields.includes(target.name) || checks.includes(target.name) || ranges.includes(target.name)
       || Object.hasOwn(counts,target.name)) edited(true);
     if (Object.hasOwn(counts,target.name)) filterStock();
@@ -460,6 +485,20 @@
     edited(true);
   }
 
+  let fitsDecoration;
+  function placementFits(items,index,candidate,adding=false) {
+    const ratio=previewCanvas.clientWidth && previewCanvas.clientHeight ?
+      previewCanvas.clientWidth/previewCanvas.clientHeight : 32/9;
+    const settings={...draft,...activeHabitat(draft),quality:form.elements.namedItem('quality').value,
+      depth:form.elements.namedItem('depth').value};
+    return fitsDecoration(settings,items,index,candidate,ratio,adding);
+  }
+  function blockedPlacement() {
+    renderSelection();
+    message='This space is occupied by another decoration.';
+    update();
+    return false;
+  }
   function editDecoration(change, commit = true, index = selectedDecoration) {
     const previous = draft && activeHabitat(draft).decorations[index];
     if (!previous) return false;
@@ -469,6 +508,7 @@
     }
     const decorations = [...activeHabitat(draft).decorations];
     const item = { ...previous, ...change };
+    if(!placementFits(decorations,index,item)) return blockedPlacement();
     decorations[index] = item;
     draft = changeHabitat(draft, { decorations });
     updateMarker(item, index);
@@ -533,10 +573,21 @@
     if (form.inert) return;
     const { decorations } = activeHabitat(draft);
     if (decorations.length >= DECORATION_LIMIT) return;
-    selectedDecoration=decorations.length;
-    const x=(selectedDecoration%2 ? 1 : -1)*Math.ceil(selectedDecoration/2)*18;
-    setDecorations([...decorations, { type:decorKind.value, x, depth:50, size:100, rotation:0 }]);
-    decorMap.querySelector(`[data-decoration="${selectedDecoration}"]`)?.focus({ preventScroll:true });
+    const index=decorations.length;
+    const x=Math.max(-90,Math.min(90,(index%2 ? 1 : -1)*Math.ceil(index/2)*18));
+    const item={type:decorKind.value,x,depth:50,size:100,rotation:0};
+    const items=[...decorations,item];
+    for(let i=0;i<96;i++) {
+      const candidate=i===0?item:{...item,x:Math.round(((i*.618034)%1)*194-97),
+        depth:Math.round(((i*.414214)%1)*96+2)};
+      if(!placementFits(items,index,candidate,true)) continue;
+      items[index]=candidate;
+      selectedDecoration=index;
+      setDecorations(items);
+      decorMap.querySelector(`[data-decoration="${index}"]`)?.focus({preventScroll:true});
+      return;
+    }
+    blockedPlacement();
   });
   decorRemove.addEventListener('click', () => {
     if (form.inert) return;
@@ -593,8 +644,20 @@
     view.setVisible(visible);
   }
 
+  function showCycleLocation(mode) {
+    const help=document.getElementById('aquarium-light-help');
+    if(mode==='schedule') help.textContent=t('The habitat follows the local sunrise and sunset times below.');
+    else if(Number.isFinite(weatherLocation?.latitude) && Number.isFinite(weatherLocation?.longitude)) {
+      const place=weatherLocation.place || [weatherLocation.latitude,weatherLocation.longitude].map(v=>v.toFixed(2)).join(', ');
+      help.textContent=t('Seasonal solar cycle for {place}.',{place});
+    } else help.textContent=t('Set a location in Feeds → Weather for seasonal daylight. Until then the times below apply.');
+  }
   function updateLocation() {
-    void api.getFeeds().then((settings) => view.setLocation(settings?.weather)).catch(() => {});
+    void api.getFeeds().then(settings=>{
+      weatherLocation=settings?.weather;
+      view.setLocation(weatherLocation);
+      showCycleLocation(form.elements.namedItem('lighting').value);
+    }).catch(() => {});
   }
 
   const observePreview = new IntersectionObserver(([entry]) => {
@@ -608,7 +671,8 @@
   panel.addEventListener('settings:open', updateLocation);
   document.addEventListener('lastra-language', localizePage);
   selectEnvironment('aquarium');
-  api.getAquarium().then((settings) => {
+  Promise.all([api.getAquarium(),import('./decoration-collisions.mjs')]).then(([settings,collisions]) => {
+    fitsDecoration=collisions.decorationPlacementGuard();
     saved = settings;
     render(saved);
     form.inert = false;

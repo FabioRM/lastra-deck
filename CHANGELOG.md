@@ -4,6 +4,14 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 1.9.0
+
+- Animals in the five land habitats now move around branches and rocks and use perches. Enable Smart animal behaviour to let smaller animals retreat from a visible predator and social species follow a neighbour. Solid scenery can break their line of sight.
+- Moving or rotating a decoration updates its collision shape immediately. The placement editor checks solid objects for overlap. In the aquarium, food settles on rocks and falls again when its support moves.
+- Switch textures independently in all six environments, including the aquarium. The land habitats retain their 3D terrain with textures off. At night, luminous animals on the alien planet cast coloured light onto nearby surfaces.
+- Choose static or moving shadows, switch ambient occlusion on or off, and adjust gamma to make shadow detail easier to see on your display.
+- Follow the sun uses your configured weather location and the date to follow seasonal daylight. A local sunrise and sunset schedule is also available.
+
 ## 1.8.0
 
 - Tools has four touch sections with icons. Timer, sound and running macro lists use page buttons in landscape and portrait.

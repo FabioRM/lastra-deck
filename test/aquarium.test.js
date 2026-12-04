@@ -6,6 +6,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { AquariumSettings } = require('../src/main/aquarium-settings');
 const { DeckNavigation } = require('../src/main/deck-navigation');
+const { Feeds } = require('../src/main/feeds');
 const { readSettings } = require('../src/main/configuration-backup');
 const { normalizeAquarium, applyAquariumPreset, aquariumLight, solarElevation, SPECIES, STOCK_LIMIT,
   DECORATION_LIMIT } = require('../src/shared/aquarium');
@@ -51,6 +52,109 @@ test('the custom schedule follows the local clock and can run past midnight', ()
   const manual = { ...settings, lighting: 'schedule' };
   assert.equal(aquariumLight(manual, local(2), { latitude: 0, longitude: 12 }).day, 1);
   assert.ok(aquariumLight(manual, local(22)).twilight > .6);
+});
+
+test('seasonal daylight uses saved coordinates offline, including after a location change', t => {
+  const feeds = new Feeds(path.join(tempDir(t, 'lastra-solar-'), 'feeds.json'));
+  const profile = normalizeAquarium();
+  const date = season => new Date('2028-' + season + 'T20:00:00Z');
+  const light = season => aquariumLight(profile, date(season), feeds.snapshot().weather).day;
+  feeds.setSettings({weather:{latitude:68, longitude:0, place:'Nord'}});
+  assert.ok(light('06-21') > light('03-20'));
+  assert.equal(light('12-21'), 0);
+  feeds.setSettings({weather:{latitude:-68, longitude:0, place:'Sud'}});
+  assert.ok(light('12-21') > light('09-22'));
+  assert.equal(light('06-21'), 0);
+});
+
+test('display gamma defaults, clamps, survives a habitat change, save and backup', t => {
+  assert.equal(normalizeAquarium({}).gamma, 1);
+  for (const [value, expected] of [[0,.65],[4,1.6],[NaN,1]]) {
+    assert.equal(normalizeAquarium({gamma:value}).gamma, expected);
+  }
+  const folder = tempDir(t, 'lastra-gamma-');
+  const file = path.join(folder, 'aquarium.json');
+  new AquariumSettings(file).configure({environment:'alien', gamma:1.24});
+  const saved = new AquariumSettings(file).current;
+  assert.equal(applyAquariumPreset(saved, 'atoll').gamma, 1.24);
+  assert.equal(readSettings(folder).files['aquarium.json'].settings.gamma, 1.24);
+});
+
+test('local illumination follows a visible emitter in still and moving habitats', async () => {
+  const { Scene, Vector3, Color } = await import('three');
+  const { movingHabitatLights } = await import('../src/renderer/habitat-local-light.mjs');
+  const scene = new Scene();
+  let visible = true;
+  const firefly = {position:new Vector3(1,.4,2),color:new Color('#c7f688'),
+    visible:()=>visible,power:2,radius:3,pulse:.5};
+  const update = movingHabitatLights(scene,[firefly],2);
+  update(0,1);
+  const [light] = scene.children;
+  assert.equal(scene.children.length,1);
+  assert.equal(light.intensity,1);
+  firefly.position.x+=1;
+  firefly.pulse=1;
+  update(.016,1);
+  assert.deepEqual(light.position.toArray(),[2,.4,2]);
+  assert.equal(light.intensity,2);
+  visible=false;
+  update(.016,1);
+  assert.equal(light.visible,false);
+  visible=true;
+  update(0,0);
+  assert.equal(light.visible,false);
+  update(0,.5);
+  assert.equal(light.visible,true);
+  assert.equal(light.intensity,1);
+});
+
+test('moving an ion geode removes its old pool and preserves the light of stationary plants', async t => {
+  const { colonyLightMap } = await import('../src/renderer/aquarium-colony-light.mjs');
+  const { aquariumResources } = await import('../src/renderer/aquarium-materials.mjs');
+  const resources = aquariumResources(), uniforms = {};
+  t.after(()=>resources.dispose());
+  const light=colonyLightMap(resources,uniforms,{left:-8,right:8,back:-2,front:2});
+  light.add(-5,0,1.3,.65,[1,.43,.13]);
+  const geode={x:0,z:0,radius:1,strength:.94,colour:[.24,.82,1]};
+  light.bake([geode]);
+  const texture=uniforms.habitatLightMap.value;
+  const blueAt=x=>{
+    const {width,height,data}=texture.image;
+    return data[(Math.floor(height/2)*width+Math.floor((x+8)*width/16))*4+2];
+  };
+  const plant=blueAt(-5);
+  assert.ok(plant>0 && blueAt(0)>plant);
+  light.bake([{...geode,x:4}]);
+  assert.equal(blueAt(0),0);
+  assert.ok(blueAt(4)>plant);
+  light.bake([]);
+  assert.equal(blueAt(4),0);
+  assert.equal(blueAt(-5),plant);
+  assert.equal(uniforms.habitatLightMap.value,texture);
+});
+
+test('a shared light changes owner only at zero intensity', async () => {
+  const { Scene, Vector3, Color } = await import('three');
+  const { movingHabitatLights } = await import('../src/renderer/habitat-local-light.mjs');
+  const scene=new Scene();
+  const first={position:new Vector3(0,1,-5),color:new Color('red'),visible:()=>true,power:1,radius:3};
+  const second={...first,position:new Vector3(3,1,5),color:new Color('blue'),power:0};
+  const update=movingHabitatLights(scene,[first,second],1);
+  update(0,1);
+  const [light]=scene.children;
+  assert.equal(light.color.getHex(),first.color.getHex());
+  second.power=2;
+  let transitioned=false;
+  for(let i=0;i<100;i++) {
+    const previous=light.position.x;
+    update(1/60,1);
+    if(light.position.x!==previous) {
+      assert.equal(light.intensity,0);
+      transitioned=true;
+    }
+  }
+  assert.equal(transitioned,true);
+  assert.equal(light.intensity,2);
 });
 
 test('night brightness and glow keep separate values in legacy settings, presets, and saved profiles', (t) => {

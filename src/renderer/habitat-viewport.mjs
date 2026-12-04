@@ -61,7 +61,7 @@ export function habitatPlacement({ editable, canvas, scene, camera, target, deco
       const object = decorations[index];
       if (!object || items[index].type !== item.type) return;
       positionDecoration(object, item, floorAt, width);
-      shadeDecorations();
+      shadeDecorations?.(object);
       if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
       if (index === highlighted) highlightDecoration(index);
     },

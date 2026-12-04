@@ -8,8 +8,9 @@ const TYPES = {
   wafers: { speed: 1.54, size: .132, spread: .57, colours: ['#a4994b', '#b78a4c', '#cdad6b'] },
 };
 
-export function createFoodSimulation({ random, floor, flow = .55 }) {
+export function createFoodSimulation({ random, floor, flow = .55, obstacles }) {
   const particles = [];
+  const next=new THREE.Vector3();
   let sequence = 0;
   let cooldown = 0;
   let linger = 0;
@@ -43,15 +44,26 @@ export function createFoodSimulation({ random, floor, flow = .55 }) {
           particles.splice(i, 1);
           continue;
         }
-        if (piece.age < 0 || piece.grounded) continue;
-        const rock = piece.bed + piece.size * .40;
-        piece.y = Math.max(rock, piece.y - delta * piece.speed * (piece.age < piece.delay ? .13 : 1));
-        piece.grounded = piece.y <= rock + .001;
-        if (!piece.grounded) {
-          piece.x += delta * (.23 * flow + Math.sin(piece.age * 2.8 + piece.phase) * (.14 + .24 * flow));
-          piece.z += delta * Math.cos(piece.age * 1.67 + piece.phase) * (.12 + .11 * flow);
-          piece.bed = floor(piece.x, piece.z);
+        if (piece.age < 0) continue;
+        const radius=piece.size*.40;
+        if(piece.grounded) {
+          if(!piece.onObstacle) continue;
+          next.set(piece.x,piece.y-.03,piece.z);
+          if(!obstacles.clear(piece,next,radius,radius)) continue;
+          piece.grounded=piece.onObstacle=false;
         }
+        next.set(piece.x+delta*(.23*flow+Math.sin(piece.age*2.8+piece.phase)*(.14+.24*flow)),
+          piece.y, piece.z+delta*Math.cos(piece.age*1.67+piece.phase)*(.12+.11*flow));
+        if(!obstacles || obstacles.clear(piece,next,radius,radius)) {
+          piece.x=next.x; piece.z=next.z;
+        }
+        piece.bed=floor(piece.x,piece.z);
+        const fall=delta*piece.speed*(piece.age<piece.delay ? .13 : 1);
+        next.set(piece.x,Math.max(piece.bed+radius,piece.y-fall),piece.z);
+        const hit=obstacles?.clearance(piece,next,radius,radius) ?? Infinity;
+        piece.onObstacle=Number.isFinite(hit);
+        piece.y=piece.onObstacle ? piece.y-Math.max(0,hit-.003) : next.y;
+        piece.grounded=piece.onObstacle || piece.y<=piece.bed+radius+.001;
       }
     },
     find(origin, mode, radius, preference = 0, available) {
@@ -61,7 +73,7 @@ export function createFoodSimulation({ random, floor, flow = .55 }) {
         if (piece.eaten || piece.age < 0) continue;
         const aboveBed = piece.y - piece.bed;
         if (mode === 'bed' && aboveBed > .58) continue;
-        if (mode === 'swimmer' && (piece.grounded || aboveBed < .62)) continue;
+        if (mode === 'swimmer' && aboveBed < .62) continue;
         if (mode === 'sifter' && (piece.type === 'wafers' || aboveBed > 1.2)) continue;
         const dx = origin.x - piece.x, dy = origin.y - piece.y, dz = origin.z - piece.z;
         const distance = dx * dx + dy * dy * (mode === 'bed' ? .37 : 1) + dz * dz;
@@ -76,6 +88,7 @@ export function createFoodSimulation({ random, floor, flow = .55 }) {
     consume(piece, mouth, radius) {
       if (!piece || piece.eaten || piece.age < 0
         || Math.hypot(piece.x - mouth.x, piece.y - mouth.y, piece.z - mouth.z) > radius) return false;
+      if(obstacles && !obstacles.clear(mouth,piece,.005,.005)) return false;
       piece.eaten = true;
       linger = .72;
       return true;

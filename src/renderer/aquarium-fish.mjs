@@ -352,6 +352,10 @@ export function makeFish(scene, resources, uniforms, settings, random, width, la
       const material=fishMaterial(resources,species,uniforms,stroke);
       const mesh=placeMesh(scene,geometry,material,0,0,0,tankScale*species.size*(.78+random()*.42));
       mesh.userData.swimStroke=stroke;
+      const glowColor=[2,12,17,19].includes(species.pattern)?'#fd79bf':[0,8,9,21].includes(species.pattern)?'#53ebba':
+        [5,7,11,13].includes(species.pattern)?'#679fff':'#52d4ed';
+      options?.emitters?.push({position:mesh.position,color:new THREE.Color(glowColor),
+        radius:2.1*species.size,power:1.75*species.size,visible:()=>mesh.visible});
       return mesh;
     });
     movement.add(id,species,meshes,random,swimClearance(geometry));

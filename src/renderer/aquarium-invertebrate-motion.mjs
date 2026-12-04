@@ -140,6 +140,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     }
     node.visible=placed;
     node.rotation.y=-animal.bearing;
+    animal.retryIn=2.7+animal.phase*.3;
     animal.goal.copy(position);
     animal.anchor.copy(position);
     poseBody(animal,animal.contact,position);
@@ -170,7 +171,15 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
       let recent=0;
       for (const point of animal.trail) recent+=Math.max(0,1-candidate.distanceTo(point)/3.1);
       const approach=Math.atan2(candidate.z-position.z,candidate.x-position.x);
-      const score=length*.28+Math.cos(approach-animal.bearing)*.37+random()*.45+(bank ? .46 : 0)-recent*.71;
+      let crowd=0;
+      if(options.smart?.()) {
+        for(const other of residents) {
+          if(other===animal || !other.node.visible) continue;
+          // Prefer an unoccupied patch of substrate or column of water.
+          crowd+=1/(.4+other.node.position.distanceToSquared(candidate));
+        }
+      }
+      const score=-2*crowd+length*.28+Math.cos(approach-animal.bearing)*.37+random()*.45+(bank ? .46 : 0)-recent*.71;
       if (score<=highest) continue;
       highest=score;
       best.copy(candidate);
@@ -247,6 +256,13 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     if (!findOpening(animal,neighbours,bearing)) restHere(animal,'shelter',.66);
   }
 
+  function canSee(animal,node) {
+    if(!obstacles) return true;
+    a.copy(animal.node.position); a.y+=animal.height;
+    b.copy(node.position); b.y+=.10*node.scale.y;
+    return obstacles.clear(a,b,.025,.025);
+  }
+
   function observeNearby(animal,delta,neighbours) {
     if (!animal.profile.notice) return;
     animal.observe-=delta;
@@ -260,7 +276,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
       let closest=10.2, guest=null;
       for (const fish of swimmers) {
         const distance=position.distanceToSquared(fish.position);
-        if (!fish.visible || distance>=closest || fish.position.y-floorAt(fish.position.x,fish.position.z)>2.25) continue;
+        if (!fish.visible || distance>=closest || fish.position.y-floorAt(fish.position.x,fish.position.z)>2.25 || !canSee(animal,fish)) continue;
         closest=distance;
         guest=fish;
       }
@@ -286,7 +302,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
       if (other===animal || !other.node.visible || other.profile.drift) continue;
       const reach=radius+other.radius+.47;
       const closeness=position.distanceToSquared(other.node.position)/(reach*reach);
-      if (closeness>=intrusion) continue;
+      if (closeness>=intrusion || !canSee(animal,other.node)) continue;
       intrusion=closeness;
       rival=other.node;
     }
@@ -294,7 +310,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
       if (!fish.visible) continue;
       const reach=radius+fish.scale.x*.64+.51;
       const closeness=position.distanceToSquared(fish.position)/(reach*reach);
-      if (closeness>=intrusion) continue;
+      if (closeness>=intrusion || !canSee(animal,fish)) continue;
       intrusion=closeness;
       rival=fish;
     }
@@ -433,10 +449,40 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
       room(animal,step,others,position);
   }
 
+  let revision=obstacles?.revision;
   function animate(delta,day,others) {
+    const moved=revision!==obstacles?.revision;
+    revision=obstacles?.revision;
     const feeding=food.active();
     for (const animal of residents) {
-      if (!animal.node.visible) continue;
+      if(moved && animal.node.visible && !clear(animal,animal.node.position,animal.node.position)) {
+        const origin=animal.node.position;
+        animal.node.visible=false;
+        animal.retryIn=0;
+        release(animal);
+        for(let i=1;i<=32;i++) {
+          const angle=animal.bearing+i*2.39996,radius=animal.radius+.48*Math.sqrt(i);
+          fit(candidate,animal,origin.x+Math.cos(angle)*radius,origin.z+Math.sin(angle)*radius,
+            Math.max(0,origin.y-floorAt(origin.x,origin.z)-GROUND));
+          if(!clear(animal,candidate,candidate) || !room(animal,candidate,others)) continue;
+          origin.copy(candidate); animal.anchor.copy(candidate); animal.goal.copy(candidate);
+          animal.node.visible=true; animal.timer=0; break;
+        }
+      }
+      if (!animal.node.visible) {
+        animal.retryIn-=delta;
+        if(animal.retryIn>0) continue;
+        animal.retryIn=2.7+animal.phase*.3;
+        for(let i=0;i<24;i++) {
+          const z=8.7-random()*26.2;
+          fit(candidate,animal,(random()*2-1)*visibleWidth(z)*.89,z,cruisingHeight(animal.profile));
+          if(!clear(animal,candidate,candidate) || !room(animal,candidate,others)) continue;
+          animal.node.position.copy(candidate); animal.anchor.copy(candidate);
+          animal.goal.copy(candidate); poseBody(animal,animal.contact,candidate);
+          animal.node.visible=true; break;
+        }
+        if(!animal.node.visible) continue;
+      }
       const {node,profile,pose,goal,shadow}=animal;
       const position=node.position;
       animal.timer-=delta;
