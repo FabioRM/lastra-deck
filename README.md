@@ -35,11 +35,11 @@ The deck comes with 14 themes and five quick looks. [Deck look](docs/deck-look.m
 
 ## Getting started
 
-Download Lastra 2.3.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v2.3.0/Lastra-Setup-2.3.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v2.3.0/Lastra-2.3.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v2.3.0/Lastra-2.3.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v2.3.0)
+Download Lastra 2.4.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v2.4.0/Lastra-Setup-2.4.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v2.4.0/Lastra-2.4.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v2.4.0/Lastra-2.4.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v2.4.0)
 
 Set the XENEON EDGE to **Extend these displays** in Windows Display settings. The panel runs at 2560 × 720 in landscape and 720 × 2560 in portrait.
 
-**Install the app.** Run `Lastra-Setup-2.3.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
+**Install the app.** Run `Lastra-Setup-2.4.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
 
 **Run from source.** Install **Node.js 22.12.0 or later**, as required by the Electron installer, then run these commands from the project directory. Source runs never check for updates. To build the installer yourself, see [Releasing](docs/releasing.md).
 
@@ -50,7 +50,7 @@ npm start
 
 Lastra looks for the XENEON EDGE among the displays detected by Windows. The deck opens in a borderless, always-on-top window with activation disabled. In **Settings → Display → Deck display**, choose a monitor to remember it across restarts. `npm start -- --display=<id>` overrides the choice at startup. `npm run dev` opens a diagnostics window even when the Edge is absent.
 
-Click the Lastra icon in the Windows notification area to open desktop Settings. Press **Ctrl+F** there to search for an option by name and jump to its section. In **Settings → General** you can set the interface language, export your configuration, and enable **Start with Windows**. When the Edge is disconnected, Lastra waits in the notification area with deck rendering and hardware polling stopped. Settings remain available, including a local preview in Habitats. Reconnecting the Edge restores the deck automatically.
+Click the Lastra icon in the Windows notification area to open desktop Settings. It opens on the **Control center**, which shows whether the XENEON EDGE is connected, switches the deck to Deck Keys, Dashboard, Stats, Feeds, a habitat or the pet, changes the activity profile and links to the settings you use most. Press **Ctrl+F** there to search for an option by name and jump to its section. In **Settings → General** you can set the interface language, export your configuration, and enable **Start with Windows**. When the Edge is disconnected, Lastra waits in the notification area with deck rendering and hardware polling stopped. Settings remain available, including a local preview in Habitats. Reconnecting the Edge restores the deck automatically.
 
 When Windows changes the display layout, rotates the screen, or wakes from sleep, Lastra rechecks the display after a short delay and puts the deck back without taking focus. A brief interruption while Windows detects the Edge can recover in the same window.
 
@@ -73,11 +73,13 @@ Use **Export diagnostics…** under **Settings → System → Diagnostics** to s
 
 From **Deck Keys**, tap the paw immediately before the page lock. The pet's 3D habitat opens in the shortcut area. Tap the paw again to return to your keys.
 
-Tap your pet to cuddle or wake it, tap the ground to move it, and tap one of the three interactive objects in each habitat to explore it. Tap the sun, moon, or planet to draw its attention upward. All six care bars are at their best at 100%. Playing uses energy, naps end when energy is full, and medicine restores health lost when basic needs stay low.
+Tap your pet to cuddle or wake it: stroke its head for a nuzzle or touch its tail to make it spin round. Tap the ground to move it, and tap one of the three interactive objects in each habitat to explore it. Tap the sun, moon, or planet to draw its attention upward. All six care bars are at their best at 100%. Playing uses energy, naps end when energy is full, and medicine restores health lost when basic needs stay low.
 
 Use the expand button in the habitat’s upper-right corner for an edge-to-edge view with a large clock, the date, and current weather readings. Tap the red **×** to return. Both habitat sizes follow the weather location configured in **Settings → Feeds**, and the 3D scene pauses when you hide it.
 
-Under **Settings → Deck pet**, choose one of nine pets and eleven habitats, give your pet a name and choose whether the scene animates. Rivet the survey robot joins K-9 the robot dog and Bip the companion drone. Habitats include Lantern Grove, Aurora Peak and the Clockwork Workshop. Progress stays on your computer and time spent napping counts while Lastra is closed.
+Your pet turns before it sets off, walks around stations on a curved path with stepping paws, blinks at irregular intervals and glances at critters that wander past.
+
+Under **Settings → Deck pet**, pick one of nine pets and eleven habitats from their pictures, give your pet a name and choose whether the scene animates. **Surface textures** add fur, plumage, skin and brushed metal to the pet and relief to every surface of its habitat. **Glow at night**, on by default, darkens the scene after dusk and lets the pet, crystals and leaves glow softly. **Show on the deck** opens the pet on the XENEON EDGE. Rivet the survey robot joins K-9 the robot dog and Bip the companion drone. Habitats include Lantern Grove, Aurora Peak and the Clockwork Workshop. Progress stays on your computer and time spent napping counts while Lastra is closed.
 
 See the compact and full-screen views and watch the new play and care animations, captured on a 2560 × 720 XENEON EDGE with sample weather. [Watch the deck pet demo](https://fabiorm.github.io/lastra-deck/#deck-pet)
 
@@ -89,9 +91,9 @@ Choose **Aquarium** in the deck’s view switcher for a full-screen 3D tank with
 
 In **Settings → Habitats**, start with a reef, kelp forest, sunken wreck, or one of four other habitats. Set the tank depth, water, current, lighting, and the number of each of the 53 animal species. Choose the types and densities of swaying algae, corals, and sponges, place decorations on the tank map, and adjust bubble intensity and turtle visits.
 
-Choose **Settings → Habitats → Environment** to display an aquarium, terrarium, vivarium, paludarium, alien planet or rainforest in the same deck view. Each habitat remembers its own animals, plants and decorations. Changes appear live on the XENEON EDGE. Use **Day** and **Night** to check light and shadow, or **Regenerate all environments** to try new scenery. Touch the scene to attract land-habitat animals or feed the aquarium.
+Choose **Settings → Habitats → Environment** to display an aquarium, terrarium, vivarium, paludarium, alien planet or rainforest in the same deck view. Each habitat remembers its own animals, plants and decorations. Changes appear live on the XENEON EDGE. Use **Day** and **Night** to check light and shadow, or **Regenerate all environments** to try new scenery. Touch the scene to attract land-habitat animals or feed the aquarium. A splash startles nearby fish before they return to the food, and a sudden touch next to a small, nervous animal sends it running while curious animals come to look.
 
-Enable **Smart animal behaviour** to watch animals react to nearby residents and cover. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 2.3.0](https://fabiorm.github.io/lastra-deck/changelog.html#v2-3-0)
+Enable **Smart animal behaviour** to watch animals react to nearby residents and cover. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 2.4.0](https://fabiorm.github.io/lastra-deck/changelog.html#v2-4-0)
 
 Animation pauses when you switch views or the idle cover appears. [Watch the aquarium and feeding demos](https://fabiorm.github.io/lastra-deck/#aquarium)
 

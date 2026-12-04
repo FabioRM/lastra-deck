@@ -93,6 +93,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const depth = DEPTHS[settings.depth];
   const uniforms = { tankTime: { value: 0 }, tankLight: { value: .76 }, tankNight: { value: 0 }, tankFlow: { value: flow },
     tankDisturbance: { value: new THREE.Vector4(0,0,0,-10) },
+    tankContacts: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0,-100,0,0)) },
     tankRockMap: { value: textures.rock }, tankSandMap: { value: textures.sand }, surfaceHeight: { value: depth.waterline } };
   const daylight = new THREE.Color(LIGHT_TONES[settings.lightTone]), moonlight = new THREE.Color('#b1d2f7'), evening = new THREE.Color('#ffd29b');
   const dayFloor = new THREE.Color('#92c2c6'), nightFloor = new THREE.Color('#7299b6');
@@ -155,6 +156,28 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const animateInhabitants = settings.plantsOnly ? idle : makeInhabitants(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 52773),width,habitat,food,
     { smart, obstacles, visibleWidth, waterline:depth.waterline, swimmers, current:flow, visitors, swimmingContacts, emitters });
   const residents = scene.children.slice(firstSwimmer);
+  // The six lowest swimmers brush the plants they pass; faster fish part the leaves further.
+  const brushedBy = new Map(), brushers = [];
+  function brushPlants(delta) {
+    const slots = uniforms.tankContacts.value;
+    brushers.length = 0;
+    for (const mesh of swimmingContacts.keys()) {
+      const last = brushedBy.get(mesh);
+      if (!mesh.visible) { brushedBy.delete(mesh); continue; }
+      const speed = last && delta > 0 ? last.distanceTo(mesh.position) / delta : 0;
+      if (last) last.copy(mesh.position);
+      else brushedBy.set(mesh, mesh.position.clone());
+      mesh.userData.brushSpeed = speed;
+      brushers.push(mesh);
+    }
+    brushers.sort((a, b) => a.position.y - b.position.y);
+    for (let i = 0; i < slots.length; i++) {
+      const mesh = brushers[i];
+      if (!mesh) { slots[i].w = 0; continue; }
+      slots[i].set(mesh.position.x, mesh.position.y, mesh.position.z,
+        Math.min(.75, .2 + mesh.userData.brushSpeed * .24) * Math.min(1.6, mesh.scale.x));
+    }
+  }
   const receivers=emitters.map(source=>source.position);
   const colonyLights=movingHabitatLights(scene,sources,settings.quality==='high'?2:1,{stationary:true,receivers});
   const fishLights=movingHabitatLights(scene,emitters,settings.quality==='eco'?1:settings.quality==='high'?3:2,{receivers});
@@ -237,7 +260,8 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       if (!ray.ray.intersectPlane(tapPlane,tap.point)) return false;
       const x = THREE.MathUtils.clamp(tap.point.x, -visibleWidth(z)*.96, visibleWidth(z)*.96);
       if (!food.drop(x,z,depth.waterline,appearance.feedType,appearance.portion)) return false;
-      uniforms.tankDisturbance.value.set(tap.point.x,tap.point.y,tap.point.z,elapsed);
+      animateFish.startle?.(x,depth.waterline-.55,z);
+      uniforms.tankDisturbance.value.set(x,tap.point.y,z,elapsed);
       tap.strength=1;
       ripple.position.copy(tap.point);
       ripple.quaternion.copy(camera.quaternion);
@@ -256,6 +280,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
         animateFish(step,light);
         animateInhabitants(elapsed,step,light);
       }
+      if (!settings.plantsOnly) brushPlants(delta);
       const simulationMs = measuring ? performance.now()-started : 0;
       let reversals;
       if (measuring) {

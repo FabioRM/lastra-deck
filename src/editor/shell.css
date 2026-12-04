@@ -1,0 +1,275 @@
+/* Desktop window shell: header, settings navigation, Control center and shared page rhythm.
+   Loaded after the feature stylesheets so it can give every settings page the same structure. */
+
+.icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.tab-icon, .nav-icon {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Header */
+.toolbar {
+  gap: 6px 14px;
+  min-height: 50px;
+  padding: 6px 14px;
+  background: color-mix(in srgb, var(--panel-surface) 92%, var(--app) 8%);
+}
+.desktop-brand h1 { font: 600 1.25rem/1 Barlow, 'Segoe UI', sans-serif; letter-spacing: 0; }
+#desktop-tabs { gap: 2px; padding: 3px; border: 1px solid var(--editor-border); border-radius: 11px; }
+#desktop-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+#desktop-tabs button:hover { color: var(--ink); background: var(--surface); }
+#desktop-tabs button[aria-pressed='true'] { color: var(--ink); box-shadow: 0 1px 3px var(--editor-shadow); }
+#desktop-tabs button[aria-pressed='true'] .tab-icon { color: var(--accent); }
+.deck-reload { order: 3; margin-inline-start: auto; gap: 6px; }
+.toolbar-actions { order: 4; margin-inline-start: 0; }
+.deck-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 3px 11px;
+  border: 1px solid var(--editor-border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: .86rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.deck-chip > i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.deck-chip[data-state='connected'] > i { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+.deck-chip[data-state='missing'] { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.deck-chip[data-state='missing'] > i { background: var(--warn); }
+.icon-button { display: inline-grid; place-items: center; min-width: 32px; min-height: 30px; padding: 4px; border-radius: 9px; }
+.icon-button[aria-disabled='true'] .tab-icon { animation: lastra-spin 1s linear infinite; }
+@keyframes lastra-spin { to { rotate: 360deg; } }
+#desktop-reload-status:not(:empty) { max-width: 22ch; font-size: .82rem; }
+
+/* Settings navigation */
+#desktop-settings { grid-template-columns: clamp(190px, 18vw, 236px) minmax(0, 1fr); }
+#desktop-settings-nav { gap: 10px; padding: 12px 10px 10px; background: var(--panel-surface); }
+#settings-search { min-height: 34px; padding-inline: 11px; border-radius: 9px; background: var(--background); }
+#settings-category-list { gap: 10px; padding: 2px; flex: 1 1 auto; }
+.settings-nav-group { gap: 2px; }
+.settings-nav-label { margin: 0 10px 3px; font-size: .7rem; letter-spacing: .07em; }
+#desktop-settings-nav [data-settings-section] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 31px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-weight: 600;
+}
+#desktop-settings-nav [data-settings-section]:hover { color: var(--ink); background: var(--surface); border-color: transparent; }
+#desktop-settings-nav [data-settings-section][aria-current='true'] {
+  color: var(--ink);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--app) 16%, var(--panel-surface));
+  box-shadow: inset 3px 0 var(--accent);
+}
+#desktop-settings-nav [data-settings-section][aria-current='true'] .nav-icon { color: var(--accent); }
+.settings-jump-field {
+  display: grid;
+  gap: 4px;
+  margin-block-start: auto;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--editor-border);
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 650;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.settings-jump-field select { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--ink); }
+
+/* Page rhythm */
+#desktop-settings-content { padding: clamp(14px, 1.8vw, 26px) clamp(14px, 2.2vw, 34px) 32px; }
+#desktop-settings-content :is([data-settings-panel], #settings-search-results) { gap: 14px; max-inline-size: 1120px; }
+.settings-page-heading { gap: 5px; padding-block: 2px 14px; }
+.settings-page-heading h2 { font-size: 1.85rem; }
+.settings-heading-actions { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 18px; }
+.settings-heading-actions > div { display: grid; gap: 5px; min-width: 0; flex: 1 1 22rem; }
+.settings-heading-actions > button, .overview-hero-actions button, .overview-views button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+#desktop-settings-content .deck-settings-card {
+  gap: 10px;
+  padding: 16px;
+  border-color: var(--editor-border);
+  border-radius: 12px;
+  background: var(--panel-surface);
+}
+#desktop-settings-content .deck-settings-card h3,
+#desktop-settings-content .deck-settings-card legend { font-size: 1.02rem; font-weight: 650; }
+#desktop-settings-content .settings-tabs { margin-block-end: 2px; }
+#desktop-settings-content .settings-tabs button, .habitat-tabs button { min-height: 34px; padding: 5px 13px; font-weight: 600; }
+
+/* Explicit-save forms keep their save button in view at the bottom of the page. */
+#desktop-settings-content .settings-form-actions:has(> .primary[data-settings-save], > button[type='submit'].primary) {
+  position: sticky;
+  bottom: -16px;
+  z-index: 2;
+  margin: 4px -16px -16px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--editor-border);
+  border-radius: 0 0 12px 12px;
+  background: color-mix(in srgb, var(--panel-surface) 94%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+/* Control center */
+#overview-settings { grid-template-columns: minmax(0, 1fr); }
+.overview-card-heading { display: grid; gap: 3px; }
+.overview-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 22px; }
+#desktop-settings-content .overview-hero {
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--app) 20%, transparent), transparent 58%),
+    var(--panel-surface);
+}
+.overview-device { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.overview-device h3 { font: 600 1.35rem/1.1 Barlow, 'Segoe UI', sans-serif !important; }
+.overview-panel {
+  position: relative;
+  flex: none;
+  width: 128px;
+  aspect-ratio: 2560 / 720;
+  border: 3px solid color-mix(in srgb, var(--text) 26%, transparent);
+  border-radius: 7px;
+  background: linear-gradient(110deg, var(--recessed-surface), color-mix(in srgb, var(--app) 30%, var(--recessed-surface)));
+  overflow: hidden;
+}
+.overview-panel > i {
+  position: absolute;
+  inset: 5px 52% 5px 6px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--app) 55%, transparent) 0 8px, transparent 8px 11px);
+  opacity: .8;
+}
+#overview-settings[data-panel='missing'] .overview-panel { filter: grayscale(1); opacity: .55; }
+#overview-settings[data-panel='connected'] .overview-panel { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 18%, transparent); }
+.overview-hero-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.overview-views { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr)); gap: 8px; }
+.overview-views button {
+  justify-content: flex-start;
+  min-height: 42px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.overview-views button .nav-icon { color: var(--accent); }
+.overview-activities { display: flex; flex-wrap: wrap; gap: 6px; }
+.overview-activities button { min-height: 36px; padding: 5px 14px; border-radius: 999px; background: var(--surface); }
+.overview-activities button[aria-checked='true'] { color: var(--on-app); border-color: var(--accent); background: var(--accent); }
+.overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.overview-tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 76px;
+  padding: 10px 12px;
+  border: 1px solid var(--editor-border);
+  border-radius: 12px;
+  background: var(--panel-surface);
+  text-align: start;
+  font-weight: 400;
+}
+.overview-tile:hover { background: var(--surface); }
+.overview-tile:hover .overview-go { translate: 3px 0; color: var(--accent); }
+.overview-go { color: var(--muted); transition: translate .15s ease; }
+.overview-tile-text { display: grid; gap: 3px; min-width: 0; }
+.overview-tile-text strong { font-weight: 650; }
+.overview-tile-text > span { color: var(--muted); font-size: .88rem; overflow-wrap: anywhere; }
+.overview-tile-art {
+  width: 84px;
+  height: 52px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--recessed-surface);
+}
+#overview-habitat-art { color: #d9fbff; background: linear-gradient(180deg, #2a8bb0, #0b3550); }
+#overview-habitat-art[data-environment='terrarium'] { color: #ffe7c4; background: linear-gradient(180deg, #b0754a, #3c302f); }
+#overview-habitat-art[data-environment='vivarium'] { color: #e3ffd8; background: linear-gradient(180deg, #4f8a4a, #183224); }
+#overview-habitat-art[data-environment='paludarium'] { color: #e4fff4; background: linear-gradient(180deg, #4f9a7c, #14403f); }
+#overview-habitat-art[data-environment='rainforest'] { color: #e6ffe4; background: linear-gradient(180deg, #3f7a4c, #172f2b); }
+#overview-habitat-art[data-environment='alien'] { color: #f6dcff; background: linear-gradient(180deg, #7d4f97, #262a42); }
+#overview-theme-art { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 8px; }
+#overview-theme-art i { border-radius: 4px; background: var(--card-surface); border: 1px solid var(--border); }
+#overview-theme-art i:last-child { background: var(--app); border-color: var(--app); }
+.overview-tile-glyph { display: grid; place-items: center; color: var(--accent); }
+#overview-habitat-art.overview-tile-glyph .nav-icon { color: inherit; }
+.overview-tile-glyph .nav-icon { width: 26px; height: 26px; }
+#overview-settings .settings-status:empty { display: none; }
+@media (max-height: 700px) { .settings-jump-field { display: none; } }
+
+/* Deck pet */
+#pet-preferences { display: grid; gap: 14px; }
+.pet-hero { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px !important; }
+.pet-hero .pet-preview img { width: 100%; height: auto; max-height: 150px !important; aspect-ratio: 768 / 416; object-fit: cover !important; border-radius: 10px; }
+.pet-picker { margin: 0; min-inline-size: 0; }
+.pet-picker legend { float: left; width: 100%; margin-block-end: 10px; padding: 0; }
+.pet-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; clear: both; }
+.pet-options-wide { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.pet-option {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 6px 6px 8px;
+  border: 1px solid var(--editor-border);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+  text-align: center;
+  font-size: .88rem;
+  font-weight: 600;
+}
+.pet-option:hover { border-color: var(--accent); }
+.pet-option img { width: 100%; height: auto; aspect-ratio: 768 / 416; object-fit: cover; border-radius: 7px; background: var(--recessed-surface); }
+.pet-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pet-option:has(input:checked) { border-color: var(--accent); background: var(--selected-surface); box-shadow: 0 0 0 2px color-mix(in srgb, var(--app) 40%, transparent); }
+.pet-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pet-name-field { max-width: 24rem; }
+.pet-switches { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+#pet-show-status:empty { display: none; }
+
+/* Narrow windows */
+@media (max-width: 960px) {
+  #desktop-settings { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .settings-jump-field { display: none; }
+  #overview-settings { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  #desktop-tabs button span, #desktop-reload-status { display: none; }
+  #desktop-tabs button { padding-inline: 9px; }
+  .pet-hero { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .deck-chip > i { background: CanvasText; }
+  .overview-activities button[aria-checked='true'] { border: 2px solid Highlight; }
+}
+
+/* Profile editor: give the key inspector enough room for its labels and expression buttons. */
+#workspace { grid-template-columns: clamp(156px, 14vw, 200px) minmax(0, 1fr) clamp(300px, 29vw, 420px); }
+@media (max-width: 1060px) {
+  #workspace { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(280px, 34%); }
+}
+@media (max-width: 735px) {
+  #workspace { grid-template: auto auto auto / minmax(0, 1fr); }
+}

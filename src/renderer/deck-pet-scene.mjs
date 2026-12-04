@@ -5,10 +5,10 @@ import { makeReactions } from './deck-pet-reactions.mjs';
 import { addWorldDetails, surfaceDetail, WORLDS } from './deck-pet-worlds.mjs';
 import { makeWorldInteraction } from './deck-pet-interaction.mjs';
 import { makeWildlife } from './deck-pet-wildlife.mjs';
-import { makeSurfaceTiles, sceneSurfaceTextures } from './habitat-surface-tiles.mjs';
+import { petSurfaces } from './deck-pet-surfaces.mjs';
 import { makePetWeather } from './deck-pet-weather.mjs';
 
-const worldFinishes = { foliage: 'leaf', crystal: 'crystal', cap: 'crystal', column: 'wood', facet: 'stone' };
+const worldFinishes = { foliage: 'canopy', crystal: 'crystal', cap: 'crystal', column: 'wood', facet: 'stone' };
 const petFinishes = { fox: 'coat', rabbit: 'coat', cat: 'coat', panda: 'coat', penguin: 'feather', axolotl: 'skin' };
 
 const RIPPLE_RADII = [2.96, 3.29, 3.88, 4.48];
@@ -170,7 +170,7 @@ function tree(model, island, x, z, size, colors, blossom) {
   } else {
     for (let tier = 0; tier < 3; tier++) {
       const width = .53 - tier * .095;
-      mesh(crown, 'cone', colors[tier], [.04, .57 + tier * .34, 0], [width, .78 - tier * .1, width], 'facet');
+      mesh(crown, 'cone', colors[tier], [.04, .57 + tier * .34, 0], [width, .78 - tier * .1, width], 'facet').material.userData.habitatFinish = 'canopy';
     }
   }
   model.batch(crown);
@@ -355,8 +355,9 @@ export function createPetScene(canvas) {
   let visibleHeight = 5.1;
   let tall = false;
   let currentSettings;
-  let applyTextures, tiles;
+  let surfaces;
   let textured = false;
+  let glowLevel = 0;
   let lastWidth;
   let lastHeight;
   let pixelRatio = 1;
@@ -364,7 +365,6 @@ export function createPetScene(canvas) {
   function setWorld(settings, retainReaction = false) {
     currentSettings = settings;
     model?.dispose();
-    tiles = undefined;
     textured = false;
     scene = new THREE.Scene();
     model = sculpt(scene);
@@ -389,7 +389,8 @@ export function createPetScene(canvas) {
     interaction = makeWorldInteraction(model, scene, settings.habitat, theme, layout);
     wildlife = makeWildlife(model, scene, settings.habitat, theme, layout, interaction.features);
     paintWeather = makePetWeather(model, scene, random, layout);
-    applyTextures = sceneSurfaceTextures(scene, { value: 0 }, material => material.isMeshStandardMaterial && !material.transparent && material.userData.habitatFinish !== 'eye');
+    surfaces = petSurfaces(scene, { accept: material => !material.transparent, glowColor: theme.accent });
+    surfaces.setGlow(glowLevel);
     setTextures(settings.textures);
     if (!retainReaction) previousReaction = undefined;
     previousTime = undefined;
@@ -401,8 +402,7 @@ export function createPetScene(canvas) {
     textured = enabled;
     ground.detail.visible = enabled;
     currentSettings = { ...currentSettings, textures: enabled };
-    if (enabled) tiles ??= makeSurfaceTiles({ keep: model.track });
-    applyTextures(enabled ? tiles : {});
+    surfaces.setTextures(enabled);
   }
 
   function resize(width, height) {
@@ -431,6 +431,13 @@ export function createPetScene(canvas) {
 
   function pause() { previousTime = undefined; }
 
+  let lastGlowAt;
+  // Without a weather reading the local clock decides when night falls.
+  function clockPhase(date = new Date()) {
+    const hour = date.getHours() + date.getMinutes() / 60;
+    return hour < 6 || hour >= 20.5 ? 'night' : hour < 7.5 ? 'dawn' : hour >= 19 ? 'dusk' : 'day';
+  }
+
   function draw(seconds, motion, reaction, sleeping = false, needs, emotion, climate, showStation) {
     if (!scene) return;
     if (motion && previousTime !== undefined) ambientTime += Math.min(.08, Math.max(0, seconds - previousTime));
@@ -440,10 +447,18 @@ export function createPetScene(canvas) {
     camera.lookAt(0, .79, 0);
     const pixelsPerUnit = canvas.height / visibleHeight;
     const { cloud, wind, flash, haze } = paintWeather(climate, time, motion, camera, pixelsPerUnit);
-    const night = climate?.phase === 'night';
-    const twilight = climate?.phase === 'dawn' || climate?.phase === 'dusk';
-    lights.sun.intensity = (night ? 1.27 : twilight ? 1.92 : 2.55) * (1 - cloud * .36) + flash * .75;
-    lights.ambient.intensity = (night ? 1.48 : 1.85) * (1 - haze * .17);
+    const phase = climate?.phase ?? clockPhase();
+    const night = phase === 'night';
+    const twilight = phase === 'dawn' || phase === 'dusk';
+    // Ease the night glow in and out instead of switching it at dusk.
+    const glowTarget = currentSettings?.glow === false ? 0 : night ? 1 : twilight ? .4 : 0;
+    glowLevel += (glowTarget - glowLevel) * (motion ? Math.min(1, .9 * Math.max(.016, seconds - (lastGlowAt ?? seconds))) : 1);
+    lastGlowAt = seconds;
+    surfaces.setGlow(glowLevel);
+    // With the glow on, the night darkens further so that luminous details carry the scene.
+    const dim = 1 - .46 * glowLevel;
+    lights.sun.intensity = (night ? 1.27 : twilight ? 1.92 : 2.55) * (1 - cloud * .36) * dim + flash * .75;
+    lights.ambient.intensity = (night ? 1.48 : 1.85) * (1 - haze * .17) * dim;
     lights.rim.intensity = (night ? 2.60 : 2.30) + flash * .45;
     if (reaction && reaction !== previousReaction) interaction.react(reaction, time, motion, needs);
     previousReaction = reaction;
@@ -483,5 +498,9 @@ export function createPetScene(canvas) {
     interaction.walk(point, ambientTime, motion, { marker: true, needs, care: 'explore', automatic: false });
   }
 
-  return { setWorld, setTextures, resize, draw, pause, pick, walk, skyLabel: () => atmosphere.label };
+  function setGlow(enabled = true) {
+    if (currentSettings) currentSettings = { ...currentSettings, glow: enabled };
+  }
+
+  return { setWorld, setTextures, setGlow, resize, draw, pause, pick, walk, skyLabel: () => atmosphere.label };
 }

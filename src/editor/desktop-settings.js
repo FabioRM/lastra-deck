@@ -14,7 +14,7 @@
   function populateCategorySelect() {
     categorySelect.replaceChildren(...[...byId('settings-category-list').children].map(group => {
       const options = document.createElement('optgroup');
-      options.label = group.querySelector('.settings-nav-label').textContent;
+      options.label = group.querySelector('.settings-nav-label')?.textContent ?? 'Lastra';
       for (const button of group.querySelectorAll('[data-settings-section]')) {
         options.append(new Option(button.textContent, button.dataset.settingsSection));
       }
@@ -30,7 +30,7 @@
   const searchStatus = byId('settings-search-status');
   const categoryKey = 'lastra.settings.category';
   const scrollPositions = new Map();
-  let selected = 'general-settings';
+  let selected = 'overview-settings';
   try {
     const remembered = localStorage.getItem(categoryKey);
     if (panels.some((panel) => panel.id === remembered)) selected = remembered;
@@ -62,6 +62,10 @@
   let startupPending = false;
 
   const options = {
+    'overview-settings': [
+      ['Show on the deck', 'overview-show-heading', 'switch view panel pet habitat dashboard mostra vista pannello animale ambiente'],
+      ['Activity profile', 'overview-activity-heading', 'main work meeting gaming streaming profilo attività'],
+    ],
     'general-settings': [
       ['Startup', 'startup-heading', 'windows login autostart avvio automatico accesso'],
       ['Interface language', 'language-heading', 'italian english italiano inglese lingua'],
@@ -79,7 +83,11 @@
       ['Deck organization', 'deck-organization-heading', 'favorite pinned pages apps mixer preferiti pagine app fissate'],
     ],
     'deck-shortcut-settings': [['Global keyboard shortcuts', 'global-shortcuts-heading', 'hotkeys keybind ctrl tasti rapidi scorciatoie combinazioni']],
-    'pet-settings': [['Deck pet', 'pet-settings-heading', 'tamagotchi animal habitat name motion character preview story animale ambiente nome animazioni personaggio anteprima storia']],
+    'pet-settings': [
+      ['Animal', 'pet-species-heading', 'tamagotchi species character cat fox animale specie personaggio gatto volpe'],
+      ['Habitat', 'pet-habitat-heading', 'world scene grove moon ambiente mondo scena'],
+      ['Name and detail', 'pet-details-heading', 'name motion textures nome animazioni texture'],
+    ],
     'aquarium-settings': [
       ['Saved configurations', 'habitat-library-title', 'save load library salva carica configurazioni'],
       ['Habitat preset', 'aquarium-preset-heading', 'gallery images preset defaults galleria immagini predefiniti'],
@@ -305,7 +313,7 @@
   function updateJump() {
     const entries = panelEntries(byId(selected)).filter(([, target]) => target !== byId(selected).getAttribute('aria-labelledby'));
     jump.replaceChildren(new Option(t('Jump to…'), ''), ...entries.map(([label, id]) => new Option(t(label), id)));
-    jump.hidden = !results.hidden || entries.length < 2;
+    byId('settings-jump-field').hidden = !results.hidden || entries.length < 2;
   }
 
   function scroller() {
@@ -525,6 +533,13 @@
       byId('desktop-updates-heading').focus({ preventScroll: true });
       byId('desktop-updates').scrollIntoView({ block: 'nearest' });
     }
+  });
+  window.LastraSettingsNavigation = Object.freeze({
+    show(id, target) {
+      showTab('settings', false);
+      showSection(id, target);
+    },
+    showTab,
   });
   updateVisibility();
   showTab('settings');

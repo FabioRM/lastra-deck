@@ -6,7 +6,9 @@
   const { SPECIES, HABITATS, NAME_LIMIT } = window.LastraPet;
   const byId = (id) => document.getElementById(id);
   const form = byId('pet-preferences');
-  const { habitat, species, petName, motion, textures } = form.elements;
+  const { petName, motion, textures, glow } = form.elements;
+  const species = { get value() { return form.elements.species?.value ?? ''; } };
+  const habitat = { get value() { return form.elements.habitat?.value ?? ''; } };
   const characterPreview = byId('pet-character-preview');
   const habitatPreview = byId('pet-habitat-preview');
   const status = byId('pet-settings-status');
@@ -36,14 +38,39 @@
   };
   let preferences;
   let petMessage = '';
+  const speciesOptions = byId('pet-species-options');
+  const habitatOptions = byId('pet-habitat-options');
+  const showButton = byId('pet-show');
+  const showStatus = byId('pet-show-status');
+
+  function optionCard(name, id, label, image) {
+    const card = document.createElement('label');
+    card.className = 'pet-option';
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = name;
+    input.value = id;
+    const picture = document.createElement('img');
+    picture.src = image;
+    picture.alt = '';
+    picture.loading = 'lazy';
+    picture.width = 192;
+    picture.height = 104;
+    const caption = document.createElement('span');
+    caption.textContent = label;
+    card.append(input, picture, caption);
+    return card;
+  }
 
   function renderOptions() {
-    for (const [select, entries] of [[species, Object.entries(SPECIES).map(([id, pet]) => [id, pet.label])],
-      [habitat, Object.entries(HABITATS)]]) {
-      const current = select.value;
-      select.replaceChildren(...entries.map(([id, label]) => new Option(t(label), id)));
-      if (current) select.value = current;
-    }
+    const currentSpecies = species.value;
+    const currentHabitat = habitat.value;
+    speciesOptions.replaceChildren(...Object.entries(SPECIES).map(([id, pet]) =>
+      optionCard('species', id, t(pet.label), `pet-artwork/characters/${id}.webp`)));
+    habitatOptions.replaceChildren(...Object.entries(HABITATS).map(([id, label]) =>
+      optionCard('habitat', id, t(label), `pet-artwork/habitats/${id}.webp`)));
+    form.elements.species.value = currentSpecies || preferences?.species || window.LastraPet.DEFAULTS.species;
+    form.elements.habitat.value = currentHabitat || preferences?.habitat || window.LastraPet.DEFAULTS.habitat;
   }
 
   function renderPreview(figure, source, alt, story) {
@@ -55,22 +82,25 @@
   }
 
   function renderPreviews() {
-    const pet = SPECIES[species.value];
+    const id = form.elements.species.value || window.LastraPet.DEFAULTS.species;
+    const place = form.elements.habitat.value || window.LastraPet.DEFAULTS.habitat;
+    const pet = SPECIES[id];
     const name = petName.value.trim() || pet.name;
     petName.placeholder = pet.name;
-    renderPreview(characterPreview, `pet-artwork/characters/${species.value}.webp`,
-      t('Portrait of {name}', { name }), t(characterStories[species.value], { name }));
-    renderPreview(habitatPreview, `pet-artwork/habitats/${habitat.value}.webp`,
-      t('View of {habitat}', { habitat: t(HABITATS[habitat.value]) }), t(habitatStories[habitat.value]));
+    renderPreview(characterPreview, `pet-artwork/characters/${id}.webp`,
+      t('Portrait of {name}', { name }), t(characterStories[id], { name }));
+    renderPreview(habitatPreview, `pet-artwork/habitats/${place}.webp`,
+      t('View of {habitat}', { habitat: t(HABITATS[place]) }), t(habitatStories[place]));
   }
 
   function renderPreferences() {
     if (preferences) {
-      species.value = preferences.species;
-      habitat.value = preferences.habitat;
+      form.elements.species.value = preferences.species;
+      form.elements.habitat.value = preferences.habitat;
       petName.value = preferences.name;
       motion.checked = preferences.motion;
       textures.checked = preferences.textures;
+      glow.checked = preferences.glow !== false;
     }
     renderPreviews();
     status.textContent = t(petMessage);
@@ -100,9 +130,11 @@
     form.inert = true;
     petMessage = status.textContent = '';
     try {
-      preferences = await api.setDeckPet({ species: species.value, habitat: habitat.value, name: petName.value, motion: motion.checked, textures: textures.checked });
+      preferences = await api.setDeckPet({ species: form.elements.species.value, habitat: form.elements.habitat.value,
+        name: petName.value, motion: motion.checked, textures: textures.checked, glow: glow.checked });
       petMessage = 'Pet settings saved.';
       status.classList.remove('error');
+      document.dispatchEvent(new Event('lastra-pet-settings'));
     } catch {
       petMessage = 'Could not save pet settings.';
       status.classList.add('error');
@@ -110,6 +142,22 @@
       renderPreferences();
       form.inert = false;
       if (focused && document.activeElement === document.body) target.focus({ preventScroll: true });
+    }
+  });
+
+  showButton.addEventListener('click', async () => {
+    showButton.disabled = true;
+    showStatus.classList.remove('error');
+    showStatus.textContent = '';
+    try {
+      const result = await api.showDeckView('pet');
+      showStatus.textContent = t(result.ok ? 'Your pet is on the deck.' : result.message);
+      showStatus.classList.toggle('error', !result.ok);
+    } catch {
+      showStatus.textContent = t('Could not show the pet on the deck.');
+      showStatus.classList.add('error');
+    } finally {
+      showButton.disabled = false;
     }
   });
 

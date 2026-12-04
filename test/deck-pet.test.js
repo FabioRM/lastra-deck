@@ -37,12 +37,12 @@ test('pet preferences and progress persist together and are exported with settin
   const pet = new DeckPet(file);
   const care = pet.care('play').care;
   const settings = pet.configure({ species: 'rabbit', habitat: 'moon', name: '  Luna  ', motion: false }).settings;
-  assert.deepEqual(settings, { species: 'rabbit', habitat: 'moon', name: 'Luna', motion: false, textures: false });
+  assert.deepEqual(settings, { species: 'rabbit', habitat: 'moon', name: 'Luna', motion: false, textures: false, glow: true });
   assert.deepEqual(new DeckPet(file).current, { settings, care });
   assert.deepEqual(readSettings(directory).files['deck-pet.json'], { version: 3, settings, care });
   for (const [species, habitat] of [['panda', 'oasis'], ['axolotl', 'orbit'], ['penguin', 'aurora'], ['robodog', 'neon'], ['drone', 'cyber']]) {
     pet.configure({ species, habitat, motion: false, textures: true });
-    assert.deepEqual(new DeckPet(file).current, { settings: { species, habitat, name: '', motion: false, textures: true }, care });
+    assert.deepEqual(new DeckPet(file).current, { settings: { species, habitat, name: '', motion: false, textures: true, glow: true }, care });
   }
   assert.deepEqual(pet.configure({ species: ['rabbit'], habitat: ['moon'] }).settings, DEFAULTS);
   fs.writeFileSync(file, '{"version":1,"care":{"fullness":999}}');
@@ -248,4 +248,43 @@ test('older pets keep their needs and active naps, and prolonged neglect can be 
   assert.throws(() => pet.care('medicine', true), /Invalid pet action/);
   pet = new DeckPet(file, undefined, () => now);
   assert.equal(pet.current.care.health, 100);
+});
+
+test('the pet turns at a limited rate, walks around stations on its way and steps with the distance covered', async () => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { makeWorldInteraction } = await import('../src/renderer/deck-pet-interaction.mjs');
+  const { WORLDS } = await import('../src/renderer/deck-pet-worlds.mjs');
+  const group = (parent, x = 0, y = 0, z = 0) => { const child = new THREE.Object3D(); child.position.set(x, y, z); parent.add(child); return child; };
+  const model = { track: (m) => m, radial: () => ({ opacity: 0 }), group,
+    mesh(parent, shape, material, position, scale) { const child = group(parent, ...position); child.material = material; child.scale.set(...scale); return child; } };
+  const camera = new THREE.OrthographicCamera(-5, 5, 3, -3, .1, 40);
+  const sky = { bounds: new THREE.Sphere(new THREE.Vector3(0, 12, 0), .25) };
+  const wildlife = { pick: () => null, contact: () => -1 };
+  const needs = { energy: 90 };
+  const layout = { rx: 4.22, rz: 2.05, scenery: 1.30 };
+  const world = makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, layout, () => .5);
+  const bowl = world.features.find((entry) => entry.id === 'food');
+  // Start on one side of the bowl and walk straight across it.
+  const start = { x: bowl.x - 1.3, z: bowl.z }, goal = { x: bowl.x + 1.3, z: bowl.z };
+  world.walk(start, 0, false, { needs });
+  let time = 1;
+  world.update(time, true, false, needs, camera, sky, wildlife);
+  world.walk(goal, time, true, { needs });
+  let previous = world.update(time, true, false, needs, camera, sky, wildlife);
+  let closest = Infinity, largestTurnStep = 0, last = previous;
+  // Stop before the pet's next idea of its own (at least 2.2 s after arriving).
+  while (time < 4.4) {
+    time += 1 / 30;
+    const movement = world.update(time, true, false, needs, camera, sky, wildlife);
+    closest = Math.min(closest, Math.hypot(movement.x - bowl.x, movement.z - bowl.z));
+    const delta = Math.abs(Math.atan2(Math.sin(movement.turn - previous.turn), Math.cos(movement.turn - previous.turn)));
+    largestTurnStep = Math.max(largestTurnStep, delta);
+    assert.ok(movement.stride >= previous.stride, 'the stride never runs backwards');
+    previous = last = movement;
+  }
+  assert.ok(Math.hypot(last.x - goal.x, last.z - goal.z) < .02, 'the pet reaches its destination');
+  assert.ok(closest > .3, `the path bends around the bowl (closest ${closest.toFixed(2)})`);
+  assert.ok(largestTurnStep < .2, 'the body never snaps to a new heading');
+  assert.ok(last.stride > 2.6, 'the gait advances with the distance walked');
+  assert.ok(Math.abs(last.turn) < .05, 'the pet settles back to its resting angle');
 });

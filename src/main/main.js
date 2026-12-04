@@ -1613,6 +1613,20 @@ function registerIpc() {
     return {ok:true};
   });
   edit('editor:deck:reload', reloadDeck);
+  edit('editor:deck:show', (view) => {
+    const shown = view === 'pet' ? 'keys' : view;
+    if (typeof view !== 'string' || !['keys', 'dashboard', 'stats', 'feeds', 'aquarium', 'pet'].includes(view)) {
+      throw new Error('Invalid deck view.');
+    }
+    const display = deckDisplay();
+    if (!display && !opts.windowed) return { ok: false, message: 'The XENEON EDGE is not connected.' };
+    if (!deckViewAllowed(shown)) return { ok: false, message: 'That deck view is turned off.' };
+    if (!showDeck(display)) return { ok: false, message: 'The deck is unavailable right now.' };
+    setDeckView(shown);
+    sendDeckNavigation();
+    if (view === 'pet') send('deck:pet:open', true);
+    return { ok: true };
+  });
   ipcMain.on('panel-preview:close', (event) => {
     if (fromWindow(event, panelPreviewWindow, RENDERER)) closePanelPreview();
   });

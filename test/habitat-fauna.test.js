@@ -395,3 +395,45 @@ test('shrimp visit submerged vegetation, graze briefly and brush leaves, with an
   assert.ok(Math.abs(deflectFromCascade(fish,0,impact,1))>.3);
   assert.equal(deflectFromCascade({...fish,x:8},0,impact,1),0);
 });
+
+test('a surprise touch beside a gecko sends it running while a tortoise comes to look and a viper holds still', async (t) => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { aquariumResources } = await import('../src/renderer/aquarium-materials.mjs');
+  const { makeHabitatFauna } = await import('../src/renderer/habitat-fauna.mjs');
+  const where = async (id) => {
+    const scene = new THREE.Scene(), resources = aquariumResources();
+    t.after(() => { scene.traverse(node => { if (node.isInstancedMesh) node.dispose(); }); resources.dispose(); });
+    const simulation = makeHabitatFauna({scene, resources, habitat: 'terrarium', species: SPECIES.terrarium, stock: {[id]: 1},
+      width: 9, floorAt: () => 0, quality: 'eco', random: () => .5});
+    const mesh = scene.getObjectByName(SPECIES.terrarium[id].label), matrix = new THREE.Matrix4(), point = new THREE.Vector3();
+    let time = 0;
+    const run = (frames) => {
+      for (let i = 0; i < frames; i++) { time += 1/30; simulation.update(time, 1/30, 1, 0); }
+      mesh.getMatrixAt(0, matrix);
+      return point.setFromMatrixPosition(matrix).clone();
+    };
+    return { simulation, run };
+  };
+  const gecko = await where('leopardGecko');
+  const start = gecko.run(30);
+  const touch = { x: start.x + .7, z: start.z };
+  gecko.simulation.attract(touch.x, touch.z);
+  const fled = gecko.run(45);
+  assert.ok(Math.hypot(fled.x - touch.x, fled.z - touch.z) > Math.hypot(start.x - touch.x, start.z - touch.z) + .9,
+    'the gecko bolts away from a touch that lands beside it');
+
+  const tortoise = await where('desertTortoise');
+  const slow = tortoise.run(30);
+  const call = { x: slow.x + 3, z: slow.z };
+  tortoise.simulation.attract(call.x, call.z);
+  const visit = tortoise.run(150);
+  assert.ok(Math.hypot(visit.x - call.x, visit.z - call.z) < Math.hypot(slow.x - call.x, slow.z - call.z) - .6,
+    'the tortoise walks towards the touch');
+
+  const viper = await where('hornedViper');
+  const coiled = viper.run(30);
+  viper.simulation.attract(coiled.x + 3, coiled.z);
+  assert.equal(viper.simulation.isAttracted(), true);
+  const after = viper.run(90);
+  assert.ok(Math.hypot(after.x - coiled.x - 3, after.z - coiled.z) > 1.5, 'the viper does not answer the call');
+});

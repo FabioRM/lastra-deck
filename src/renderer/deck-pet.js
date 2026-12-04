@@ -210,6 +210,7 @@
         reaction = undefined;
       }
       scene.setTextures(settings.textures);
+      scene.setGlow?.(settings.glow !== false);
       showCanvas(true);
       requestPaint();
     }
@@ -479,7 +480,7 @@
         if (!visible) return;
         if (action === 'sleep' && !wasSleeping && !petIsSleeping(care)) return;
         const effect = wasSleeping && !petIsSleeping(care) ? 'wake' : action;
-        reaction = { action: effect };
+        reaction = effect === 'pet' && hit.part ? { action: effect, part: hit.part, touch: hit.touch } : { action: effect };
         express(effect);
         announce(messages[effect]);
         requestPaint(true);
@@ -536,6 +537,10 @@
       updateVisibility();
     });
     api.onFeeds?.(receiveWeather);
+    api.onDeckPetOpen?.(() => {
+      if (toggle.hidden) toggle.hidden = false;
+      setOpen(true);
+    });
     api.onDeckPet((next) => {
       const changed = state && Object.keys(next.settings).some((key) => next.settings[key] !== state.settings[key]);
       const motionChanged = state && state.settings.motion !== next.settings.motion;

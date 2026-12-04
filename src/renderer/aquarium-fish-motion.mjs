@@ -265,6 +265,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
         cruise:(.92+species.speed*1.77)*(.91+random()*.18),
         seek:random()*.22, pause:0, bite:0, piece:null, pursueUntil:0, tasteAfter:0,
         missedPiece:null, missedAt:new THREE.Vector3(), returnFrom:new THREE.Vector3(), returnUntil:0,
+        startleFrom:new THREE.Vector3(), startleUntil:0, startleStrength:0,
       };
       spawn(fish);
       if (fish.leader) fish.leader.followers.push(fish);
@@ -371,6 +372,15 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       if (time>=fish.planAfter && (!fish.escapeReady || position.distanceToSquared(fish.escapeGoal)<.07)) planEscape(fish);
       if (fish.escapeReady) return target.copy(fish.escapeGoal);
     }
+    if (time<fish.startleUntil) {
+      // Dart away from the splash, slightly downwards, then let curiosity bring the fish back.
+      offset.subVectors(position,fish.startleFrom);
+      offset.y=offset.y*.45-.32;
+      if (offset.lengthSq()<1e-4) offset.set(fish.heading.x || 1,-.3,fish.heading.z);
+      target.copy(position).addScaledVector(offset.normalize(),2.4+fish.startleStrength*1.7);
+      return within(target,fish);
+    }
+    fish.startleStrength=0;
     const bottom=fish.behaviour.bed !== undefined;
     if (fish.piece && (!feeding || fish.piece.eaten || fish.piece.age>21 || time>fish.pursueUntil
       || (!bottom && fish.piece.y-fish.piece.bed<.62))) releaseFood(fish,true);
@@ -661,14 +671,18 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       }
     }
     tangent.copy(heading);
-    const response=1-Math.exp(-delta*(behaviour.turn + (piece ? 1.6 : 0)));
+    const startled=time<fish.startleUntil;
+    const burst=startled ? fish.startleStrength*Math.min(1,(fish.startleUntil-time)*1.6+.25) : 0;
+    const response=1-Math.exp(-delta*(behaviour.turn*(1+burst*.9) + (piece ? 1.6 : 0)));
     if (heading.dot(turn)<-.94) heading.applyAxisAngle(UP,delta*(fish.index%2 ? -1 : 1)*behaviour.turn);
     heading.lerp(turn,response).normalize();
     tangent.add(heading).normalize();
     const surge=1+behaviour.surge*Math.sin(time*(.8+fish.species.speed*.59)+fish.phase)*.60;
     const escaping=time<fish.escapeUntil && fish.escapeReady;
-    let pace=fish.cruise*(.55+day*.45)*surge;
+    let pace=fish.cruise*(.55+day*.45)*surge*(1+1.3*burst);
     if (piece) pace*=1.38;
+    // Smart fish settle into a slow hover near home through the night.
+    else if (!startled && day<.3 && options.smart?.()) pace*=.6+day*1.33;
     if (fish.leader && !piece && !escaping) pace *= THREE.MathUtils.clamp(.76 + distance*.39,.26,1.73);
     if (!piece && !escaping && fish.followers.length) {
       let lag=0;
@@ -688,7 +702,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     fish.pace=THREE.MathUtils.damp(fish.pace,pace,pace<fish.pace ? 4.8 : 3.4,delta);
 
     const yawDelta=angleBetween(yawNow,-Math.atan2(tangent.z,tangent.x));
-    const turnStep=yawDelta*(1-Math.exp(-delta*(behaviour.turn+4)));
+    const turnStep=yawDelta*(1-Math.exp(-delta*(behaviour.turn+4+burst*5)));
     const bite=Math.sin(fish.bite*24)*.13*fish.bite/.36;
     const pitch=THREE.MathUtils.damp(pitchNow,THREE.MathUtils.clamp(Math.asin(tangent.y)*.75,-.62,.62)+bite,8,delta);
     const roll=THREE.MathUtils.damp(rollNow,
@@ -730,13 +744,18 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       watchProgress(fish,delta);
       setTarget(fish,feeding,delta,day);
       beforeMove.copy(fish.mesh.position);
+      const yawBefore=fish.mesh.rotation.y;
       advance(fish,delta,day);
       const { mesh, piece }=fish;
       const stroke=mesh.userData.swimStroke;
       if (stroke) {
         const effort=Math.min(1,mesh.position.distanceTo(beforeMove)/(fish.cruise*delta));
-        stroke.y=THREE.MathUtils.damp(stroke.y,effort,4,delta);
-        stroke.x=(stroke.x+delta*fish.species.speed*(3.9+day*2.2)*(.48+.64*stroke.y))%TAU;
+        const burst=time<fish.startleUntil ? fish.startleStrength : 0;
+        stroke.y=THREE.MathUtils.damp(stroke.y,effort,4+burst*4,delta);
+        stroke.x=(stroke.x+delta*fish.species.speed*(3.9+day*2.2)*(.48+.64*stroke.y)*(1+.55*burst))%TAU;
+        // The whole body curves into a turn: head and tail both lead towards the inside.
+        if (stroke.isVector3) stroke.z=THREE.MathUtils.damp(stroke.z,
+          THREE.MathUtils.clamp(-angleBetween(yawBefore,mesh.rotation.y)/delta*.085,-.3,.3),7,delta);
       }
       if (piece || (food.particles?.length && !fish.pause && time>=fish.tasteAfter && time>=fish.escapeUntil)) {
         const {nose}=fish;
@@ -784,5 +803,21 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     for (let i=0; i<steps; i++) tick(seconds/steps,day);
   }
 
-  return { add, draw };
+  // A splash at the surface scares the nearest fish for a moment.
+  function startle(x, y, z, radius = 3.4) {
+    for (const fish of actors) {
+      if (!fish.mesh.visible) continue;
+      const distance=fish.mesh.position.distanceTo(probe.set(x,y,z));
+      if (distance>radius) continue;
+      const strength=1-distance/radius;
+      fish.startleFrom.copy(probe);
+      fish.startleUntil=time+.5+strength*.9;
+      fish.startleStrength=Math.max(fish.startleStrength,.35+.65*strength);
+      if (fish.piece) releaseFood(fish,true);
+      fish.seek=Math.max(fish.seek,fish.startleUntil-time+.3+(fish.index%4)*.14);
+      fish.pause=0;
+    }
+  }
+
+  return { add, draw, startle };
 }

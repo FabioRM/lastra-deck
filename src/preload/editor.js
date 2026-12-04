@@ -8,6 +8,7 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld('lastraEditor', {
   setLanguage: (preference) => ipcRenderer.invoke('editor:language:set', preference),
   windowsStartup: (enabled) => ipcRenderer.invoke('editor:windows-startup', enabled),
   reloadDeck: () => ipcRenderer.invoke('editor:deck:reload'),
+  showDeckView: (view) => ipcRenderer.invoke('editor:deck:show', view),
   onSafeReload: callback => ipcRenderer.on('editor:reload-if-saved', () => callback()),
   maintenance: () => ipcRenderer.invoke('editor:maintenance:get'),
   setMaintenance: (command) => ipcRenderer.invoke('editor:maintenance:set', command),

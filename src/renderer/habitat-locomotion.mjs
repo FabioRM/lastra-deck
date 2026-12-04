@@ -31,6 +31,9 @@ const strides = { gecko:.40, agama:.53, lizard:.43, iguana:.53, tortoise:.27,
 const wingCadence = { bird:18, parrot:11, toucan:13, hummingbird:48, kingfisher:22,
   dragonfly:39, firefly:30, butterfly:16, moth:26, sail:5.3, orb:2.6, petal:7.8 };
 const watchful=new Set(['viper','chameleon','mantis','spider','wader','toad','scorpion','stalker']);
+// Small, nervous animals bolt from a touch that lands right beside them; the rest come to look.
+const skittish=new Set(['lizard','gecko','agama','salamander','rodent','hare','frog','cricket','bird','kingfisher',
+  'hummingbird','butterfly','moth','dragonfly','newt','shrimp','fish','hopper','petal']);
 
 function sceneryIndex(fixed,nodes) {
   const terrain=aquariumObstacles(),matrices=nodes.map(()=>new THREE.Matrix4());
@@ -534,7 +537,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     a.pace=.84+.34*random(); a.depth=a.info.form==='shrimp'?.025+random()*.018:a.info.form==='catfish'?.12:.16+random()*.31;
     if(['ricefish','killifish'].includes(a.info.id)) a.depth=.72+.23*a.depth;
     a.homeLevel=a.flies?a.gait[2]*a.altitude:a.depth; a.level=a.goalLevel=a.homeLevel; a.levelTime=0;
-    a.velocity=0; a.turnRate=0; a.pitch=0; a.roll=0; a.amplitude=a.flies?.57:0;
+    a.velocity=0; a.turnRate=0; a.pitch=0; a.roll=0; a.fleeUntil=0; a.amplitude=a.flies?.57:0;
     a.wingPower=1; a.wingRate=(wingCadence[a.info.form] ?? a.gait[1])*a.pace/Math.sqrt(a.scale);
     a.bout=3+a.phase*1.3;
     a.supportBlocked=0;
@@ -801,13 +804,13 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       if(a.hasCourse) a.course=next;
       a.planIn=.14+.038*Math.cos(a.phase);
     }
-    const activity=lerp(.63,1,a.nightActive?1-day:day);
-    const cruise=a.gait[0]*a.pace*activity*(summoned?1.32:smart() && a.intent==='retreat' && clock<a.noticeAt?1.40:1)*(a.amphibious ? .46+.54*a.immersion : 1);
+    const activity=lerp(.63,1,a.nightActive?1-day:day), fleeing=summoned && clock<a.fleeUntil;
+    const cruise=a.gait[0]*a.pace*activity*(summoned?(fleeing?2.5:1.32):smart() && a.intent==='retreat' && clock<a.noticeAt?1.40:1)*(a.amphibious ? .46+.54*a.immersion : 1);
     const angle=moving && a.hasCourse && !escaping ? wrap(a.course-a.heading) : 0;
-    const turnLimit=a.info.form==='tortoise' ? 1.12 : 2.35;
+    const turnLimit=(a.info.form==='tortoise' ? 1.12 : 2.35)*(fleeing?1.9:1);
     const turnResponse=a.info.form==='orb' || a.info.form==='grazer' ? 1.65 : 3.2;
     const idealTurn=clamp(turnResponse*angle,-turnLimit,turnLimit);
-    a.turnRate=approach(a.turnRate,idealTurn,(a.flies?5.5:6.4)*dt);
+    a.turnRate=approach(a.turnRate,idealTurn,(a.flies?5.5:6.4)*(fleeing?2.2:1)*dt);
     const yaw=a.hops && a.jumpPhase<1 ? a.heading : a.heading+a.turnRate*dt;
     const turnBrake=clamp((Math.cos(angle)+.07)/.89,0,1);
     let target=moving && a.hasCourse ? (cruising ? cruise*(.38+.62*turnBrake) : Math.min(cruise,Math.max(0,distance-.12)*1.7)*turnBrake) : 0;
@@ -815,7 +818,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     let travelYaw=escaping?a.escapeYaw:yaw;
     if(escaping) target=Math.min(.55,cruise*.85,Math.max(.05,distance)*1.7);
     if(!escaping && target>0 && a.velocity>.09 && !permits(a,travelYaw,.16+a.velocity*.37+a.velocity*a.velocity/(2.4+cruise),.095,a.level,.34,true,yaw)) target=0;
-    let speed=approach(a.velocity,target,dt*(target>a.velocity?.66+cruise*.83:1.04+cruise*1.40));
+    let speed=approach(a.velocity,target,dt*(target>a.velocity?.66+cruise*.83:1.04+cruise*1.40)*(fleeing?3:1));
     if(a.hops) {
       a.jumpWait=Math.max(0,a.jumpWait-dt);
       if(a.jumpPhase===1 && !a.jumpWait && target>.08 && Math.abs(angle)<.78) {
@@ -934,12 +937,36 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     a.pitch=lerp(a.pitch,pitch,1-Math.exp(-dt*6.2));
     a.roll=lerp(a.roll,roll,1-Math.exp(-dt*4.8));
   }
+  function fleeSpot(a,x,z) {
+    const away=Math.atan2(a.x-x,a.z-z), reach=(a.flies?4.4:a.hops?3.4:2.7)+a.radius;
+    for(let j=0;j<12;j++) {
+      const theta=away+(j%2?1:-1)*Math.ceil(j/2)*.41;
+      const p=inBounds(a,a.x+Math.sin(theta)*reach,a.z+Math.cos(theta)*reach);
+      const base=baseHeight(a,floorAt(p.x,p.y)),yaw=Math.atan2(a.z-p.y,p.x-a.x);
+      if(!obstacleFree(a,p.x,p.y,base,p.x,p.y,base,yaw)) continue;
+      population.near(p.x,p.y,a.radius+largest+.2,a,spawnNeighbors);
+      if(spawnNeighbors.some(b=>intersects(a,p.x,p.y,base,yaw,b,.07))) continue;
+      return p;
+    }
+    return null;
+  }
   function attract(x,z) {
     if(!actors.length || !Number.isFinite(x)||!Number.isFinite(z)) return false;
+    // Only a touch out of the blue startles; animals already answering a call stay calm.
+    const surprise=calling<=0;
     calling=6.5;
-    const visitors=actors.filter(a=>a.visible && Math.hypot(a.x-x,a.z-z)<Math.min(12,width*.87+2));
+    for(const a of actors) {
+      a.touchX=null;
+      if(!surprise || !a.visible || !skittish.has(a.info.form) || Math.hypot(a.x-x,a.z-z)>1.6+a.radius*1.8) continue;
+      const p=fleeSpot(a,x,z);
+      if(!p) continue;
+      a.touchX=p.x; a.touchZ=p.y; a.fleeUntil=clock+1.6; a.rest=0; a.planIn=0;
+      if(a.flies) { a.goalLevel=a.homeLevel+1.1; a.levelTime=2.4; }
+    }
+    // Ambush hunters hold their ground and only the curious approach.
+    const visitors=actors.filter(a=>a.visible && a.touchX===null && !watchful.has(a.info.form)
+      && Math.hypot(a.x-x,a.z-z)<Math.min(12,width*.87+2));
     visitors.sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));
-    for(const a of actors) a.touchX=null;
     const spacing=visitors.reduce((sum,a)=>sum+Math.max(a.halfZ,a.radius*.53),0)/Math.max(1,visitors.length)*1.45;
     visitors.forEach((a,i)=>{
       const angle=visitors.length===1 ? a.phase : i*GOLDEN_ANGLE+.31;

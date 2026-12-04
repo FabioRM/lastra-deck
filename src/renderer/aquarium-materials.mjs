@@ -52,6 +52,7 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
     shader.vertexShader = /* glsl */`
       uniform float tankTime;
       uniform float tankFlow;
+      ${sway > 0 && uniforms.tankContacts ? 'uniform vec4 tankContacts[6];' : ''}
       varying vec3 tankWorld;
       ${patternCoordinates}
     ` + shader.vertexShader.replace('#include <project_vertex>', /* glsl */`
@@ -72,6 +73,21 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
       float bend=position.y*position.y/(1.+position.y*.38);
       transformed.x += ${sway.toFixed(3)}*bend*sin(drift*1.1+position.y*.69+anchor.x*.73)*tankFlow;
       transformed.z += ${sway.toFixed(3)}*position.y*cos(drift*.85+position.y*.93+anchor.y*.68)*tankFlow;
+      ${sway > 0 && uniforms.tankContacts ? /* glsl */`
+      // Leaves part around a fish that brushes through them and spring back behind it.
+      mat4 plantFrame=modelMatrix;
+      #ifdef USE_INSTANCING
+        plantFrame=modelMatrix*instanceMatrix;
+      #endif
+      vec3 leaf=(plantFrame*vec4(position,1.)).xyz;
+      vec3 push=vec3(0.);
+      for(int i=0;i<6;i++) {
+        vec4 swimmer=tankContacts[i];
+        vec3 gap=leaf-swimmer.xyz;
+        float reach=exp(-dot(gap,gap)*1.35)*swimmer.w;
+        push.xz+=normalize(gap.xz+vec2(.0001))*reach;
+      }
+      transformed+=inverse(mat3(plantFrame))*push*min(1.,bend)*${(Math.min(1, sway * 9)).toFixed(3)}*.55;` : ''}
     `);
     let surface = '';
     if (grain === 'sand') surface = /* glsl */`

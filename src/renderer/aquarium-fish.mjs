@@ -236,7 +236,7 @@ const pigmentShader = /* glsl */`
 const nightFishShader = /* glsl */`
   uniform float tankNight;
   uniform vec2 bodySize;
-  uniform vec2 swimStroke;
+  uniform vec3 swimStroke;
   varying vec2 finCoord;
   vec3 nightMarkings(vec3 body, float region) {
     if (tankNight<=0.) return vec3(0.);
@@ -299,7 +299,8 @@ function fishMaterial(resources, species, uniforms, stroke) {
       varying vec2 finCoord;
       varying float fishRegion;
       varying vec3 fishBody;
-      uniform vec2 swimStroke;
+      varying vec3 fishWorld;
+      uniform vec3 swimStroke;
     ` + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`
       #include <begin_vertex>
       fishBody = position;
@@ -307,11 +308,28 @@ function fishMaterial(resources, species, uniforms, stroke) {
       finCoord = finUv;
       float swing = pow(1.-smoothstep(-1.13,.52,position.x),1.8);
       transformed.z += swing*mix(.042,.225,swimStroke.y)*sin(swimStroke.x - position.x*5.7);
+      float bendArm = position.x-.08;
+      transformed.z += swimStroke.z*bendArm*bendArm*.36;
+      fishWorld = (modelMatrix*vec4(transformed,1.)).xyz;
       if (fishPart>1.5 && fishPart<2.5) transformed.y -= mix(.026,.046,swimStroke.y)*sin(swimStroke.x + position.x*3.)*abs(position.z)*3.;
     `);
-    shader.fragmentShader = pigmentShader + nightFishShader + shader.fragmentShader.replace('#include <color_fragment>', /* glsl */`
+    shader.fragmentShader = pigmentShader + nightFishShader + /* glsl */`
+      uniform float tankFlow;
+      uniform float surfaceHeight;
+      varying vec3 fishWorld;
+      // Dappled sunlight from the moving surface falls on the upper flank of each fish.
+      float fishCaustic(vec3 p) {
+        float beat=tankTime*(.5+tankFlow*.7);
+        vec2 q=p.xz*1.35+vec2(sin(p.z*.9+beat*.43),cos(p.x*.8-beat*.37))*.8;
+        float a=abs(sin(q.x+cos(q.y*1.21)*.7)), b=abs(sin(q.y*1.13-q.x*.41+beat*.21));
+        float depthFade=smoothstep(-1.,surfaceHeight,p.y);
+        return pow(1.-min(a,b),10.)*depthFade;
+      }
+    ` + shader.fragmentShader.replace('#include <color_fragment>', /* glsl */`
       #include <color_fragment>
       diffuseColor.rgb *= paintFish(fishBody.x,fishBody.y,fishBody.z,fishRegion);
+      float skyward=clamp(dot(normalize(vNormal),normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz)),0.,1.);
+      diffuseColor.rgb *= 1.+fishCaustic(fishWorld)*skyward*tankLight*.55;
     `).replace('#include <emissivemap_fragment>', /* glsl */`
       #include <emissivemap_fragment>
       totalEmissiveRadiance+=nightMarkings(fishBody,fishRegion);
@@ -349,7 +367,7 @@ export function makeFish(scene, resources, uniforms, settings, random, width, la
     if (!count) continue;
     const geometry=resources.keep(fishGeometry(species,settings.quality!=='eco'));
     const meshes=Array.from({length:count},()=>{
-      const stroke=new THREE.Vector2();
+      const stroke=new THREE.Vector3();
       const material=fishMaterial(resources,species,uniforms,stroke);
       const mesh=placeMesh(scene,geometry,material,0,0,0,tankScale*species.size*(.78+random()*.42));
       mesh.userData.swimStroke=stroke;
@@ -362,15 +380,15 @@ export function makeFish(scene, resources, uniforms, settings, random, width, la
     movement.add(id,species,meshes,random,swimClearance(geometry));
   }
   const rays=makeRays(scene,resources,uniforms,random,settings.stock.ray);
-  if (!rays.length) return movement.draw;
+  if (!rays.length) return Object.assign((delta,day)=>movement.draw(delta,day),{ startle:movement.startle });
   for (const {node} of rays) node.scale.multiplyScalar(tankScale);
   movement.add('ray',{pattern:22,speed:.64},rays.map(({node})=>node),random,
     {radius:1.83,height:1.05,nose:.45,contact:{center:-.45,half:[1.31,.55,1.47]}});
-  return (delta,day)=>{
+  return Object.assign((delta,day)=>{
     movement.draw(delta,day);
     for (const {whip,node,phase} of rays) {
       const stroke=node.userData.swimStroke;
       whip.rotation.y=(.08+.18*stroke.y)*Math.sin(stroke.x+phase);
     }
-  };
+  },{ startle:movement.startle });
 }

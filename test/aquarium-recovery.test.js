@@ -40,7 +40,7 @@ async function tank(count = 1) {
     food.particles.push(piece);
     return piece;
   }
-  return {fish,place,wall,flake,obstacles,step:()=>motion.draw(1/60,1)};
+  return {fish,place,wall,flake,obstacles,motion,step:()=>motion.draw(1/60,1)};
 }
 
 test('a fish can pivot and swim out of a three-sided coral pocket', async()=>{
@@ -198,4 +198,26 @@ test('a cruising fish banks into open water before reaching a submerged reef',as
     if(p.x>1.3) {crossed=true;break;}
   }
   assert.ok(climbedEarly && crossed,'the fish should cross above the reef in one pass');
+});
+
+test('a splash startles nearby fish into a short burst away from it while distant fish keep cruising', async()=>{
+  const {fish:[near,far],place,motion,step}=await tank(2);
+  place(near,0,0);
+  place(far,-12,-6);
+  for (let frame=0;frame<90;frame++) step();
+  const splash=near.mesh.position.clone().add({x:.6,y:.4,z:0});
+  const startNear=near.mesh.position.distanceTo(splash), farFrom=far.mesh.position.clone();
+  motion.startle(splash.x,splash.y,splash.z);
+  assert.ok(near.startleUntil>0 && near.startleStrength>.5, 'the nearby fish is startled');
+  assert.equal(far.startleUntil,0, 'a fish outside the radius stays calm');
+  let fastest=0;
+  for (let frame=0;frame<45;frame++) {
+    const before=near.mesh.position.clone();
+    step();
+    fastest=Math.max(fastest,near.mesh.position.distanceTo(before)*60);
+    assert.ok(Number.isFinite(near.mesh.userData.swimStroke.x));
+  }
+  assert.ok(near.mesh.position.distanceTo(splash)>startNear+.8, 'the fish darts away from the splash');
+  assert.ok(fastest>near.cruise*1.1, 'the escape is faster than cruising');
+  assert.ok(far.mesh.position.distanceTo(farFrom)>.3, 'the distant fish keeps swimming');
 });

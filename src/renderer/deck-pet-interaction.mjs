@@ -3,6 +3,7 @@ import { easeInOut, pulse } from './deck-pet-animals.mjs';
 import { chooseActivity, clipLength, FEATURE_CLIPS, shuffleClips } from './deck-pet-behavior.mjs';
 import { buildCareStation, careStations } from './deck-pet-stations.mjs';
 
+const wrap = (angle) => THREE.MathUtils.euclideanModulo(angle + Math.PI, Math.PI * 2) - Math.PI;
 const HOME = { x: .25, z: .57 };
 const PRIMARY = {
   grove: [-1.32, .66, .88, .33, 'light'],
@@ -159,6 +160,14 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
   let lastChoice;
   let lastFeature;
   let wasSleeping = false;
+  // Body heading in world yaw (0 faces the camera), its rate, and the distance walked for the gait.
+  const REST_FACING = .33;
+  let facing = REST_FACING;
+  let yawRate = 0;
+  let lastUpdate;
+  let stride = 0;
+  let attention;
+  let noticeAt = 0;
 
   function pick(relativeX, relativeY, camera, pet, celestial, wildlife) {
     pointer.set(relativeX * 2 - 1, 1 - relativeY * 2);
@@ -167,7 +176,8 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     petHits.length = 0;
     raycaster.intersectObject(pet.root, true, petHits);
     let closest = petHits[0]?.distance ?? Infinity;
-    let hit = petHits.length ? { action: 'pet' } : null;
+    let hit = petHits.length ? { action: 'pet', part: touchedPart(petHits[0].object, pet),
+      touch: { x: petHits[0].point.x, y: petHits[0].point.y, z: petHits[0].point.z } } : null;
     for (const feature of features) {
       const object = ray.intersectBox(feature.box, intersection);
       const distance = object ? ray.origin.distanceTo(object) : Infinity;
@@ -187,6 +197,42 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     return ground && Math.hypot(ground.x / layout.rx, ground.z / layout.rz) < 1 ? { point: { x: ground.x, z: ground.z } } : null;
   }
 
+  function touchedPart(object, pet) {
+    for (let node = object; node && node !== pet.root; node = node.parent) {
+      if (node === pet.head) return 'head';
+      if (node === pet.tail) return 'tail';
+    }
+    return 'body';
+  }
+
+  // A straight course that would cross a station or landmark bends around it instead.
+  function detour(from, to, target) {
+    const sx = to.x - from.x, sz = to.z - from.z, span = sx * sx + sz * sz;
+    if (span < .04) return undefined;
+    let worst;
+    for (const feature of features) {
+      if (feature === target || !Number.isFinite(feature.x) || !Number.isFinite(feature.z)) continue;
+      const radius = Math.max(.34, (feature.width ?? .3) * .62 + .3);
+      const along = THREE.MathUtils.clamp(((feature.x - from.x) * sx + (feature.z - from.z) * sz) / span, 0, 1);
+      if (along < .08 || along > .92) continue;
+      const cx = from.x + sx * along, cz = from.z + sz * along;
+      const gap = Math.hypot(cx - feature.x, cz - feature.z);
+      if (gap < radius && (!worst || radius - gap > worst.depth)) worst = { feature, cx, cz, gap, radius, depth: radius - gap };
+    }
+    if (!worst) return undefined;
+    const { feature, cx, cz, gap, radius } = worst;
+    let nx = cx - feature.x, nz = cz - feature.z;
+    if (gap < .01) { nx = -sz; nz = sx; }
+    const length = Math.hypot(nx, nz) || 1;
+    // Pass on the side with more room on the island, preferring the side already closest.
+    const side = (sign) => safePoint({ x: feature.x + sign * nx / length * radius * 1.12, z: feature.z + sign * nz / length * radius * 1.12 });
+    const near = side(1), far = side(-1);
+    const room = (point) => Math.hypot(point.x - feature.x, point.z - feature.z);
+    const passing = room(near) >= radius * .95 || room(near) >= room(far) ? near : far;
+    // The quadratic curve's midpoint passes the clearance point.
+    return { x: 2 * passing.x - (from.x + to.x) / 2, z: 2 * passing.z - (from.z + to.z) / 2 };
+  }
+
   function safePoint(point) {
     const safeZ = THREE.MathUtils.clamp(point.z, -.38, layout.rz * .80);
     const edge = layout.rx * Math.sqrt(1 - (safeZ / layout.rz) ** 2) - .49;
@@ -195,10 +241,17 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
 
   function walk(point, time, motion, { marker: mark = false, needs, ...arrival } = {}) {
     const to = safePoint(point);
-    const distance = Math.hypot(to.x - x, to.z - z);
+    const from = { x, z };
+    const via = detour(from, to, arrival.feature);
+    const distance = via ? (Math.hypot(via.x - x, via.z - z) + Math.hypot(to.x - via.x, to.z - via.z) + Math.hypot(to.x - x, to.z - z)) / 2
+      : Math.hypot(to.x - x, to.z - z);
     const tired = (needs?.energy ?? 80) < 38 || (needs?.health ?? 100) < 42;
-    const duration = THREE.MathUtils.clamp(distance * (tired ? .76 : .56), .32, 3.42);
-    trip = { from: { x, z }, to, at: time, duration, arrival, mark };
+    const duration = THREE.MathUtils.clamp(distance * (tired ? .76 : .56), .32, 3.2);
+    // Turn on the spot before setting off when the destination lies behind.
+    const start = via ?? to;
+    const bearing = Math.abs(wrap(Math.atan2(start.x - x, start.z - z) - facing));
+    const delay = distance < .13 ? 0 : THREE.MathUtils.clamp((bearing - .8) * .16, 0, .3);
+    trip = { from, via, to, at: time, delay, duration, arrival, mark };
     activity = undefined;
     if (!motion || distance < .13) finishTrip(time);
   }
@@ -235,7 +288,8 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
   }
 
   function react(reaction, time, motion, needs) {
-    const { action, target } = reaction;
+    const { action, target, part, touch } = reaction;
+    attention = touch ? { ...touch, from: time, until: time + 2.6 } : undefined;
     trip = undefined;
     activity = undefined;
     signal = undefined;
@@ -246,7 +300,9 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
       visit(target === landmark.id ? landmark : primary, time, motion, needs, { automatic: false });
     } else {
       const care = action === 'sky' || action === 'wildlife' ? 'observe' : undefined;
-      arrive(time, { action, clip: chooseClip(action), care, automatic: false,
+      // A stroke on the head is met with a nuzzle; a touch on the tail makes the pet spin round.
+      const clip = action === 'pet' && part === 'head' ? 'nuzzle' : action === 'pet' && part === 'tail' ? 'twirl' : chooseClip(action);
+      arrive(time, { action, clip, care, automatic: false,
         critter: action === 'wildlife' ? target : undefined });
     }
   }
@@ -292,24 +348,50 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     if (!sleeping && motion && !trip && !activity && time >= nextAutonomous) act(time, needs, wildlife);
 
     let walking = 0;
-    let turn = 0;
+    const step = THREE.MathUtils.clamp(time - (lastUpdate ?? time), 0, .1);
+    lastUpdate = time;
+    let heading = REST_FACING;
     marker.visible = false;
     if (trip && motion && !sleeping) {
-      const age = time - trip.at;
+      const age = time - trip.at - trip.delay;
       const progress = easeInOut(age, 0, trip.duration);
-      x = THREE.MathUtils.lerp(trip.from.x, trip.to.x, progress);
-      z = THREE.MathUtils.lerp(trip.from.z, trip.to.z, progress);
+      const { from, via, to } = trip;
+      const before = { x, z };
+      if (via) {
+        const rest = 1 - progress;
+        x = rest * rest * from.x + 2 * rest * progress * via.x + progress * progress * to.x;
+        z = rest * rest * from.z + 2 * rest * progress * via.z + progress * progress * to.z;
+      } else {
+        x = THREE.MathUtils.lerp(from.x, to.x, progress);
+        z = THREE.MathUtils.lerp(from.z, to.z, progress);
+      }
+      stride += Math.hypot(x - before.x, z - before.z);
       walking = easeInOut(age, 0, .16) * (1 - easeInOut(age, trip.duration - .20, trip.duration));
-      turn = THREE.MathUtils.clamp((trip.to.x - trip.from.x) * 1.38, -1.41, 1.31) * walking;
-      if (trip.mark && age < .62) {
+      // Face along the path: its tangent on a curve, otherwise the straight bearing.
+      const along = THREE.MathUtils.clamp(progress, .02, .98);
+      const tx = via ? 2 * (1 - along) * (via.x - from.x) + 2 * along * (to.x - via.x) : to.x - from.x;
+      const tz = via ? 2 * (1 - along) * (via.z - from.z) + 2 * along * (to.z - via.z) : to.z - from.z;
+      heading = Math.hypot(tx, tz) > .05 && age < trip.duration - .12 ? Math.atan2(tx, tz) : facing;
+      if (trip.mark && age + trip.delay < .62) {
         marker.visible = true;
         marker.position.set(trip.to.x, .067, trip.to.z);
-        const size = .085 + age * .50;
+        const shown = age + trip.delay;
+        const size = .085 + shown * .50;
         marker.scale.set(size, size, .65);
-        marker.material.opacity = .61 * (1 - age / .62);
+        marker.material.opacity = .61 * (1 - shown / .62);
       }
       if (age >= trip.duration) finishTrip(time);
     } else if (trip && !sleeping) finishTrip(time);
+    // The body turns with a limited rate and settles back to its resting angle without snapping.
+    if (!motion || sleeping) {
+      facing = REST_FACING;
+      yawRate = 0;
+    } else {
+      const wanted = THREE.MathUtils.clamp(wrap(heading - facing) * 7.5, -5.4, 5.4);
+      yawRate += THREE.MathUtils.clamp(wanted - yawRate, -30 * step, 30 * step);
+      facing = wrap(facing + yawRate * step);
+    }
+    const turn = wrap(facing - REST_FACING);
     for (const feature of features) {
       const fired = motion && signal?.feature === feature && time >= signal.at && time - signal.at < 1.52;
       feature.paint(time, fired ? time - signal.at : wildlife.contact(feature), camera, signal?.clip, !fired);
@@ -322,7 +404,17 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
       effect = { action: activity.care, automatic: activity.automatic };
       activity.care = undefined;
     }
+    if (motion && !sleeping && !activity && !trip && time >= noticeAt) {
+      // An idle pet glances at a critter that wanders close.
+      noticeAt = time + 2.4;
+      const critter = wildlife.nearby?.(x, z);
+      if (critter && (!attention || time > attention.until)) {
+        const { x: cx, y: cy, z: cz } = critter.root.position;
+        attention = { x: cx, y: cy, z: cz, from: time, until: time + 1.9 };
+      }
+    }
     let gaze;
+    if (attention && (!motion || time > attention.until)) attention = undefined;
     if (activity?.action === 'sky') {
       const { x, y, z } = celestial.bounds.center;
       gaze = { x, y, z, weight, sky: true };
@@ -332,12 +424,14 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     } else if (activity?.feature && activity.feature !== bed) {
       const { x, height, z } = activity.feature;
       gaze = { x, y: height * .83, z, weight: weight * (activity.action === 'feed' ? .63 : 1) };
+    } else if (attention) {
+      gaze = { x: attention.x, y: attention.y, z: attention.z, weight: pulse(time, attention.from, attention.from + .3, attention.until) };
     }
     const bedDistance = Math.hypot((x - bed.x) / .69, (z - bed.z) / .39);
     const elevation = bed.elevation * (1 - easeInOut(bedDistance, .35, 1.06));
     const activeStation = sleeping ? bed.id : (trip?.arrival.feature ?? activity?.feature)?.id;
     const landmarkPulse = motion && signal?.feature === primary ? pulse(time - signal.at, 0, .32, 1.52) : 0;
-    return { x, z, elevation, walking, turn, gaze, sleeping, clip: activity?.clip, action: activity?.action, age, activeStation, landmarkPulse,
+    return { x, z, elevation, walking, turn, yawRate, stride, gaze, sleeping, clip: activity?.clip, action: activity?.action, age, activeStation, landmarkPulse,
       foodBowl: activity?.feature === food ? food : undefined, skyPulse: gaze?.sky ? weight : 0, effect };
   }
 

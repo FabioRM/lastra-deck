@@ -6,16 +6,22 @@ import { habitatSupports } from './habitat-supports.mjs';
 
 const animationStyles={crab:1,turtle:2,newt:3,fish:4,catfish:4,shrimp:5,orb:6,petal:7,hummingbird:8,firefly:10};
 
+// Night rim colour: a faint biofluorescence that lets every resident read in the dark.
+const NIGHT_RIM={terrarium:'#9fd7a8',vivarium:'#8ff0c0',paludarium:'#86e3e6',alien:'#c49bff',rainforest:'#93f2ae'};
+
 function animalMaterial(resources, habitat) {
-  const night={value:0};
+  const night={value:0}, clock={value:0}, rim={value:new THREE.Color(NIGHT_RIM[habitat] ?? '#9fe3d0')};
   const material=resources.keep(new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,
     roughness:.74,metalness:.035}));
   material.userData.habitatFinish='animal';
   if (habitat === 'alien') material.defines = {ALIEN_PIGMENT: 1};
   material.onBeforeCompile=(shader)=>{
     shader.uniforms.habitatGlow=night;
+    shader.uniforms.habitatClock=clock;
+    shader.uniforms.habitatNightRim=rim;
     shader.vertexShader=shader.vertexShader.replace('#include <common>', /* glsl */`
       #include <common>
+      uniform float habitatClock;
       attribute vec4 habitatJoint;
       attribute vec2 habitatDetail;
       attribute vec4 habitatBeat;
@@ -28,6 +34,14 @@ function animalMaterial(resources, habitat) {
         float gait=habitatBeat.y;
         float phase=habitatDetail.x;
         vec3 q=p-origin;
+        if(kind==0. && !normalOnly && habitatAction.x!=6.) {
+          // Breathing: the ribcage widens and lifts a little, more visibly while the animal rests.
+          float torso=(1.-smoothstep(.16,.62,abs(position.x+.04)))*smoothstep(.10,.30,position.y);
+          float rest=1.-clamp(habitatBeat.y*2.4,0.,1.);
+          float breath=sin(habitatClock*(2.0+fract(phase*1.37)*1.6)+phase*5.)*(.010+.020*rest)*torso;
+          q.z*=1.+breath;
+          q.y+=breath*max(0.,position.y-.18)*.55;
+        }
         if(kind==1. || kind==7.) {
           // A linear stance cancels forward body travel at the sole. The foot
           // returns on a shorter lifted arc while the other feet bear the load.
@@ -138,9 +152,12 @@ function animalMaterial(resources, habitat) {
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>', /* glsl */`
       #include <common>
       uniform float habitatGlow;
+      uniform vec3 habitatNightRim;
       varying float animalGlowMask;
     `).replace('#include <emissivemap_fragment>', /* glsl */`
       #include <emissivemap_fragment>
+      float nightEdge=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.4);
+      totalEmissiveRadiance+=habitatNightRim*habitatGlow*(.025+.2*nightEdge)*(.4+.6*sqrt(max(diffuseColor.rgb,vec3(0.))));
       vec3 luminousPigment=mix(vec3(.25,.79,.64),sqrt(max(diffuseColor.rgb,vec3(0.))),.72);
       #ifdef ALIEN_PIGMENT
         // Photophores embedded in the tissue, with softer emission toward the limb.
@@ -154,13 +171,13 @@ function animalMaterial(resources, habitat) {
     `);
     shadeAnimalSurface(shader);
   };
-  return {material,night};
+  return {material,night,clock};
 }
 
 export function makeHabitatFauna({scene,resources,habitat,species=globalThis.LastraHabitatFauna?.SPECIES[habitat],
   stock,width,visibleWidth=(z)=>width*THREE.MathUtils.clamp((17.5-z)/17.5,.57,1.65),floorAt,random,
   quality='balanced',channelZ,waterLevel=.38,decorations=[],staticObstacles=[],smart,onContact,foodRandom,ecology}) {
-  const {material,night}=animalMaterial(resources,habitat);
+  const {material,night,clock}=animalMaterial(resources,habitat);
   const actors=[],batches=[],pose=new THREE.Object3D();
   const supports=habitatSupports(staticObstacles,visibleWidth,floorAt);
   const movement=habitatLocomotion({actors,random,width,visibleWidth,habitat,channelZ,waterLevel,floorAt,decorations,staticObstacles,onContact,foodRandom,supports,smart,ecology});
@@ -224,6 +241,7 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
 
   function update(time,delta,day,glow) {
     night.value=glow;
+    clock.value=time%3600;
     const blend=movement.update(delta,day);
     // A convex quadratic spline reconstructs continuous velocity at any render rate.
     // It stays inside the last three accepted positions, including a complete stop.

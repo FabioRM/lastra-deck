@@ -125,6 +125,7 @@ export function makeWaterSurface(scene,resources,uniforms,waterline) {
       uniform vec3 surfaceColor;
       uniform vec3 deepColor;
       uniform vec3 shaftColor;
+      uniform vec4 tankDisturbance;
       varying vec3 surfacePoint;
       void main() {
         vec2 q=surfacePoint.xz;
@@ -133,6 +134,13 @@ export function makeWaterSurface(scene,resources,uniforms,waterline) {
         float a=dot(bands,vec2(1.44,.68))+t*1.04;
         float b=dot(bands,vec2(.81,-1.17))-t*.85;
         vec2 wave=vec2(sin(a),cos(b))*.24 + vec2(cos(a*1.61-b*.27),sin(b*1.17+a*.27))*.078;
+        // Rings spread from the spot where food lands on the water.
+        float since=tankTime-tankDisturbance.w;
+        vec2 fromDrop=q-tankDisturbance.xz;
+        float reach=length(fromDrop);
+        float front=reach-since*2.4;
+        float rings=since>0. && since<3.2 ? sin(front*7.)*exp(-front*front*1.6)*exp(-since*1.05)*smoothstep(0.,.25,since) : 0.;
+        wave+=fromDrop/max(reach,.001)*rings*.85;
         vec3 normal=normalize(vec3(wave.x*tankFlow,-1.,wave.y*tankFlow));
         vec3 sight=normalize(cameraPosition-surfacePoint);
         float r=pow(1.-clamp(dot(normal,sight),0.,1.),3.);
@@ -144,7 +152,7 @@ export function makeWaterSurface(scene,resources,uniforms,waterline) {
         float surfA=sin(a+b*.21+sin(a*.34-b*.7)*1.1);
         float surfB=sin(b-a*.33+cos(b*.42+a*.62)*.91);
         float folds=pow(max(abs(surfA),abs(surfB)),8.)*pow(1.-min(abs(surfA),abs(surfB)),5.);
-        float gleam=(.03+.22*folds+.46*sparkle)*(.18+.82*tankLight);
+        float gleam=(.03+.22*folds+.46*sparkle+abs(rings)*.6)*(.18+.82*tankLight);
         vec3 colour=mix(deepColor,surfaceColor,.47+.28*r)+shaftColor*gleam;
         if (tankNight>0.) {
           float wake=.5+.5*cos(q.x*.62+q.y*.37+sin(q.y*.53+t*.14));

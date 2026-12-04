@@ -4,6 +4,15 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 2.4.0
+
+- The desktop window opens on a new **Control center**. It shows whether the XENEON EDGE is connected, switches the deck to Deck Keys, Dashboard, Stats, Feeds, a habitat or the pet without touching the panel, changes the activity profile and links to the most used settings. The header shows the panel state next to a compact reload button, and the sidebar groups its pages under Deck, Views, Data and integrations, and Lastra.
+- **Settings → Deck pet** picks animals and habitats from thumbnails and can show the pet on the deck. **Settings → Habitats** keeps behaviour and touch under Inhabitants, rendering under Light and detail, and bubbles under Water effects. Save buttons stay in view on long pages.
+- Aquarium fish dart away from a splash before returning to the food, curve their bodies into turns, settle into a slower hover at night with Smart animal behaviour, and catch dappled sunlight. Plants part around passing fish and food landing on the water spreads rings across the surface.
+- In the land habitats, a surprise touch next to a small, nervous animal sends it running while curious animals come to look and ambush hunters stay still. Resting animals breathe visibly and every animal takes on a faint glow at night when Night bioluminescence is on.
+- The deck pet turns before it sets off, walks around stations on a curved path, steps with articulated paws and settles back without snapping. It blinks at irregular intervals, glances around and at passing critters, and its ears and tail follow its movements. Touch its head for a nuzzle or its tail to make it spin round.
+- Surface textures now cover the pet as well as its habitat, with fur, plumage, skin and brushed metal on the companions and bark, foliage, crystal and stone in the scenery. The new **Glow at night** option, on by default, darkens the scene after dusk and gives the pet, crystals and leaves a soft glow.
+
 ## 2.3.0
 
 - The paludarium waterfall splits over two ledges. Droplets and spreading ripples break up reflections of the actual bank, while clear water keeps fish, shrimp and submerged roots visible.
