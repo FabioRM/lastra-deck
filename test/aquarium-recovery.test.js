@@ -28,9 +28,9 @@ async function tank(count = 1) {
     actor.goal.set(x+sign*10,3.8,z);
     poseFishContact(actor.contact,actor.mesh.position,actor.mesh.rotation);
   }
-  function wall(x,z,width,depth) {
-    const mesh=new THREE.Mesh(new THREE.BoxGeometry(width,16,depth));
-    mesh.position.set(x,4,z);
+  function wall(x,z,width,depth,height=16,y=4) {
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth));
+    mesh.position.set(x,y,z);
     obstacles.add(mesh);
     mesh.geometry.dispose();
     mesh.material.dispose();
@@ -159,4 +159,43 @@ test('the first meal uses the instanced colours prepared with the empty tank',as
     grains.dispose();
     resources.dispose();
   }
+});
+
+test('a passing route checks the whole body sweep across depth and height', async () => {
+  const {fishContact, poseFishContact, fishContactsOverlap} = await import('../src/renderer/aquarium-fish-contact.mjs');
+  const {Euler,Vector3} = await import('three');
+  const body={center:0,half:[.45,.24,.18]};
+  const a=fishContact(body,1), b=fishContact(body,1);
+  const pose=new Euler(.15,.55,0);
+  poseFishContact(a,new Vector3(-2,2,-1),pose);
+  poseFishContact(b,new Vector3(0,3,0),pose);
+  const travel=new Vector3(4,2,2);
+  assert.equal(fishContactsOverlap(a,b),false);
+  assert.equal(fishContactsOverlap(a,b,travel),true);
+  poseFishContact(a,new Vector3(2,4,1),pose);
+  assert.equal(fishContactsOverlap(a,b),false);
+  // Overlap in each projected plane at different times is a safe pass.
+  poseFishContact(b,new Vector3(-1,4,1),pose);
+  poseFishContact(a,new Vector3(-2,2,-1),pose);
+  assert.equal(fishContactsOverlap(a,b,travel),false);
+});
+
+test('a cruising fish banks into open water before reaching a submerged reef',async()=>{
+  const {fish:[actor],place,wall,obstacles,step}=await tank();
+  place(actor,-5,0);
+  wall(0,0,.8,12,4,2);
+  actor.pace=actor.cruise;
+  let crossed=false, climbedEarly=false, stationary=0;
+  const previous=actor.mesh.position.clone();
+  for(let i=0;i<420;i++) {
+    step();
+    const p=actor.mesh.position,c=actor.contact;
+    assert.ok(obstacles.clear(c.center,c.center,c.bounds.x,c.bounds.y,c.bounds.z));
+    if(p.x<-1.5 && p.y>4.12) climbedEarly=true;
+    stationary=p.distanceTo(previous)<.001 ? stationary+1 : 0;
+    assert.ok(stationary<12,'the fish stopped in front of the reef');
+    previous.copy(p);
+    if(p.x>1.3) {crossed=true;break;}
+  }
+  assert.ok(climbedEarly && crossed,'the fish should cross above the reef in one pass');
 });

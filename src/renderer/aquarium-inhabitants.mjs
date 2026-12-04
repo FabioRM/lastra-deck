@@ -356,8 +356,9 @@ function makeJellies(scene, resources, uniforms, random, count, width, movement,
       tentacles.push(pendulum);
     }
     const offset=random()*Math.PI*2, x=(i/Math.max(1,count-1)*1.12-.56)*width;
-    const pose=(t,_day,feeding,_mode,speed)=>{
-      const pulse=.5+.5*Math.sin(t*(1.95+speed*.53)+offset);
+    const pose=(t,_day,feeding)=>{
+      // The motion clock already integrates changes in swimming pace.
+      const pulse=.5+.5*Math.sin(t*2.15+offset);
       object.rotation.x=.17*Math.sin(t*.63+offset);
       source.pulse=.78+.22*pulse;
       dome.scale.set(1.02-.18*pulse,.38+.24*pulse,1.02-.18*pulse);

@@ -18,6 +18,7 @@
   const saveButton = document.getElementById('aquarium-save');
   const configName = document.getElementById('habitat-name');
   const configSelect = document.getElementById('habitat-load');
+  const deleteButton = document.getElementById('habitat-delete');
   let configurations = [], savedName = '';
   function refreshConfigurations() {
     configSelect.replaceChildren(new Option(t('Choose a configuration'), ''),
@@ -26,12 +27,32 @@
   }
   configSelect.addEventListener('change', () => {
     const entry = configurations.find(item => item.name === configSelect.value);
-    if (!entry) return;
+    if (!entry) { update(); return; }
     configName.value = entry.name;
     selectedDecoration = 0;
     message = '';
     failed = highlight = false;
     render(entry.settings);
+  });
+  deleteButton.addEventListener('click', async () => {
+    const name = configSelect.value;
+    if (saving || !name || !window.confirm(t('Delete the saved configuration “{name}”?', {name}))) return;
+    saving = true;
+    update();
+    try {
+      configurations = await api.deleteHabitatConfiguration(name);
+      if (savedName === name) savedName = '';
+      if (configName.value === name) configName.value = '';
+      refreshConfigurations();
+      message = 'Configuration deleted.';
+      failed = false;
+    } catch {
+      message = 'Could not delete configuration.';
+      failed = true;
+    } finally {
+      saving = false;
+      update();
+    }
   });
   configName.addEventListener('input', () => update());
   const discardButton = document.getElementById('aquarium-discard');
@@ -358,6 +379,8 @@
     dirty = Boolean(problem) || signature !== JSON.stringify(saved);
     saveButton.disabled = saving || Boolean(problem) || (!dirty && (!configName.value.trim() || configName.value.trim() === savedName));
     discardButton.disabled = saving || !dirty;
+    configSelect.disabled = saving;
+    deleteButton.disabled = saving || !configSelect.value;
     form.elements.namedItem('environment').disabled = Boolean(stockInvalid || count > STOCK_LIMIT);
     status.classList.toggle('error', Boolean(problem) || failed);
     const label = t(problem || message || (dirty ? 'Unsaved habitat changes.' : ''));

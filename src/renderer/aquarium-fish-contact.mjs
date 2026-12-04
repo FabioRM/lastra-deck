@@ -27,25 +27,37 @@ export function poseFishContact(contact, position, angles) {
 const difference = new THREE.Vector3();
 const cross = new THREE.Vector3();
 
-function separates(a, b, axis) {
+// For a translation, all separating axes must overlap at the same time along the sweep.
+const interval = new THREE.Vector2();
+function separates(a, b, axis, travel) {
   let extent=0;
   for (let i=0; i<3; i++) {
     extent+=a.half[i]*Math.abs(axis.dot(a.axes[i])) + b.half[i]*Math.abs(axis.dot(b.axes[i]));
   }
-  return Math.abs(difference.dot(axis)) > extent;
+  const start = difference.dot(axis);
+  const speed = travel?.dot(axis) ?? 0;
+  if (Math.abs(speed) < 1e-10) return Math.abs(start) > extent;
+  const entry = (start - extent) / speed, exit = (start + extent) / speed;
+  interval.x = Math.max(interval.x, Math.min(entry, exit));
+  interval.y = Math.min(interval.y, Math.max(entry, exit));
+  return interval.x > interval.y;
 }
 
-export function fishContactsOverlap(a,b) {
+export function fishContactsOverlap(a,b,travel) {
   const range=a.radius+b.radius;
   difference.subVectors(b.center,a.center);
-  if (difference.lengthSq() > range*range) return false;
+  if (travel) {
+    const t = THREE.MathUtils.clamp(difference.dot(travel) / Math.max(1e-12,travel.lengthSq()),0,1);
+    if (cross.copy(difference).addScaledVector(travel,-t).lengthSq() > range*range) return false;
+    interval.set(0,1);
+  } else if (difference.lengthSq() > range*range) return false;
   for (let i=0; i<3; i++) {
-    if (separates(a,b,a.axes[i]) || separates(a,b,b.axes[i])) return false;
+    if (separates(a,b,a.axes[i],travel) || separates(a,b,b.axes[i],travel)) return false;
   }
   for (const axis of a.axes) {
     for (const other of b.axes) {
       cross.crossVectors(axis,other);
-      if (cross.lengthSq() > 1e-8 && separates(a,b,cross)) return false;
+      if (cross.lengthSq() > 1e-8 && separates(a,b,cross,travel)) return false;
     }
   }
   return true;

@@ -60,6 +60,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   const avoidance = new THREE.Vector3(), dodge = new THREE.Vector3(), angles = new THREE.Euler(0,0,0,'YZX');
   const translated = new THREE.Vector3(), tangent = new THREE.Vector3(), relative = new THREE.Vector3();
   const approach = new THREE.Vector3();
+  const travel = new THREE.Vector3();
   const facing = new THREE.Vector3();
   const beforeMove = new THREE.Vector3();
   const claims = new Set();
@@ -109,7 +110,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   function lane(out, fish, index) {
     const [side,z] = LANES[index % LANES.length];
     const height = fish.behaviour.bed !== undefined ? floorAt(side*visibleWidth(z),z)+fish.height+fish.behaviour.bed
-      : waterline*(fish.behaviour.level + .10*Math.sin(index*2.28+fish.phase));
+      : waterline*(fish.behaviour.level + .20*Math.sin(index*2.28+fish.phase));
     return within(out.set(side*visibleWidth(z),height,z + fish.depthOffset),fish);
   }
 
@@ -117,7 +118,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     const angle = fish.phase + visit*2.11;
     const span = fish.home.size + 1.8;
     return within(out.set(fish.home.x + Math.cos(angle)*span,
-      waterline*fish.behaviour.level + Math.sin(angle*.61)*.53,
+      waterline*(fish.behaviour.level + .14*Math.sin(angle*.61)),
       fish.home.z + fish.home.size*.93 + Math.sin(angle)*span),fish);
   }
 
@@ -159,12 +160,12 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     fish.goal.copy(score>-Infinity ? preferred : fish.mesh.position);
   }
 
-  function contactClear(fish, contact) {
+  function contactClear(fish, contact, displacement) {
     for (const other of actors) {
-      if (other!==fish && other.mesh.visible && fishContactsOverlap(contact,other.contact)) return false;
+      if (other!==fish && other.mesh.visible && fishContactsOverlap(contact,other.contact,displacement)) return false;
     }
     for (const other of visitors) {
-      if (other.node.visible && fishContactsOverlap(contact,other.contact)) return false;
+      if (other.node.visible && fishContactsOverlap(contact,other.contact,displacement)) return false;
     }
     return true;
   }
@@ -224,11 +225,13 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     const behind=Math.floor((fish.slot+1)/2);
     const side=fish.slot%2 ? -1 : 1;
     const spacing=fish.behaviour.spacing;
+    // Stagger successive pairs across the water column, including the back of a large school.
+    const tier=fish.behaviour.bed === undefined ? ((behind-1)%3-1)*.52 : 0;
     lateral.set(-leader.heading.z,0,leader.heading.x).normalize();
     return within(out.copy(leader.mesh.position)
       .addScaledVector(leader.heading,-spacing*(behind*.92+.20))
       .addScaledVector(lateral,side*spacing*(.70+(behind%3)*.22) + Math.sin(time*.86+fish.phase)*.23)
-      .addScaledVector(UP,spacing*(.45*Math.sin(fish.slot*2.39)+.13*Math.sin(time+fish.phase))),fish);
+      .addScaledVector(UP,spacing*(tier+.48*Math.sin(fish.slot*2.39)+.13*Math.sin(time+fish.phase))),fish);
   }
 
   function add(id, species, meshes, random, body) {
@@ -338,9 +341,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
             position.z+Math.sin(angle)*horizontal),fish);
           const span=position.distanceTo(probe);
           if (span<.28 || !clearTranslation(fish,probe) || (startsClear && !free(position,probe,fish))) continue;
-          step.copy(position).lerp(probe,Math.min(.36/span,1));
-          poseFishContact(fish.trial,step,mesh.rotation);
-          if (!contactClear(fish,fish.trial)) continue;
+          travel.subVectors(probe,position).clampLength(0,fish.contact.radius+1);
+          if (!contactClear(fish,fish.contact,travel)) continue;
           let crowd=0;
           for (const other of actors) {
             if (other!==fish && other.mesh.visible && probe.distanceToSquared(other.mesh.position)<6.25) crowd++;
@@ -408,7 +410,10 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       if (time<fish.returnUntil) target.lerp(fish.returnFrom,THREE.MathUtils.smoothstep((fish.returnUntil-time)/.85,0,1));
       return within(target,fish);
     }
-    if (fish.goal.distanceToSquared(position)<1.56) {
+    // A bottom dweller follows the substrate. A waypoint raised above a rock
+    // can be reached in the horizontal plane without reaching its stored height.
+    const arrival=bottom ? (fish.goal.x-position.x)**2+(fish.goal.z-position.z)**2 : fish.goal.distanceToSquared(position);
+    if (arrival<1.56) {
       if (fish.behaviour.coast) fish.pause=fish.behaviour.coast*(1+Math.sin(time+fish.phase)*.44);
       nextGoal(fish);
     }
@@ -461,6 +466,15 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     return Math.max(0,1-separation)*.94*(1-encounter*.21);
   }
 
+  function passingRoom(fish,course,speed,side,lift) {
+    const position=fish.mesh.position;
+    dodge.copy(course).addScaledVector(lateral,side*.85);
+    dodge.y+=lift*(fish.behaviour.bed===undefined ? .85 : .27);
+    dodge.normalize();
+    within(probe.copy(position).addScaledVector(dodge,fish.contact.radius+speed),fish);
+    return Math.min(forwardClearance(fish,probe),probe.distanceTo(position));
+  }
+
   function yieldToFish(fish, course, delta) {
     approach.copy(fish.heading).lerp(course,.28).normalize();
     lateral.set(-approach.z,0,approach.x).normalize();
@@ -491,6 +505,19 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
         const roomUp=waterline-position.y-fish.height*.79;
         const roomDown=position.y-floorAt(position.x,position.z)-fish.height;
         if (fish.passLift>0 ? roomUp<.54 : roomDown<.54) fish.passLift*=-1;
+        // Choose the open flank before banking. Check the glass, bed and reef
+        // once per encounter, then hold the side so the pair does not oscillate.
+        const side=fish.passSide, lift=fish.passLift, reach=fish.contact.radius+speed;
+        let room=passingRoom(fish,course,speed,side,lift);
+        if (room<reach*.85) {
+          for (const [nextSide,nextLift] of [[-side,lift],[side,-lift],[-side,-lift]]) {
+            const available=passingRoom(fish,course,speed,nextSide,nextLift);
+            if (available<=room+.12) continue;
+            fish.passSide=nextSide;
+            fish.passLift=nextLift;
+            room=available;
+          }
+        }
       }
       avoidance.copy(lateral).multiplyScalar(fish.passSide*risk*1.48);
       avoidance.y=fish.passLift*risk*(fish.behaviour.bed===undefined ? 1.61 : .48);
@@ -504,7 +531,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   function direction(fish, delta) {
     const position=fish.mesh.position;
     const escaping=time<fish.escapeUntil && fish.escapeReady;
-    const ahead=1.10+fish.pace*.85;
+    const ahead=fish.contact.radius+1.15+fish.pace*(.85+1/fish.behaviour.turn);
     within(probe.copy(position).addScaledVector(fish.heading,ahead),fish);
     fish.clearance=forwardClearance(fish,probe);
     fish.reroute-=delta;
@@ -515,7 +542,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     else axis.multiplyScalar(1/distance);
     steer.copy(axis);
     yieldToFish(fish,axis,delta);
-    const look=Math.min(distance,1.56+fish.pace*.83);
+    const look=Math.min(distance,ahead);
     within(probe.copy(position).addScaledVector(axis,look),fish);
     if (escaping || detouring) return free(position,probe,fish) ? steer.copy(axis) : steer;
     if (fish.clearance>ahead*.87 && free(position,probe,fish)) {
@@ -524,7 +551,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     }
 
     const angle=Math.atan2(axis.z,axis.x);
-    const span=3.05;
+    const span=Math.max(3.05,ahead);
     let best=-Infinity;
     steer.copy(fish.heading);
     for (const [turn,pitch] of DETOURS) {
@@ -541,7 +568,10 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
         length=offset.length();
       }
       offset.multiplyScalar(1/length);
-      const score=offset.dot(axis)*1.22+offset.dot(fish.heading)*.58+probe.distanceTo(position)*.17
+      // Favour a clear exit beyond the turn over a short approach to the same wall.
+      within(step.copy(probe).addScaledVector(axis,Math.min(1.5,look)),fish);
+      const exitBonus=free(probe,step,fish) ? .56 : 0;
+      const score=exitBonus+offset.dot(axis)*1.22+offset.dot(fish.heading)*.58+probe.distanceTo(position)*.17
         - Math.abs(pitch)*(fish.behaviour.bed !== undefined ? .38 : .13);
       if (score<=best) continue;
       best=score;
@@ -583,8 +613,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       within(probe.copy(position).addScaledVector(dodge, span), fish);
       if (probe.distanceToSquared(position) < span*span*.36 ||
           (startsClear && !free(position, probe, fish)) || !clearTranslation(fish, probe)) continue;
-      poseFishContact(fish.trial, probe, rotation);
-      if (!contactClear(fish, fish.trial)) continue;
+      travel.subVectors(probe,position);
+      if (!contactClear(fish,fish.contact,travel)) continue;
       dodge.subVectors(probe, position).normalize();
       const score = dodge.dot(preferred) + dodge.dot(facing) * .86;
       if (score <= best) continue;
@@ -604,7 +634,10 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     if (move(fish, course, travel, yaw, pitch, rotation.x) ||
         move(fish, course, travel, rotation.y, rotation.z, rotation.x)) {
       fish.heading.lerp(course, 1 - Math.exp(-delta * 5)).normalize();
-    } else move(fish,course,0,yaw,pitch,rotation.x);
+    } else {
+      move(fish,course,0,yaw,pitch,rotation.x);
+      fish.passUntil=0;
+    }
   }
 
   function advance(fish, delta, day) {

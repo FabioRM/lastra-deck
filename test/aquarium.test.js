@@ -12,6 +12,36 @@ const { normalizeAquarium, applyAquariumPreset, aquariumLight, solarElevation, S
   DECORATION_LIMIT } = require('../src/shared/aquarium');
 const { tempDir } = require('./helpers/temp-dir');
 
+test('jellyfish bells pulse continuously through changes of pace in a long-running tank', async () => {
+  const [THREE, { makeInhabitants }, { aquariumResources, seededRandom }, { createFoodSimulation }] =
+    await Promise.all([import('three'), import('../src/renderer/aquarium-inhabitants.mjs'),
+      import('../src/renderer/aquarium-materials.mjs'), import('../src/renderer/aquarium-feeding.mjs')]);
+  const scene = new THREE.Scene(), resources = aquariumResources(), random = seededRandom(42);
+  const food = createFoodSimulation({ random, floor: () => 0 });
+  try {
+    const emitters = [];
+    const animate = makeInhabitants(scene, resources, {}, normalizeAquarium({ stock: { jelly: 1 } }),
+      random, 10, [], food, { emitters });
+    const [bell] = scene.children[0].children;
+    animate(0, 0, 1);
+    let time = 0, previous = bell.scale.y, min = previous, max = previous;
+    for (let frame = 0; time < 600; frame++) {
+      const delta = frame % 2 === 0 ? 1 / 30 : 1 / 60;
+      time += delta;
+      animate(time, delta, 1);
+      const height = bell.scale.y;
+      assert.ok(Math.abs(height - previous) <= .65 * delta, `bell height jumped at ${time.toFixed(2)}s`);
+      assert.ok(Math.abs(emitters[0].pulse - (.78 + .22 * (height - .38) / .24)) < 1e-8);
+      min = Math.min(min, height);
+      max = Math.max(max, height);
+      previous = height;
+    }
+    assert.ok(max - min > .23, 'the bell completes its contraction and expansion');
+  } finally {
+    resources.dispose();
+  }
+});
+
 test('an aquarium preset changes scenery and inhabitants while preserving user preferences', () => {
   const view = applyAquariumPreset({ enabled: false, quality: 'eco', motion: 'still', dawn: '08:15' }, 'forest');
   assert.equal(view.enabled, false);
@@ -888,4 +918,20 @@ test('regenerating every habitat and previewing a named configuration preserves 
   assert.deepEqual(new AquariumSettings(file).configurations.map(entry=>entry.name), ['Original','trial']);
   assert.equal(new AquariumSettings(file).current.gamma, 1.2);
   assert.deepEqual(store.previewLighting(null), null);
+});
+
+test('deleting a named habitat preserves the active environment and live draft across library edits', (t) => {
+  const file=path.join(tempDir(t,'lastra-delete-habitat-'),'aquarium.json');
+  const store=new AquariumSettings(file);
+  store.configure({environment:'terrarium'},'Terrario');
+  const active=store.configure({environment:'alien'},'Pianeta');
+  const preview=store.previewLighting({...active,mode:'night',settings:{...active,environment:'aquarium'}});
+  assert.deepEqual(store.deleteConfiguration('Pianeta').map(entry=>entry.name),['Terrario']);
+  assert.deepEqual(store.lightingPreview,preview);
+  const reloaded=new AquariumSettings(file);
+  assert.deepEqual(reloaded.current,active);
+  assert.deepEqual(reloaded.configurations.map(entry=>entry.name),['Terrario']);
+  assert.deepEqual(reloaded.deleteConfiguration('Pianeta'),reloaded.configurations);
+  reloaded.deleteConfiguration('Terrario');
+  assert.deepEqual(new AquariumSettings(file).configurations,[]);
 });

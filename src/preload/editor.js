@@ -41,6 +41,7 @@ if (process.isMainFrame) contextBridge.exposeInMainWorld('lastraEditor', {
   getDeckPet: () => ipcRenderer.invoke('editor:pet:get'),
   setDeckPet: (settings) => ipcRenderer.invoke('editor:pet:set', settings),
   getAquarium: () => ipcRenderer.invoke('editor:aquarium:get'),
+  deleteHabitatConfiguration: name => ipcRenderer.invoke('editor:aquarium:delete-configuration', name),
   getHabitatConfigurations: () => ipcRenderer.invoke('editor:aquarium:configurations'),
   setAquarium: (settings, name) => ipcRenderer.invoke('editor:aquarium:set', settings, name),
   previewAquariumLighting: (lighting) => ipcRenderer.invoke('editor:aquarium:lighting-preview', lighting),

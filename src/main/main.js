@@ -1761,6 +1761,7 @@ function registerIpc() {
   edit('editor:pet:set', configurePet);
   edit('editor:aquarium:get', () => aquarium.current);
   edit('editor:aquarium:configurations', () => aquarium.configurations);
+  edit('editor:aquarium:delete-configuration', name => aquarium.deleteConfiguration(name));
   edit('editor:aquarium:lighting-preview', setAquariumLightingPreview);
   function configureAquarium(settings, name) {
     const wasEnabled = aquarium.current.enabled;

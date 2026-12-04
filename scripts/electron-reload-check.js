@@ -137,8 +137,18 @@ async function checkTextureEditor(editor) {
   await choose('alien');
   await evaluate("document.getElementById('habitat-load').value='Shadow trial'; document.getElementById('habitat-load').dispatchEvent(new Event('change'))");
   assert.equal(await evaluate(select+'.value'), 'aquarium');
+  await evaluate("window.confirm=()=>false; document.getElementById('habitat-delete').click()");
+  assert.equal((await evaluate('lastraEditor.getHabitatConfigurations()')).length,1);
+  await evaluate("window.confirm=()=>true; document.getElementById('habitat-delete').click(); delete window.confirm");
+  const deleteDeadline=Date.now()+5000;
+  while (!await evaluate("document.getElementById('habitat-load').options.length===1 && document.getElementById('habitat-delete').disabled")) {
+    if (Date.now()>=deleteDeadline) throw new Error('Deleting the selected configuration did not update the library');
+    await wait(50);
+  }
+  assert.equal((await evaluate('lastraEditor.getHabitatConfigurations()')).length,0);
+  assert.equal(await evaluate('lastraEditor.getAquarium().then(s=>s.environment)'),'aquarium');
   await evaluate("document.querySelector('[data-desktop-tab=profile]').click()");
-  console.log('Aquarium textures, shared gamma, per-environment drafts, discard and save verified.');
+  console.log('Aquarium textures, shared gamma, habitat drafts, save, discard and deletion verified.');
 }
 
 async function check() {

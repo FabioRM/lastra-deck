@@ -4,6 +4,12 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 2.2.0
+
+- Jellyfish bells contract and relax smoothly as the animals change speed, even after the aquarium has been running for hours. The bell, rim and glow share the same pulse.
+- Aquarium fish swim at different depths and check the path of a turn before passing a reef or another fish.
+- In Settings → Habitats → Saved configurations, select a setup and choose Delete selected configuration. The current habitat and preview stay in place when you delete a saved copy.
+
 ## 2.1.0
 
 - Animals cast shadows that follow their pose and the light source. Scenery can shade passing animals, and nearby glowing animals and plants can cast coloured light and shadows.
