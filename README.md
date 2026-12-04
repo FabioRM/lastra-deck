@@ -89,7 +89,9 @@ See the compact and full-screen views and watch the new play and care animations
 
 Choose **Aquarium** in the deck’s view switcher for a full-screen 3D tank with the time, date, and the four corner controls. Tap the water to drop food and watch the fish swim toward it.
 
-In **Settings → Habitats**, choose the environment and press **Generate new scenery**. Lastra draws the layout, plants, rocks, decorations and animals at random for that environment: an aquarium starts from one of seven coherent biotopes, from a coral reef to a koi garden, and never mixes freshwater with marine species. Generate again until you like the result, then **Save** it. Lighting, rendering, touch and behaviour stay as you set them.
+In **Settings → Habitats**, start with a reef, kelp forest, sunken wreck, or one of four other habitats. Set the tank depth, water, current, lighting, and the number of each of the 53 animal species. Choose the types and densities of swaying algae, corals, and sponges, place decorations on the tank map, and adjust bubble intensity and turtle visits.
+
+Press **Generate new scenery** for a random starting point: Lastra draws the layout, plants, rocks, decorations and animals for the current environment, keeps its lighting and graphics, and never mixes freshwater with marine species in an aquarium. Adjust any species, plant or decoration by hand afterwards, then **Save**.
 
 Choose **Settings → Habitats → Environment** to display an aquarium, terrarium, vivarium, paludarium, alien planet or rainforest in the same deck view. Each habitat remembers its own animals, plants and decorations. Changes appear live on the XENEON EDGE. Use **Day** and **Night** to check light and shadow. Touch the scene to attract land-habitat animals or feed the aquarium. A splash startles nearby fish before they return to the food, and a sudden touch next to a small, nervous animal sends it running while curious animals come to look.
 
@@ -99,7 +101,7 @@ Animation pauses when you switch views or the idle cover appears. [Watch the aqu
 
 Open **Settings → Habitats** to edit the environment live on the XENEON EDGE. When the panel is disconnected, the editor shows an interactive local preview. Choose **Save** or press **Ctrl+S** to keep the current setup, or **Discard changes** to return to it. Every animal casts a soft contact shadow on the ground, and with **Cast shadows** set to **Scenery and animals** it also casts a full shadow from the sun.
 
-In the local 3D preview, drag the water to orbit the tank, scroll or use **−** and **+** to zoom, and choose **Reset view** to return to the front.
+The Aquarium settings include snapshots of the habitats and visual examples beside the sliders. Drag a decoration on the overhead map or in the 3D preview. Both views update as you move it. Drag the water to orbit the tank, scroll or use **−** and **+** to zoom, and choose **Reset view** to return to the front.
 
 Under **Circadian lighting**, **Night bioluminescence** lights the markings of all 53 species, the leaf veins, corals and sponges. Nearby rocks and sand catch their colours, and plankton flashes when you tap to feed. The effect starts enabled. Switch it off for a moonlit tank and switch it back on to restore your chosen intensity. [Compare the lighting modes](https://fabiorm.github.io/lastra-deck/#night-aquarium)
 

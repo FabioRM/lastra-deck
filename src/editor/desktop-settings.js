@@ -90,6 +90,11 @@
     ],
     'aquarium-settings': [
       ['Generate new scenery', 'aquarium-settings-heading', 'random scenery layout plants decorations animals casuale paesaggio arredi animali genera'],
+      ['Habitat preset', 'aquarium-preset-heading', 'gallery images preset defaults galleria immagini predefiniti'],
+      ['Aquascape', 'aquarium-layout-heading', 'aquarium reef kelp plants sand acqua acquario coralli piante sabbia'],
+      ['Reef growth', 'aquarium-growth-heading', 'seaweed macroalgae coral sponges alghe coralli spugne densità'],
+      ['Decorations', 'aquarium-decor-heading', 'tank props placement arch wreck arredi mappa relitto arco'],
+      ['Inhabitants', 'aquarium-stock-heading', 'fish shrimp crab jellyfish turtles mussels pesci granchi meduse tartarughe mitili'],
       ['Circadian lighting', 'aquarium-light-heading', 'sunrise sunset solar day night alba tramonto circadiano luce'],
       ['Movement and detail', 'aquarium-motion-heading', 'quality bubbles performance touch qualità bolle prestazioni'],
       ['Feeding', 'aquarium-feeding-heading', 'food feed tap flakes pellets wafers cibo mangime fiocchi granuli'],

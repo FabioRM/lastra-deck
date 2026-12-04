@@ -2,6 +2,7 @@
 
 {
   const messages = Object.freeze({
+    "Generate new scenery: layout, plants, rocks, decorations and animals; lighting and graphics are kept": "Genera un nuovo paesaggio: disposizione, piante, rocce, arredi e animali; luce e grafica restano invariate",
     "Generate new scenery": "Genera nuovo paesaggio",
     "Generate new scenery (layout, plants, rocks, decorations and animals)": "Genera un nuovo paesaggio (disposizione, piante, rocce, arredi e animali)",
     "Choose an environment and generate its scenery. Layout, plants, rocks, decorations and animals are drawn at random; lighting and graphics stay as you set them.": "Scegli un ambiente e genera il suo paesaggio. Disposizione, piante, rocce, arredi e animali vengono estratti a caso; luce e grafica restano come le hai impostate.",
