@@ -141,9 +141,6 @@ async function checkTextureEditor(editor) {
   await evaluate("document.getElementById('habitat-tab-scenery').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}))");
   assert.equal(await evaluate("document.activeElement.id"), 'habitat-tab-lighting');
   assert.equal(await evaluate("document.getElementById('habitat-group-lighting').hidden"), false);
-  await click('habitat-library-toggle');
-  assert.equal(await evaluate("document.getElementById('habitat-configurations').matches(':popover-open')"), true);
-  await evaluate("document.getElementById('habitat-name').value='Shadow trial'; document.getElementById('habitat-configurations').hidePopover()");
   await click('aquarium-save');
   const due = Date.now() + 5000;
   while (await evaluate('lastraEditor.getAquarium().then(settings => settings.texturesEnabled)')) {
@@ -154,24 +151,28 @@ async function checkTextureEditor(editor) {
   assert.equal(await evaluate('lastraEditor.getAquarium().then(s => s.gamma)'),1.18);
   assert.deepEqual(await evaluate('lastraEditor.getAquarium().then(s => [s.shadows,s.ambientOcclusion,s.smartAnimals])'),
     ['dynamic',true,true]);
-  const [entry] = await evaluate('lastraEditor.getHabitatConfigurations()');
-  assert.equal(entry.name, 'Shadow trial');
-  assert.equal(new Set([entry.settings, ...Object.values(entry.settings.habitats)].map(h => h.seed)).size, 6);
-  await choose('alien');
-  await evaluate("document.getElementById('habitat-load').value='Shadow trial'; document.getElementById('habitat-load').dispatchEvent(new Event('change'))");
+  assert.equal(new Set(await evaluate('lastraEditor.getAquarium().then(s => [s, ...Object.values(s.habitats)].map(h => h.seed))')).size, 6);
+  // Generate new scenery draws a new scene and keeps the environment, lighting and graphics; the
+  // editors stay available to adjust it by hand before it is saved.
+  const scene = 'lastraEditor.getAquarium().then(s => JSON.stringify([s.preset, s.stock, s.decorations, s.seed]))';
+  const generatedFrom = await evaluate(scene);
+  await click('habitat-generate');
+  assert.equal(await evaluate("document.getElementById('aquarium-discard').hidden"), false);
   assert.equal(await evaluate(select+'.value'), 'aquarium');
-  await evaluate("window.confirm=()=>false; document.getElementById('habitat-delete').click()");
-  assert.equal((await evaluate('lastraEditor.getHabitatConfigurations()')).length,1);
-  await evaluate("window.confirm=()=>true; document.getElementById('habitat-delete').click(); delete window.confirm");
-  const deleteDeadline=Date.now()+5000;
-  while (!await evaluate("document.getElementById('habitat-load').options.length===1 && document.getElementById('habitat-delete').disabled")) {
-    if (Date.now()>=deleteDeadline) throw new Error('Deleting the selected configuration did not update the library');
+  assert.equal(await evaluate(gamma+'.valueAsNumber'), 1.18);
+  await click('habitat-tab-animals');
+  assert.equal(await evaluate("document.getElementById('habitat-group-animals').hidden"), false);
+  await evaluate(`{const input=${form}.elements.namedItem('clown'); input.value=2; input.dispatchEvent(new Event('change',{bubbles:true}));}`);
+  await click('aquarium-save');
+  const generatedDue = Date.now() + 5000;
+  while (await evaluate(scene) === generatedFrom) {
+    if (Date.now() >= generatedDue) throw new Error('Generated scenery was not saved');
     await wait(50);
   }
-  assert.equal((await evaluate('lastraEditor.getHabitatConfigurations()')).length,0);
-  assert.equal(await evaluate('lastraEditor.getAquarium().then(s=>s.environment)'),'aquarium');
+  assert.deepEqual(await evaluate('lastraEditor.getAquarium().then(s => [s.environment, s.gamma, s.shadows, s.ambientOcclusion, s.smartAnimals, s.stock.clown])'),
+    ['aquarium', 1.18, 'dynamic', true, true, 2]);
   await evaluate("document.querySelector('[data-desktop-tab=profile]').click()");
-  console.log('Aquarium textures, shared gamma, habitat drafts, save, discard and deletion verified.');
+  console.log('Aquarium textures, shared gamma, habitat drafts, generated scenery, manual edits, save and discard verified.');
 }
 
 async function checkEditorLayout(editor) {
