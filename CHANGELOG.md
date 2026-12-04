@@ -4,6 +4,13 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 2.3.0
+
+- The paludarium waterfall splits over two ledges. Droplets and spreading ripples break up reflections of the actual bank, while clear water keeps fish, shrimp and submerged roots visible.
+- Tap the paludarium to feed its residents. Frogs move between rocks, shrimp forage near cover and fish steer through the planted channel.
+- All six habitats support a plants-only layout with separate plant, rock and decoration densities. The terrarium is a moss and plant tank.
+- Settings → Deck pet now offers optional surface textures for all nine companions and their eleven environments. Switch them on or off while the pet stays in place.
+
 ## 2.2.0
 
 - Jellyfish bells contract and relax smoothly as the animals change speed, even after the aquarium has been running for hours. The bell, rim and glow share the same pulse.
