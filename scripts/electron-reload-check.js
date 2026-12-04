@@ -99,7 +99,24 @@ async function checkTextureEditor(editor) {
   }`);
   await setEffects();
   await setGamma(1.23);
+  const foodOptions = "document.querySelector('[data-feeding-options]').hidden";
+  await choose('paludarium');
+  assert.equal(await evaluate(foodOptions), false);
+  assert.equal(await evaluate("document.getElementById('aquarium-preview-feeding').textContent"), 'Feed the paludarium');
+  await click('aquarium-preview-feeding');
+  const botanical=form+".elements.namedItem('plantsOnly')";
+  await evaluate(botanical+'.click()');
+  assert.equal(await evaluate("document.getElementById('aquarium-preview-feeding').hidden"),true);
+  assert.equal(await evaluate("document.querySelector('[data-botanical-options]').hidden"),false);
+  await evaluate(`{const input=${form}.elements.namedItem('botanicalPlants'); input.value=394; input.dispatchEvent(new Event('change',{bubbles:true}));}`);
+  await choose('terrarium');
+  assert.equal(await evaluate(botanical+'.checked'),true);
+  await choose('paludarium');
+  assert.equal(await evaluate(form+".elements.namedItem('botanicalPlants').valueAsNumber"),394);
+  await evaluate(botanical+'.click()');
+  assert.equal(await evaluate(form+".elements.namedItem('amano').valueAsNumber"),4);
   await choose('rainforest');
+  assert.equal(await evaluate(foodOptions), true);
   assert.equal(await evaluate(gamma+'.valueAsNumber'),1.23);
   await click('aquarium-gamma-reset');
   assert.equal(await evaluate(gamma+'.valueAsNumber'),1);
@@ -120,7 +137,13 @@ async function checkTextureEditor(editor) {
   await setGamma(1.18);
   await evaluate(toggle + '.click()');
   await click('habitat-regenerate-all');
-  await evaluate("document.getElementById('habitat-configurations').open=true; document.getElementById('habitat-name').value='Shadow trial'");
+  await click('habitat-tab-scenery');
+  await evaluate("document.getElementById('habitat-tab-scenery').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}))");
+  assert.equal(await evaluate("document.activeElement.id"), 'habitat-tab-lighting');
+  assert.equal(await evaluate("document.getElementById('habitat-group-lighting').hidden"), false);
+  await click('habitat-library-toggle');
+  assert.equal(await evaluate("document.getElementById('habitat-configurations').matches(':popover-open')"), true);
+  await evaluate("document.getElementById('habitat-name').value='Shadow trial'; document.getElementById('habitat-configurations').hidePopover()");
   await click('aquarium-save');
   const due = Date.now() + 5000;
   while (await evaluate('lastraEditor.getAquarium().then(settings => settings.texturesEnabled)')) {
@@ -151,6 +174,59 @@ async function checkTextureEditor(editor) {
   console.log('Aquarium textures, shared gamma, habitat drafts, save, discard and deletion verified.');
 }
 
+async function checkEditorLayout(editor) {
+  const evaluate = source => editor.webContents.executeJavaScript(source);
+  const initialSize = editor.getContentSize();
+  for (const width of [820, 1024, 1440]) {
+    editor.setContentSize(width, 702);
+    await wait(100);
+    const problems = await evaluate(`(async () => {
+      const byId = id => document.getElementById(id);
+      const issues = [];
+      function fits(element) {
+        if (element.scrollWidth > element.clientWidth + 1) issues.push(element.id || element.className);
+      }
+      document.querySelector('[data-desktop-tab=profile]').click();
+      const picker = byId('compact-page-choice');
+      if (picker.checkVisibility() !== (innerWidth <= 1060)) issues.push('Page picker breakpoint');
+      const original = picker.value;
+      for (const value of ['bar:', original]) {
+        picker.value = value;
+        picker.dispatchEvent(new Event('change'));
+        if (byId('pages').querySelector('[aria-pressed=true]')?.dataset.pageId !== value) issues.push('Selected page');
+      }
+      for (const target of [byId('workspace'), byId('inspector'), document.querySelector('.layout')]) fits(target);
+      document.querySelector('[data-desktop-tab=settings]').click();
+      for (const control of document.querySelectorAll('[data-settings-section]')) {
+        control.click();
+        const section = byId(control.dataset.settingsSection);
+        if (section.id === 'feeds-settings-panel') {
+          const end = performance.now() + 4000;
+          while (byId('feeds-fields').disabled && performance.now() < end) await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        fits(byId('desktop-settings-content'));
+        fits(section);
+        for (const tab of section.querySelectorAll('.settings-tabs button')) {
+          tab.click();
+          const pane = byId(tab.getAttribute('aria-controls'));
+          if (pane.hidden || pane.parentElement.querySelectorAll(':scope > [data-settings-pane]:not([hidden])').length !== 1) issues.push(tab.id);
+          fits(pane);
+        }
+      }
+      document.querySelector('[data-desktop-tab=about]').click();
+      fits(byId('about-settings'));
+      return issues;
+    })()`);
+    assert.deepEqual(problems, [], 'Editor layout at ' + width + ' px');
+  }
+  await evaluate("document.querySelector('[data-desktop-tab=settings]').click(); document.querySelector('[data-settings-section=appearance-settings]').click()");
+  await evaluate("document.getElementById('clock-settings-heading').dispatchEvent(new Event('settings:reveal',{bubbles:true}))");
+  assert.equal(await evaluate("document.getElementById('clock-settings-heading').checkVisibility()"), true);
+  editor.setContentSize(...initialSize);
+  await evaluate("document.querySelector('[data-desktop-tab=profile]').click()");
+  console.log('Profile navigation, settings sections and About verified at 820, 1024 and 1440 px.');
+}
+
 async function check() {
   let deck,editor;
   for (;;) {
@@ -164,6 +240,7 @@ async function check() {
   const field = "document.querySelector('#profile-fields input[type=text]')";
   await checkFocusAndHabitats(deck);
   await checkTextureEditor(editor);
+  await checkEditorLayout(editor);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory,'watchlist.json'),'utf8')), watchlist);
   await editor.webContents.executeJavaScript(`{const input=${field}; input.value='Unsaved draft'; input.dispatchEvent(new Event('input',{bubbles:true}));}`);
   assert.equal(await editor.webContents.executeJavaScript("document.querySelector('#save-state').dataset.state"),'dirty');

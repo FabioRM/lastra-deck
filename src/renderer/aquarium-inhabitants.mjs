@@ -48,6 +48,7 @@ function line(parent, resources, coordinates, material) {
 
 function shell(resources, uniforms, color, markings) {
   const material = waterLit(resources,uniforms,{ color, roughness:.48 }, { grain:'organic' });
+  material.userData.habitatFinish='shell';
   const underWater = material.onBeforeCompile;
   material.customProgramCacheKey=()=>`aquarium-shell-${markings}`;
   material.onBeforeCompile=(shader)=>{
@@ -303,6 +304,7 @@ function makeJellies(scene, resources, uniforms, random, count, width, movement,
   const blob=resources.keep(new THREE.TorusGeometry(.19,.035,8,24,Math.PI*1.65).rotateX(Math.PI/2));
   const membrane=resources.keep(new THREE.MeshPhysicalMaterial({ color:'#a4cdd9',
     roughness:.42, metalness:0, clearcoat:.6, transparent:true, opacity:.56, side:THREE.DoubleSide, depthWrite:false }));
+  membrane.userData.habitatFinish='skin';
   membrane.onBeforeCompile=(shader)=>{
     Object.assign(shader.uniforms,uniforms);
     shader.vertexShader='varying vec3 bellPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
@@ -399,6 +401,7 @@ export function makeRays(scene, resources, uniforms, random, count) {
   const dotBody=resources.keep(new THREE.SphereGeometry(1,15,9));
   function rayMaterial(stroke) {
     const material=resources.keep(new THREE.MeshStandardMaterial({ color:'#b18654', roughness:.72, side:THREE.DoubleSide }));
+    material.userData.habitatFinish='skin';
     material.onBeforeCompile=(shader)=>{
       Object.assign(shader.uniforms,uniforms,{swimStroke:{value:stroke}});
       shader.vertexShader='varying vec3 rayPoint; uniform vec2 swimStroke;\n'+shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`

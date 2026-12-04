@@ -1,3 +1,4 @@
+import { makeSurfaceTiles } from './habitat-surface-tiles.mjs';
 import * as THREE from '../../node_modules/three/build/three.module.js';
 
 export async function loadBoulderGeometry(resources) {
@@ -39,5 +40,5 @@ export async function loadAquariumTextures(resources, quality) {
     quality === 'eco' ? null : load('sand-normal', false, [21, 16]),
     load('boulder-albedo', true, [1,1], false),
   ]);
-  return { rock, sand, sandNormal, boulderMap };
+  return { rock, sand, sandNormal, boulderMap, ...makeSurfaceTiles(resources) };
 }

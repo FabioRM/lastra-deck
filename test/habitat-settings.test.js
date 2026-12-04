@@ -96,7 +96,7 @@ test('each habitat bounds its own stock and scenery and supports an intentionall
     assert.ok(Object.keys(catalog.decorations).length >= 14);
     const stock = Object.fromEntries(Object.keys(species).map((key) => [key, 100]));
     const type = Object.keys(catalog.decorations)[0];
-    const objects = Array(25).fill({ type, depth: -19, rotation: 225 });
+    const objects = Array(DECORATION_LIMIT+4).fill({ type, depth: -19, rotation: 225 });
     const normalize = (profile) => activeHabitat(normalizeAquarium({ environment: id, habitats: { [id]: profile } }));
     const full = normalize({ stock, plant: '__proto__', decorations: objects });
     assert.equal(full.plant, 'mixed');
@@ -108,4 +108,46 @@ test('each habitat bounds its own stock and scenery and supports an intentionall
     assert.equal(Object.values(empty.stock).some(Boolean), false);
     assert.deepEqual([empty.plants, empty.rocks, empty.decorations], [0, 0, []]);
   }
+});
+
+test('the botanical profile keeps stocking, manual placements and independent planting budgets in all six habitats', () => {
+  const initial=normalizeAquarium({});
+  for(const environment of Object.keys(ENVIRONMENTS)) {
+    const habitat=activeHabitat({...initial,environment});
+    assert.equal(habitat.plantsOnly,environment==='terrarium');
+    const changed={...habitat,plantsOnly:true,botanicalPlants:493,botanicalRocks:312,botanicalObjects:70};
+    const settings=environment==='aquarium'?{...initial,...changed}:
+      {...initial,environment,habitats:{...initial.habitats,[environment]:changed}};
+    const profile=activeHabitat(normalizeAquarium(JSON.parse(JSON.stringify(settings))));
+    assert.deepEqual([profile.botanicalPlants,profile.botanicalRocks,profile.botanicalObjects],[400,312,64]);
+    assert.deepEqual(profile.stock,habitat.stock);
+    assert.deepEqual(profile.decorations,habitat.decorations);
+  }
+  assert.deepEqual(initial.habitats.terrarium.decorations,[]);
+  assert.equal(initial.habitats.paludarium.stock.amano,4);
+  const own=normalizeAquarium({habitats:{paludarium:{stock:{pearlDanio:2}}}});
+  assert.equal(own.habitats.paludarium.stock.amano,0);
+});
+
+test('surface relief samples follow undeformed vertices and disappear from the untextured shader', async () => {
+  const THREE=await import('../node_modules/three/build/three.module.js');
+  const {sceneSurfaceTextures,makeSurfaceTiles}=await import('../src/renderer/habitat-surface-tiles.mjs');
+  const {aquariumResources}=await import('../src/renderer/aquarium-materials.mjs');
+  const material=new THREE.MeshStandardMaterial(), scene=new THREE.Scene(), pool=aquariumResources();
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(),material);
+  scene.add(mesh);
+  const texture=sceneSurfaceTextures(scene,{value:0});
+  const shader=()=>({uniforms:{},vertexShader:'void main() { }',fragmentShader:'#include <color_fragment>'});
+  const tiles=makeSurfaceTiles(pool);
+  try {
+    assert.equal(tiles.tissueTile.generateMipmaps,true);
+    assert.notDeepEqual(tiles.tissueTile.image.data,tiles.surfaceTile.image.data);
+    for(const enabled of [false,true,false,true]) {
+      texture(enabled?tiles:{});
+      const source=shader();
+      material.onBeforeCompile(source);
+      assert.equal(source.fragmentShader.includes('texture2D(habitatReliefTile'),enabled);
+      if(enabled) assert.equal(source.uniforms.habitatReliefTile.value,tiles.surfaceTile);
+    }
+  } finally {pool.dispose();mesh.geometry.dispose();material.dispose();}
 });

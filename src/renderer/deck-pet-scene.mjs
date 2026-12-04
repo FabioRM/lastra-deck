@@ -5,7 +5,11 @@ import { makeReactions } from './deck-pet-reactions.mjs';
 import { addWorldDetails, surfaceDetail, WORLDS } from './deck-pet-worlds.mjs';
 import { makeWorldInteraction } from './deck-pet-interaction.mjs';
 import { makeWildlife } from './deck-pet-wildlife.mjs';
+import { makeSurfaceTiles, sceneSurfaceTextures } from './habitat-surface-tiles.mjs';
 import { makePetWeather } from './deck-pet-weather.mjs';
+
+const worldFinishes = { foliage: 'leaf', crystal: 'crystal', cap: 'crystal', column: 'wood', facet: 'stone' };
+const petFinishes = { fox: 'coat', rabbit: 'coat', cat: 'coat', panda: 'coat', penguin: 'feather', axolotl: 'skin' };
 
 const RIPPLE_RADII = [2.96, 3.29, 3.88, 4.48];
 const LAYOUTS = {
@@ -14,6 +18,7 @@ const LAYOUTS = {
 };
 
 function sculpt(scene) {
+  let companionFinish;
   const shapes = new Map();
   const materials = new Map();
   const resources = new Set();
@@ -35,9 +40,14 @@ function sculpt(scene) {
     return shapes.get(key);
   }
 
-  function material(color, style) {
-    return custom(`${color}:${style}`, () => style === 'glow' ? new THREE.MeshBasicMaterial({ color })
-      : new THREE.MeshStandardMaterial({ color, roughness: .69, flatShading: style === 'facet' }));
+  function material(color, style, finish) {
+    return custom(`${color}:${style}:${finish}`, () => {
+      if (style === 'glow') return new THREE.MeshBasicMaterial({ color });
+      const roughness = { eye: .18, skin: .38, brushed: .34, crystal: .30, leaf: .51, feather: .62, coat: .88 }[finish] ?? .71;
+      const surface = new THREE.MeshStandardMaterial({ color, roughness, metalness: finish === 'brushed' ? .28 : 0, flatShading: style === 'facet' });
+      surface.userData.habitatFinish = finish;
+      return surface;
+    });
   }
 
   function custom(key, build) {
@@ -52,7 +62,8 @@ function sculpt(scene) {
 
   function mesh(parent, shape, color, position, scale, style) {
     const node = new THREE.Mesh(typeof shape === 'string' ? geometry(shape) : shape,
-      typeof color === 'string' ? material(color, style) : color);
+      typeof color === 'string' ? material(color, style, style === 'eye' ? 'eye' : companionFinish ?? worldFinishes[shape] ?? 'grain') : color);
+    if (companionFinish && node.material.isMeshStandardMaterial) node.material.userData.habitatFinish ??= companionFinish;
     node.position.set(...position);
     node.scale.set(...scale);
     parent.add(node);
@@ -121,6 +132,11 @@ function sculpt(scene) {
   }
 
   return { geometry, custom, mesh, group, radial, batch, track, dispose,
+    companion(species) {
+      companionFinish = petFinishes[species] ?? 'brushed';
+      try { return makeCompanion(this, scene, species); }
+      finally { companionFinish = undefined; }
+    },
     link: (parent, shape, color, from, to, width) => connect({ mesh }, parent, shape, color, from, to, width) };
 }
 
@@ -221,7 +237,7 @@ function terrain(model, scene, id, theme, random, layout) {
   ].map(([x, y]) => new THREE.Vector2(x, y)), 28));
   mesh(shell, foundation, theme.soil, [0, 0, 0], [1, 1, .78], 'facet');
   mesh(shell, surface, theme.grass, [0, 0, 0], [1, 1, .78], 'facet');
-  surfaceDetail(model, shell, id, theme);
+  const detail = surfaceDetail(model, shell, id, theme);
   const shelf = geometry('stone strata', () => new THREE.LatheGeometry([
     [2.36, -.49], [2.45, -.45], [2.46, -.41], [2.42, -.395],
   ].map(([x, y]) => new THREE.Vector2(x, y)), 14));
@@ -308,7 +324,7 @@ function terrain(model, scene, id, theme, random, layout) {
   model.batch(island);
   island.updateWorldMatrix(true, true);
   freezeIslandTransforms(island);
-  return { rings, shadow, animate(time, wind, landmarkPulse) {
+  return { rings, shadow, detail, animate(time, wind, landmarkPulse) {
     animateDetails(time, landmarkPulse);
     for (const [index, crown] of trees.entries()) {
       crown.rotation.z = Math.sin(time * (1.16 + wind * .96) + index * .73) * (.027 + wind * .086) + wind * .065;
@@ -339,6 +355,8 @@ export function createPetScene(canvas) {
   let visibleHeight = 5.1;
   let tall = false;
   let currentSettings;
+  let applyTextures, tiles;
+  let textured = false;
   let lastWidth;
   let lastHeight;
   let pixelRatio = 1;
@@ -346,6 +364,8 @@ export function createPetScene(canvas) {
   function setWorld(settings, retainReaction = false) {
     currentSettings = settings;
     model?.dispose();
+    tiles = undefined;
+    textured = false;
     scene = new THREE.Scene();
     model = sculpt(scene);
     const theme = WORLDS[settings.habitat];
@@ -363,15 +383,26 @@ export function createPetScene(canvas) {
     const layout = tall ? LAYOUTS.tall : LAYOUTS.wide;
     ground = terrain(model, scene, settings.habitat, theme, random, layout);
     atmosphere = makeAtmosphere(model, scene, settings.habitat, theme, random, tall);
-    pet = makeCompanion(model, scene, settings.species);
+    pet = model.companion(settings.species);
     propLayer = model.group(scene);
     props = makeReactions(model, propLayer, theme);
     interaction = makeWorldInteraction(model, scene, settings.habitat, theme, layout);
     wildlife = makeWildlife(model, scene, settings.habitat, theme, layout, interaction.features);
     paintWeather = makePetWeather(model, scene, random, layout);
+    applyTextures = sceneSurfaceTextures(scene, { value: 0 }, material => material.isMeshStandardMaterial && !material.transparent && material.userData.habitatFinish !== 'eye');
+    setTextures(settings.textures);
     if (!retainReaction) previousReaction = undefined;
     previousTime = undefined;
     ambientTime = 0;
+  }
+
+  function setTextures(enabled = false) {
+    if (!model || enabled === textured) return;
+    textured = enabled;
+    ground.detail.visible = enabled;
+    currentSettings = { ...currentSettings, textures: enabled };
+    if (enabled) tiles ??= makeSurfaceTiles({ keep: model.track });
+    applyTextures(enabled ? tiles : {});
   }
 
   function resize(width, height) {
@@ -452,5 +483,5 @@ export function createPetScene(canvas) {
     interaction.walk(point, ambientTime, motion, { marker: true, needs, care: 'explore', automatic: false });
   }
 
-  return { setWorld, resize, draw, pause, pick, walk, skyLabel: () => atmosphere.label };
+  return { setWorld, setTextures, resize, draw, pause, pick, walk, skyLabel: () => atmosphere.label };
 }

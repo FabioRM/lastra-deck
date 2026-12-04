@@ -67,7 +67,7 @@
     kelpPatch: 'Kelp cluster', redAlgae: 'Red algae cluster', tubeSponges: 'Tube sponge colony',
     fanSponge: 'Fan sponge colony', musselBed: 'Mussel bed', coralThicket: 'Coral thicket',
   };
-  const DECORATION_LIMIT = 8;
+  const DECORATION_LIMIT = 48;
   const PRESETS = {
     reef: { label: 'Coral reef', layout: 'lagoon', substrate: 'aragonite', growth: 'corals', water: 'clear',
       algae: 'mixed', algaeDensity: 57, coralDensity: 83, spongeDensity: 39,
@@ -138,23 +138,40 @@
     });
   }
 
+  function botanicalSettings(value, environment) {
+    const mossTank = environment === 'terrarium';
+    return {
+      plantsOnly: typeof value.plantsOnly === 'boolean' ? value.plantsOnly : mossTank,
+      botanicalPlants: bounded(value.botanicalPlants, 0, 400, mossTank ? 220 : 160),
+      botanicalRocks: bounded(value.botanicalRocks, 0, 400, mossTank ? 0 : 90),
+      botanicalObjects: bounded(value.botanicalObjects, 0, 64, mossTank ? 0 : 12),
+    };
+  }
+
   function normalizeHabitat(environment, input = {}) {
     const value = input && typeof input === 'object' ? input : {};
     const catalog = scenery[environment];
     const defaults = fauna.STOCK[environment];
-    const counts = value.stock && typeof value.stock === 'object' && !Array.isArray(value.stock) ? value.stock : defaults;
+    let counts = value.stock && typeof value.stock === 'object' && !Array.isArray(value.stock) ? value.stock : defaults;
+    if (environment === 'paludarium' && !Object.hasOwn(value, 'plantsOnly') &&
+        Object.keys(fauna.SPECIES.paludarium).every(id =>
+          (counts[id] ?? 0) === (id === 'amano' || id === 'beeShrimp' ? 0 : defaults[id] ?? 0))) counts = defaults;
     let remaining = STOCK_LIMIT;
     const stock = {};
     for (const [id, species] of Object.entries(fauna.SPECIES[environment])) {
       stock[id] = Math.min(remaining, stockCount(counts[id], species.max));
       remaining -= stock[id];
     }
+    let decorations=normalizeDecorations(value.decorations ?? (environment==='terrarium' ? [] : catalog.defaultDecorations), catalog.decorations);
+    if (environment==='terrarium' && !Object.hasOwn(value,'plantsOnly') &&
+        JSON.stringify(decorations)===JSON.stringify(normalizeDecorations(catalog.defaultDecorations,catalog.decorations))) decorations=[];
     return {
+      ...botanicalSettings(value, environment),
       plant: choose(catalog.plants, value.plant, 'mixed'),
       texturesEnabled: value.texturesEnabled !== false,
       plants: bounded(value.plants, 0, 100, 67), rocks: bounded(value.rocks, 0, 100, 58),
       seed: Number.isSafeInteger(value.seed) && value.seed >= 0 ? value.seed >>> 0 : 24437,
-      stock, decorations: normalizeDecorations(value.decorations ?? catalog.defaultDecorations, catalog.decorations),
+      stock, decorations,
     };
   }
 
@@ -200,6 +217,7 @@
     const coralDefault = growth===source.growth ? source.coralDensity : growth==='corals' ? 83 : growth==='coralGarden' ? 94 : 0;
     const brightness = bounded(value.brightness, 35, 145, 100);
     return {
+      ...botanicalSettings(value, 'aquarium'),
       enabled: value.enabled !== false,
       texturesEnabled: value.texturesEnabled !== false,
       environment: choose(ENVIRONMENTS, value.environment, 'aquarium'),

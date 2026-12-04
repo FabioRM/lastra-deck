@@ -237,7 +237,7 @@ let kubernetesView = null;
 let telemetryThresholds = null;
 let webEmbedHost = null;
 let edge = null;
-let edgeExit = false;
+let syncDeckMonitoring = null;
 let deckReady = false;
 let displayWatcher = null;
 let audio = null;
@@ -610,6 +610,7 @@ function closePanelPreview() {
 }
 
 function updatePanelPreviewBounds() {
+  notifyPanelConnection();
   if (!panelPreviewWindow) return;
   const display = findEdgeDisplay(screen.getAllDisplays(), null, process.platform);
   if (!display) closePanelPreview();
@@ -624,7 +625,7 @@ function changePanelPreview(command) {
   if (command?.type !== 'show' && command?.type !== 'update') throw new Error('Choose a preview action.');
   if (command.type === 'update' && !panelPreviewWindow) return false;
   const display = findEdgeDisplay(screen.getAllDisplays(), null, process.platform);
-  if (!display || edgeExit || deckSession.blocked || deckReveal.active) {
+  if (!display || deckSession.blocked || deckReveal.active) {
     closePanelPreview();
     throw new Error('Connect and unlock the XENEON EDGE to show the draft preview.');
   }
@@ -671,16 +672,23 @@ function backlightWindow() {
   return handle.length === 8 ? handle.readBigUInt64LE() : BigInt(handle.readUInt32LE());
 }
 
-function quitWithoutEdge() {
-  if (edgeExit) return;
-  edgeExit = true;
-  closePanelPreview();
-  log('XENEON EDGE is not connected. Exiting Lastra.');
+function standbyWithoutDeck() {
   if (win && !win.isDestroyed()) win.destroy();
-  // Release everything now in case another window delays the quit. With a push-to-talk lease open,
-  // will-quit first mutes the microphone and then releases everything, as on a normal quit.
-  if (!pushToTalk?.lease) disposables.dispose();
-  app.quit();
+  edge = null;
+  deckReady = false;
+  closePanelPreview();
+  syncDeckMonitoring?.();
+  refreshTray();
+}
+
+function physicalPanelConnected() {
+  return Boolean(findEdgeDisplay(screen.getAllDisplays(), null, process.platform));
+}
+
+function notifyPanelConnection() {
+  if (editor && !editor.isDestroyed() && !editor.webContents.isDestroyed()) {
+    editor.webContents.send('editor:panel-connected', physicalPanelConnected());
+  }
 }
 
 // Snapshot of the deck state an asynchronous step started under. The step should stop when view-only
@@ -701,9 +709,8 @@ function captureDeckGuard() {
 }
 
 function createDeckWindow(display = deckDisplay()) {
-  if (edgeExit) return;
   if (!opts.windowed && !display) {
-    quitWithoutEdge();
+    standbyWithoutDeck();
     return;
   }
   edge = display;
@@ -732,10 +739,13 @@ function createDeckWindow(display = deckDisplay()) {
     const deck = win;
     if (linuxDesktop) deck.on('page-title-updated', (event) => event.preventDefault());
     deck.once('ready-to-show', () => {
-      if (win !== deck || edgeExit) return;
+      if (win !== deck) return;
       deckReady = true;
       const latest = deckDisplay();
-      if (latest) restoreDeck(latest, true);
+      if (latest) {
+        restoreDeck(latest, true);
+        notifyPanelConnection();
+      }
       else displayWatcher?.schedule();
     });
   } else {
@@ -829,12 +839,11 @@ function createDeckWindow(display = deckDisplay()) {
   });
   deckLoad = loadDeckRenderer(deck);
   void deckLoad.catch((error) => log('Could not load the deck interface:', error.message));
-  hardware?.start();
+  syncDeckMonitoring?.();
   refreshTray();
 }
 
 function restoreDeck(display = deckDisplay(), force = false) {
-  if (edgeExit) return;
   if (deckReveal.active) {
     if (!opts.windowed) edge = display;
     deckReveal.update(opts.windowed ? revealDisplay() : display);
@@ -846,7 +855,7 @@ function restoreDeck(display = deckDisplay(), force = false) {
     return;
   }
   if (!opts.windowed && !display) {
-    quitWithoutEdge();
+    standbyWithoutDeck();
     return;
   }
   if (!win || win.isDestroyed() || win.webContents.isCrashed()) {
@@ -922,7 +931,7 @@ function reloadDeck() {
   return deckReload ??= (async () => {
     if (deckSession.blocked) return SESSION_BLOCKED;
     const display = deckDisplay();
-    if (edgeExit || (!opts.windowed && !display)) return { ok: false, message: 'XENEON EDGE not found' };
+    if ((!opts.windowed && !display)) return { ok: false, message: 'XENEON EDGE not found' };
     const previous = win;
     try {
       showDeck(display);
@@ -943,7 +952,6 @@ function reloadDeck() {
 // ---------------------------------------------------------------- tray
 
 function openEditor(section = 'settings') {
-  if (edgeExit) return;
   if (editor && !editor.isDestroyed()) {
     if (editor.isMinimized()) editor.restore();
     editor.show();
@@ -1027,7 +1035,7 @@ function updateCommand(action, version) {
 }
 
 function offerEditorDraft(approved) {
-  if (edgeExit || deckSession.blocked || store !== approved.store || (editorProfile && editorProfile.store !== store)) return false;
+  if (deckSession.blocked || store !== approved.store || (editorProfile && editorProfile.store !== store)) return false;
   openEditor('profile');
   const owner = editor;
   const deliver = () => {
@@ -1080,7 +1088,7 @@ function collectDiagnostics() {
 }
 
 async function exportDiagnostics() {
-  if (exportingDiagnostics || edgeExit) return;
+  if (exportingDiagnostics) return;
   exportingDiagnostics = true;
   try {
     await saveDiagnostics({ dialog, directory: app.getPath('documents'), collect: collectDiagnostics });
@@ -1845,6 +1853,7 @@ function registerIpc() {
     stageRestore(app.getPath('userData'),bundle);
     return true;
   });
+  edit('editor:panel-connected', physicalPanelConnected);
   edit('editor:deck-behavior:get', () => deckBehavior());
   edit('editor:deck-behavior:set', async (command) => {
     if (!command || typeof command !== 'object') throw new Error('Invalid deck option.');
@@ -2236,10 +2245,6 @@ function start() {
   navigation = new DeckNavigation(path.join(userData, 'deck-navigation.json'), log, writeAtomicAsync);
   preferredDisplay = opts.display ?? navigation.current.preferredDisplay;
   const display = deckDisplay();
-  if (!opts.windowed && !display) {
-    quitWithoutEdge();
-    return;
-  }
   interfaceLanguage = new InterfaceLanguage(path.join(userData, 'interface-language.json'), () => app.getPreferredSystemLanguages());
   toolChoices = readJsonSettings(path.join(userData, 'tool-choices.json'), {
     maxBytes: 4_096,
@@ -2296,9 +2301,7 @@ function start() {
     },
     log,
   });
-  const feedsTimer = setInterval(() => { refreshFeeds(navigation.current.activity === 'gaming'); }, 60 * 1000);
-  disposables.add('feeds', () => clearInterval(feedsTimer));
-  refreshFeeds();
+
   activities = new ActivityProfiles({ directory: userData, stockDirectory: path.dirname(DEFAULT_PROFILE), explicitFile: opts.profile });
   activateActivity(opts.profile ? 'main' : navigation.current.activity);
   deckShortcuts = new DeckShortcuts({ file: path.join(userData, `deck-shortcuts${profileSuffix}.json`),
@@ -2346,7 +2349,6 @@ function start() {
     send('obs', view);
     publishAgentProviders();
   });
-  obs.start();
 
   const onSample = opts.measureDeck ? recordPanelProvider : undefined;
   nowPlaying = new WindowsMedia(path.join(app.getPath('userData'), 'media-helper'), { log, onSample });
@@ -2966,8 +2968,8 @@ function start() {
     }
     displayWatcher = watchDeckDisplay({ screen, powerMonitor: power.subscriber('deck-display'), select: deckDisplay, restore: restoreDeck,
       missing: () => {
-        if (deckReveal.active) restoreDeck(null);
-        else quitWithoutEdge();
+        if (deckReveal.active) deckReveal.update(null);
+        standbyWithoutDeck();
       } });
     disposables.add('display watcher', () => displayWatcher.stop());
   }
@@ -2997,9 +2999,6 @@ function start() {
     updateAudio();
     publishAgentProviders();
   }));
-  telemetryThresholds.start();
-  sensors.start();
-  serviceHealth.start();
   const updateForeground = guarded(log, 'Foreground check', () => {
     if (deckSession.blocked) return;
     const foreground = readForeground.context?.();
@@ -3010,16 +3009,44 @@ function start() {
       send('app-views:focus', appViews.snapshot());
     }
   });
-  let unwatch;
-  try { unwatch = watchForeground(updateForeground); }
-  catch (error) { log('Foreground notifications unavailable:',error.message); }
-  if (unwatch) disposables.add('foreground notifications',unwatch);
-  // Keep the existing cadence for layout, title, mode and playback changes inside the same window.
-  foregroundTimer = setInterval(guarded(log, 'Foreground polling', () => {
-    updateForeground();
-    if (!deckSession.blocked) pollAgentPlayback();
-  }), 300);
-  disposables.add('foreground check', () => clearInterval(foregroundTimer));
+  let unwatch, feedsTimer, monitoringActive = false;
+  function stopDeckMonitoring() {
+    monitoringActive = false;
+    unwatch?.();
+    unwatch = null;
+    clearInterval(foregroundTimer);
+    clearInterval(feedsTimer);
+    hardware?.stop();
+    sensors.stop();
+    telemetryThresholds.stop();
+    serviceHealth.stop();
+    obs.stop();
+  }
+  syncDeckMonitoring = () => {
+    const active = Boolean(win && !win.isDestroyed());
+    if (active === monitoringActive) return;
+    if (!active) {
+      stopDeckMonitoring();
+      log('Deck disconnected. Waiting for the display.');
+      return;
+    }
+    monitoringActive = true;
+    hardware?.start();
+    telemetryThresholds.start();
+    sensors.start();
+    serviceHealth.start();
+    obs.start();
+    refreshFeeds();
+    feedsTimer = setInterval(() => refreshFeeds(navigation.current.activity === 'gaming'), 60 * 1000);
+    try { unwatch = watchForeground(updateForeground); }
+    catch (error) { log('Foreground notifications unavailable:',error.message); }
+    foregroundTimer = setInterval(guarded(log, 'Foreground polling', () => {
+      updateForeground();
+      if (!deckSession.blocked) pollAgentPlayback();
+    }), 300);
+  };
+  syncDeckMonitoring();
+  disposables.add('deck polling', stopDeckMonitoring);
 }
 
 // `--preview=<png>`: render the deck offscreen with sample readings, save a screenshot and quit.
@@ -3067,7 +3094,6 @@ if (opts.preview) {
   app.whenReady().then(start).catch(failStartup);
   app.on('window-all-closed', () => {});
   app.on('second-instance', (_event, argv) => {
-    if (edgeExit) return;
     const requested = parseArgs(argv);
     if (!app.isPackaged && process.argv.includes('--live') && win && aquarium) {
       const habitat = argv.find((arg) => arg.startsWith('--show-habitat='))?.slice('--show-habitat='.length);
@@ -3086,6 +3112,7 @@ if (opts.preview) {
     }
     if (requested.enableWaylandKeyboard) void linuxDesktop?.enable?.();
     if ((requested.editor || requested.settings) && store) openEditor(requested.editor ? 'profile' : 'settings');
+    else if (store && !opts.windowed && !deckDisplay()) openEditor();
     else if (store) showDeck();
   });
   let microphoneQuit = 'idle';

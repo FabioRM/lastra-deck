@@ -277,7 +277,7 @@
       ['bandedSnail','White-lipped snail','Chiocciola dal labbro bianco','ivory','bands'],
     ],
   }, { reedFrog:3,leopardFrog:2,alpineNewt:3,paintedTurtle:2,pearlDanio:7,rainbowfish:4,
-    pandaCory:3,vampireCrab:3,emperorDragonfly:3,scarletDarter:2,riverKingfisher:2,egret:1 });
+    pandaCory:3,amano:4,beeShrimp:3,vampireCrab:3,emperorDragonfly:3,scarletDarter:2,riverKingfisher:2,egret:1 });
 
   register('alien', {
     strider: [

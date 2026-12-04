@@ -1,4 +1,5 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
+import { HABITAT_LIGHT } from './aquarium-habitat-light.mjs';
 import { waterColourShader } from './aquarium-water.mjs';
 
 export function seededRandom(seed) {
@@ -39,6 +40,8 @@ const causticShader = /* glsl */`
 
 export function waterLit(resources, uniforms, options, { grain = 'none', sway = 0, nightGlow = false, nightPattern = '', habitatBounce = false } = {}) {
   const material = resources.keep(new THREE.MeshStandardMaterial({ ...options, fog: grain !== 'sand' }));
+  material.userData.habitatFinish=nightPattern===HABITAT_LIGHT.wood?'wood':nightPattern===HABITAT_LIGHT.leaf?'leaf':
+    grain==='organic'?'skin':grain==='sand'?'sediment':grain==='coral'||grain==='sponge'?'shell':'stone';
   const image = grain === 'rock' ? uniforms.tankRockMap : grain === 'sand' ? uniforms.tankSandMap : null;
   material.customProgramCacheKey = () => `aquarium-surface-${grain}-${sway}-${Boolean(image?.value)}-${nightGlow}-${habitatBounce}-${nightPattern}`;
   const patternCoordinates = nightPattern ? 'varying vec3 tankLocal; varying vec2 tankUv;' : '';

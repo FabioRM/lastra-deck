@@ -10,6 +10,7 @@ function animalMaterial(resources, habitat) {
   const night={value:0};
   const material=resources.keep(new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,
     roughness:.74,metalness:.035}));
+  material.userData.habitatFinish='animal';
   if (habitat === 'alien') material.defines = {ALIEN_PIGMENT: 1};
   material.onBeforeCompile=(shader)=>{
     shader.uniforms.habitatGlow=night;
@@ -158,11 +159,11 @@ function animalMaterial(resources, habitat) {
 
 export function makeHabitatFauna({scene,resources,habitat,species=globalThis.LastraHabitatFauna?.SPECIES[habitat],
   stock,width,visibleWidth=(z)=>width*THREE.MathUtils.clamp((17.5-z)/17.5,.57,1.65),floorAt,random,
-  quality='balanced',channelZ,waterLevel=.38,decorations=[],staticObstacles=[],smart,onContact}) {
+  quality='balanced',channelZ,waterLevel=.38,decorations=[],staticObstacles=[],smart,onContact,foodRandom,ecology}) {
   const {material,night}=animalMaterial(resources,habitat);
   const actors=[],batches=[],pose=new THREE.Object3D();
   const supports=habitatSupports(staticObstacles,visibleWidth,floorAt);
-  const movement=habitatLocomotion({actors,random,width,visibleWidth,habitat,channelZ,waterLevel,floorAt,decorations,staticObstacles,onContact,supports,smart});
+  const movement=habitatLocomotion({actors,random,width,visibleWidth,habitat,channelZ,waterLevel,floorAt,decorations,staticObstacles,onContact,foodRandom,supports,smart,ecology});
   const total=Object.values(stock).reduce((sum,n)=>sum+(Number.isInteger(n) && n>0?n:0),0);
   // Stratify the initial population across the panorama; species still share the full territory.
   const territories=Array.from({length:total},(_,i)=>(i+.12+random()*.76)/total);
@@ -229,7 +230,7 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
     const w0=.5*(1-blend)**2,w2=.5*blend*blend,w1=1-w0-w2;
     for(const a of actors) {
       const x=w0*a.olderX+w1*a.oldX+w2*a.x,z=w0*a.olderZ+w1*a.oldZ+w2*a.z;
-      const yaw=lerp(a.oldYaw,a.heading,blend),pitch=lerp(a.oldPitch,a.pitch,blend);
+      const yaw=a.oldYaw+blend*Math.atan2(Math.sin(a.heading-a.oldYaw),Math.cos(a.heading-a.oldYaw)),pitch=lerp(a.oldPitch,a.pitch,blend);
       pose.position.set(x,w0*a.olderY+w1*a.oldY+w2*a.y,z);
       a.renderPosition.copy(pose.position);
       if(a.lightPosition) a.lightPosition.set(x,pose.position.y+.32*a.scale,z);
@@ -256,5 +257,5 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
     }
   }
   update(0,0,1,0);
-  return {update,emitters,receivers,meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract};
+  return {update,emitters,receivers,food:movement.food,meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract};
 }

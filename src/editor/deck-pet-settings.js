@@ -6,7 +6,7 @@
   const { SPECIES, HABITATS, NAME_LIMIT } = window.LastraPet;
   const byId = (id) => document.getElementById(id);
   const form = byId('pet-preferences');
-  const { habitat, species, petName, motion } = form.elements;
+  const { habitat, species, petName, motion, textures } = form.elements;
   const characterPreview = byId('pet-character-preview');
   const habitatPreview = byId('pet-habitat-preview');
   const status = byId('pet-settings-status');
@@ -70,6 +70,7 @@
       habitat.value = preferences.habitat;
       petName.value = preferences.name;
       motion.checked = preferences.motion;
+      textures.checked = preferences.textures;
     }
     renderPreviews();
     status.textContent = t(petMessage);
@@ -99,7 +100,7 @@
     form.inert = true;
     petMessage = status.textContent = '';
     try {
-      preferences = await api.setDeckPet({ species: species.value, habitat: habitat.value, name: petName.value, motion: motion.checked });
+      preferences = await api.setDeckPet({ species: species.value, habitat: habitat.value, name: petName.value, motion: motion.checked, textures: textures.checked });
       petMessage = 'Pet settings saved.';
       status.classList.remove('error');
     } catch {

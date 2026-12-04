@@ -41,16 +41,18 @@ export function habitatSupports(meshes, visibleWidth, floorAt) {
 const climbers=new Set(['dayGecko','crestedGecko','leafGecko','electricGecko','greenAnole','treeSnail',
   'treeBoa','greenPython','tokay','greenIguana','eyelashViper','pinkToe','leafInsect','twigInsect']);
 
-export function findHabitatSupport(actor,paths,habitat,available) {
+export function findHabitatSupport(actor,paths,habitat,available,waterLevel=.38) {
   const {form,id}=actor.info;
   const canPerch=actor.info.group==='birds' && form!=='wader' && form!=='hummingbird';
-  const onRock=habitat==='terrarium' && ['agama','gecko','iguana','tortoise'].includes(form);
+  const frog=habitat==='paludarium' && form==='frog';
+  const onRock=frog || habitat==='terrarium' && ['agama','gecko','iguana','tortoise'].includes(form);
   const onWood=form==='chameleon' || form==='monkey' || climbers.has(id);
-  if(!(canPerch || onRock || onWood) || actor.index%2===1) return null;
+  if(!(canPerch || onRock || onWood) || (!frog && actor.index%2===1)) return null;
   let best=null, nearest=Infinity;
   for(const path of paths) {
     if(path.taken || (!canPerch && path.kind!==(onRock?'rock':'wood')) ||
       path.length<Math.max(.8,actor.halfX*(canPerch?.72:1.55))) continue;
+    if(frog && path.points.some(p=>p.y<waterLevel+.06)) continue;
     if(canPerch && path.kind==='rock' && habitat!=='terrarium') continue;
     const p=path.center, distance=Math.hypot(actor.x-p.x,actor.z-p.z);
     if(distance<nearest && available(p)) {nearest=distance;best=path;}

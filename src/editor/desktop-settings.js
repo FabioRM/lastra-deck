@@ -10,6 +10,18 @@
   const tabs = [...document.querySelectorAll('[data-desktop-tab]')];
   const sections = [...settings.querySelectorAll('[data-settings-section]')];
   const panels = [...settings.querySelectorAll('[data-settings-panel]')];
+  const categorySelect = byId('settings-compact-category');
+  function populateCategorySelect() {
+    categorySelect.replaceChildren(...[...byId('settings-category-list').children].map(group => {
+      const options = document.createElement('optgroup');
+      options.label = group.querySelector('.settings-nav-label').textContent;
+      for (const button of group.querySelectorAll('[data-settings-section]')) {
+        options.append(new Option(button.textContent, button.dataset.settingsSection));
+      }
+      return options;
+    }));
+    categorySelect.value = selected;
+  }
   const searchForm = byId('settings-search-form');
   const search = byId('settings-search');
   const jump = byId('settings-jump');
@@ -69,8 +81,7 @@
     'deck-shortcut-settings': [['Global keyboard shortcuts', 'global-shortcuts-heading', 'hotkeys keybind ctrl tasti rapidi scorciatoie combinazioni']],
     'pet-settings': [['Deck pet', 'pet-settings-heading', 'tamagotchi animal habitat name motion character preview story animale ambiente nome animazioni personaggio anteprima storia']],
     'aquarium-settings': [
-      ['Saved configurations', 'habitat-configurations', 'save load library salva carica configurazioni'],
-      ['Habitat preview', 'aquarium-preview-heading', 'preview desktop simulate feeding xeneon anteprima simulazione mangime'],
+      ['Saved configurations', 'habitat-library-title', 'save load library salva carica configurazioni'],
       ['Habitat preset', 'aquarium-preset-heading', 'gallery images preset defaults galleria immagini predefiniti'],
       ['Aquascape', 'aquarium-layout-heading', 'aquarium reef kelp plants sand acqua acquario coralli piante sabbia'],
       ['Reef growth', 'aquarium-growth-heading', 'seaweed macroalgae coral sponges alghe coralli spugne densità'],
@@ -273,6 +284,7 @@
   function updateVisibility() {
     waitingForHeading?.disconnect();
     const searching = search.value.trim() !== '';
+    categorySelect.value = selected;
     results.hidden = !searching;
     for (const control of sections) {
       if (!searching && control.dataset.settingsSection === selected) control.setAttribute('aria-current', 'true');
@@ -286,7 +298,7 @@
     const curated = (options[panel.id] ?? []).filter(([, target]) => !byId(target) || panel.contains(byId(target)));
     const targets = new Set(curated.map(([, target]) => target));
     const headings = [...panel.querySelectorAll('h3[id], h4[id]')].filter((heading) => !targets.has(heading.id)
-      && heading.tabIndex === -1 && heading.hasAttribute('tabindex'));
+      && heading.tabIndex === -1 && heading.hasAttribute('tabindex') && !heading.closest('#aquarium-preview[hidden]'));
     return [...curated, ...headings.map((heading) => [heading.textContent.trim(), heading.id, ''])];
   }
 
@@ -341,6 +353,7 @@
     const found = panel.contains(byId(target)) ? byId(target) : null;
     const fallback = byId(panel.getAttribute('aria-labelledby'));
     const focus = (heading) => {
+      heading.dispatchEvent(new Event('settings:reveal', { bubbles: true }));
       for (let details = heading.closest('details:not([open])'); details; details = details.parentElement.closest('details:not([open])')) {
         details.open = true;
       }
@@ -434,6 +447,8 @@
     showTab(name);
     if (name === 'about') focusHeading(about);
   });
+  populateCategorySelect();
+  categorySelect.addEventListener('change', () => showSection(categorySelect.value));
   for (const control of sections) control.addEventListener('click', () => showSection(control.dataset.settingsSection));
   for (const button of about.querySelectorAll('[data-settings-destination]')) button.addEventListener('click', () => {
     showTab('settings', false);
@@ -477,6 +492,7 @@
     search.select();
   });
   document.addEventListener('lastra-language', () => {
+    populateCategorySelect();
     if (!results.hidden) showSearch();
     else updateJump();
   });
@@ -505,6 +521,7 @@
     showTab(name === 'profile' || name === 'about' ? name : 'settings');
     if (name === 'about') focusHeading(about);
     if (name === 'updates') {
+      byId('desktop-updates').dispatchEvent(new Event('settings:reveal', { bubbles: true }));
       byId('desktop-updates-heading').focus({ preventScroll: true });
       byId('desktop-updates').scrollIntoView({ block: 'nearest' });
     }

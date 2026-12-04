@@ -115,3 +115,40 @@ test('a resident turtle gets around a full-height reef pillar without crossing i
   }
   assert.ok(passed,'turtle stayed on the near side of the pillar');
 });
+
+test('resident and visiting turtles backtrack through the opening of a three-sided reef', async (t) => {
+  const THREE=await import('three');
+  const {aquariumObstacles}=await import('../src/renderer/aquarium-obstacles.mjs');
+  const {aquariumResources,seededRandom}=await import('../src/renderer/aquarium-materials.mjs');
+  const {makeTurtles}=await import('../src/renderer/aquarium-turtles.mjs');
+  for(const mode of ['resident','frequent']) {
+    const scene=new THREE.Scene(), resources=aquariumResources(), obstacles=aquariumObstacles(), visitors=[];
+    t.after(()=>resources.dispose());
+    const tour=makeTurtles(scene,resources,{tankTime:{value:0}},{stock:{greenTurtle:1},turtleVisits:mode},
+      seededRandom(15),()=>12,{visitors,obstacles});
+    const turtle=visitors[0];
+    const start=mode==='resident'?0:11.3;
+    tour(start,1);
+    const origin=turtle.node.position.clone(), previous=origin.clone();
+    for(const [x,z,width,depth] of [[-.8,-2.62,6.8,.4],[-.8,2.62,6.8,.4],[2.65,0,.4,5.6]]) {
+      const wall=new THREE.Mesh(resources.keep(new THREE.BoxGeometry(width,16,depth)),resources.keep(new THREE.MeshBasicMaterial()));
+      wall.position.set(origin.x+x,4,origin.z+z);
+      obstacles.add(wall);
+    }
+    let retreated=false,passed=false,yaw=turtle.node.rotation.y;
+    for(let i=1;i<=1800 && !passed;i++) {
+      tour(start+i/30,1);
+      assert.ok(turtle.node.visible,mode+' vanished inside the tank');
+      const {center,bounds}=turtle.contact;
+      assert.ok(obstacles.clear(center,center,bounds.x,bounds.y,bounds.z));
+      assert.ok(previous.distanceTo(turtle.node.position)<.22,mode+' jumped');
+      const turn=turtle.node.rotation.y-yaw;
+      assert.ok(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))<.06,mode+' snapped to the tour heading');
+      yaw=turtle.node.rotation.y;
+      previous.copy(turtle.node.position);
+      if(previous.x<origin.x-4) retreated=true;
+      if(retreated && previous.x>origin.x+3) passed=true;
+    }
+    assert.ok(passed,mode+' turtle could not leave the pocket and resume its pass');
+  }
+});

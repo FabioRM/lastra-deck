@@ -79,6 +79,9 @@
       ['horsetail','Water horsetail','Equiseto acquatico','cane','#547d48','#b0aa64',1.33],
       ['sedge','Tufted sedge','Carice cespitosa','grass','#88a253','#bcba67',1.05],
       ['arrowhead','Broadleaf arrowhead','Sagittaria','aroid','#638655','#d7d99d',1.12],
+      ['fanwort','Fine-leaved fanwort','Cabomba a foglia fine','whorl','#73983f','#9da962',1.25],
+      ['ludwigia','Red creeping primrose-willow','Ludwigia rossa','pairedStem','#947153','#c47c56',1.2],
+      ['vallisneria','Spiral tape grass','Vallisneria a spirale','ribbon','#739a49','#99af63',1.6],
       ['waterMint','Water mint','Menta acquatica','wildflower','#668d5a','#c296bc',.85],
       ['pickerel','Pickerelweed','Pontederia','iris','#588e69','#9b8bea',1.0],
     ], [
@@ -154,6 +157,14 @@
       ['clayLick','Mineral lick','Deposito di sali minerali','mesa','#aa7757','#c4936d',1.03],
     ], [['buttress',-77,64,140,17],['liana',52,69,125,15],['brackets',43,29,100,-13]]),
   };
+  // Keep the dry-climate specimens selectable in existing custom layouts.
+  for (const id of ['buttonFern','selaginella','fittonia','birdsNest','begonia']) {
+    const { vivarium, terrarium }=SCENERY;
+    const label=vivarium.plants[id];
+    terrarium.plants[id]=label;
+    terrarium.plantModels[id]=vivarium.plantModels[id];
+    terrarium.italian[label]=vivarium.italian[label];
+  }
   globalThis.LastraHabitatScenery = SCENERY;
   if (typeof module === 'object') module.exports = SCENERY;
 }

@@ -83,6 +83,7 @@ export function makeWaterBackdrop(scene, resources, uniforms, profile) {
       }
     `,
   }));
+  material.userData.habitatFinish='cloud';
   const backdrop = new THREE.Mesh(geometry, material);
   backdrop.renderOrder = -100;
   backdrop.frustumCulled = false;
@@ -157,6 +158,7 @@ export function makeWaterSurface(scene,resources,uniforms,waterline) {
       }
     `,
   }));
+  material.userData.habitatFinish='water';
   const surface = new THREE.Mesh(geometry,material);
   surface.renderOrder=5;
   scene.add(surface);

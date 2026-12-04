@@ -35,11 +35,11 @@ The deck comes with 14 themes and five quick looks. [Deck look](docs/deck-look.m
 
 ## Getting started
 
-Download Lastra 2.2.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v2.2.0/Lastra-Setup-2.2.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v2.2.0/Lastra-2.2.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v2.2.0/Lastra-2.2.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v2.2.0)
+Download Lastra 2.3.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v2.3.0/Lastra-Setup-2.3.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v2.3.0/Lastra-2.3.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v2.3.0/Lastra-2.3.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v2.3.0)
 
 Set the XENEON EDGE to **Extend these displays** in Windows Display settings. The panel runs at 2560 × 720 in landscape and 720 × 2560 in portrait.
 
-**Install the app.** Run `Lastra-Setup-2.2.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
+**Install the app.** Run `Lastra-Setup-2.3.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
 
 **Run from source.** Install **Node.js 22.12.0 or later**, as required by the Electron installer, then run these commands from the project directory. Source runs never check for updates. To build the installer yourself, see [Releasing](docs/releasing.md).
 
@@ -48,11 +48,11 @@ npm ci
 npm start
 ```
 
-Lastra looks for the XENEON EDGE among the displays detected by Windows. The deck opens in a borderless, always-on-top window with activation disabled. If the Edge is absent at startup or disconnected during use, Lastra closes along with any hardware monitoring it started. In **Settings → Display → Deck display**, choose a monitor to remember it across restarts. `npm start -- --display=<id>` overrides the choice at startup. `npm run dev` opens a diagnostics window even when the Edge is absent.
+Lastra looks for the XENEON EDGE among the displays detected by Windows. The deck opens in a borderless, always-on-top window with activation disabled. In **Settings → Display → Deck display**, choose a monitor to remember it across restarts. `npm start -- --display=<id>` overrides the choice at startup. `npm run dev` opens a diagnostics window even when the Edge is absent.
 
-Click the Lastra icon in the Windows notification area to open desktop Settings. Press **Ctrl+F** there to search for an option by name and jump to its section. In **Settings → General** you can set the interface language, export your configuration, and enable **Start with Windows**. If the Edge is disconnected when you sign in, Lastra exits. Connect it and start Lastra manually.
+Click the Lastra icon in the Windows notification area to open desktop Settings. Press **Ctrl+F** there to search for an option by name and jump to its section. In **Settings → General** you can set the interface language, export your configuration, and enable **Start with Windows**. When the Edge is disconnected, Lastra waits in the notification area with deck rendering and hardware polling stopped. Settings remain available, including a local preview in Habitats. Reconnecting the Edge restores the deck automatically.
 
-When Windows changes the display layout, rotates the screen, or wakes from sleep, Lastra rechecks the display after a short delay and puts the deck back without taking focus. A brief interruption while Windows detects the Edge can recover in the same window. If Lastra has already exited after a disconnect, reconnect the Edge and start Lastra again.
+When Windows changes the display layout, rotates the screen, or wakes from sleep, Lastra rechecks the display after a short delay and puts the deck back without taking focus. A brief interruption while Windows detects the Edge can recover in the same window.
 
 Lastra opens **Dashboard** on first launch. The switch in the top-right corner cycles through **Deck Keys → Dashboard → Stats → Feeds**. Dashboard, Stats, and Feeds keep the clock and date in the top-left corner. Deck Keys leaves that corner to the page title. Later launches restore the last manually opened view, selected deck page, and page lock.
 
@@ -91,11 +91,11 @@ In **Settings → Habitats**, start with a reef, kelp forest, sunken wreck, or o
 
 Choose **Settings → Habitats → Environment** to display an aquarium, terrarium, vivarium, paludarium, alien planet or rainforest in the same deck view. Each habitat remembers its own animals, plants and decorations. Changes appear live on the XENEON EDGE. Use **Day** and **Night** to check light and shadow, or **Regenerate all environments** to try new scenery. Touch the scene to attract land-habitat animals or feed the aquarium.
 
-Enable **Smart animal behaviour** to watch animals react to nearby residents and cover. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 2.2.0](https://fabiorm.github.io/lastra-deck/changelog.html#v2-2-0)
+Enable **Smart animal behaviour** to watch animals react to nearby residents and cover. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 2.3.0](https://fabiorm.github.io/lastra-deck/changelog.html#v2-3-0)
 
 Animation pauses when you switch views or the idle cover appears. [Watch the aquarium and feeding demos](https://fabiorm.github.io/lastra-deck/#aquarium)
 
-Open **Settings → Habitats** to try your changes on the desktop. The 3D preview stays visible while you scroll the controls. Start with `npm run dev -- --settings` when the XENEON EDGE is disconnected. Use **Feed the aquarium** to try feeding, then open **Saved configurations** to save, load or delete a named setup. Deleting the saved copy keeps the habitat on the panel.
+Open **Settings → Habitats** to edit the environment live on the XENEON EDGE. When the panel is disconnected, the editor shows an interactive local preview. Choose **Save** or press **Ctrl+S** to keep the current setup. Open **Saved configurations** to choose a name, load a setup, or delete it. Deleting the saved copy keeps the habitat on the panel.
 
 The Aquarium settings include snapshots of the habitats and visual examples beside the sliders. Drag a decoration on the overhead map or in the 3D preview. Both views update as you move it. Drag the water to orbit the tank, scroll or use **−** and **+** to zoom, and choose **Reset view** to return to the front.
 

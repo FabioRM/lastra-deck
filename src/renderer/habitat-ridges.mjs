@@ -33,6 +33,7 @@ export function habitatRidge(scene,resources,{width,z,height,depth,opening,color
   geometry.setIndex(indices);geometry.computeVertexNormals();
   const material=resources.keep(new THREE.MeshStandardMaterial({vertexColors:true,
     roughness:.92,metalness:0,flatShading:true,side:THREE.DoubleSide}));
+  material.userData.habitatFinish='stone';
   const ridge=new THREE.Mesh(geometry,material);
   ridge.castShadow=true;
   ridge.receiveShadow=true;

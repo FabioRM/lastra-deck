@@ -46,6 +46,60 @@ export function erodedStone(kind='boulder') {
   });
 }
 
+// A cushion of short, branching shoots. The silhouette stays porous without an alpha map.
+export function mossGeometry() {
+  const pos=[], colours=[], uv=[], indices=[];
+  for(let i=0;i<56;i++) {
+    const a=i*2.39996, radius=Math.sqrt((i+.5)/56);
+    const x=Math.cos(a)*radius, z=Math.sin(a)*radius*.84;
+    const h=(.13+.20*(1-radius*radius))*(.8+.2*Math.cos(i*1.41));
+    for(let j=0;j<3;j++) {
+      const yaw=a+j*2.08, dx=Math.sin(yaw), dz=Math.cos(yaw);
+      const y=h*j*.18, spread=.07+.085*(1-j/3);
+      const bx=x+.06*j*dx, bz=z+.06*j*dz, start=pos.length/3;
+      pos.push(bx,y,bz, bx+.048*dz+spread*.55*dx,y+h*.38,bz-.048*dx+spread*.55*dz,
+        bx-.048*dz+spread*.55*dx,y+h*.38,bz+.048*dx+spread*.55*dz, bx+spread*dx,y+h*.77,bz+spread*dz);
+      colours.push(.40,.49,.32,.80,.89,.60,.69,.79,.51,1.08,1.06,.78);
+      uv.push(.5,0,1,.44,0,.44,.5,1);
+      indices.push(start,start+2,start+1,start+1,start+2,start+3);
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colours,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(indices);geo.computeVertexNormals();
+  return geo;
+}
+
+// Creeping aquatic stems with paired, rounded leaves. One reusable clump covers
+// the foreground in small patches without the triangular outline of a grass blade.
+export function carpetGeometry() {
+  const pos=[], colours=[], uv=[], indices=[];
+  for(let stem=0; stem<19; stem++) {
+    const yaw=stem*2.39996, reach=.43+.53*Math.abs(Math.sin(stem*2.11));
+    for(let n=1;n<6;n++) for (const sign of [-1,1]) {
+      const along=n/5*reach, side=sign*(.049+.04*n/5);
+      const x=Math.sin(yaw)*along+Math.cos(yaw)*side, z=Math.cos(yaw)*along-Math.sin(yaw)*side;
+      const base=pos.length/3, a=yaw+sign*.94, dx=Math.sin(a), dz=Math.cos(a);
+      const length=.095+.062*Math.abs(Math.cos(stem+n)), width=.47*length, y=.025+.068*(1-along);
+      pos.push(x,y,z, x+dx*length*.52+dz*width,y+.054,z+dz*length*.52-dx*width,
+        x+dx*length*.52-dz*width,y+.046,z+dz*length*.52+dx*width,
+        x+dx*length*.96+dz*width*.58,y+.085,z+dz*length*.96-dx*width*.58,
+        x+dx*length*.96-dz*width*.58,y+.077,z+dz*length*.96+dx*width*.58);
+      colours.push(.48,.62,.34,.86,.92,.62,.79,.87,.61,1.05,1,.71,.97,.94,.65);
+      uv.push(.5,0,1,.5,0,.5,.75,1,.25,1);
+      indices.push(base,base+2,base+1,base+1,base+2,base+3,base+2,base+4,base+3);
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colours,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(indices);geo.computeVertexNormals();
+  return geo;
+}
+
 export function woodGeometry(kind) {
   const hollow=kind==='tube',buttress=kind==='buttress',twig=kind==='twig',long=kind==='stem';
   const sides=twig?6:buttress?17:18,levels=twig?3:12;
@@ -109,6 +163,19 @@ export function bractGeometry() {
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
   geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   geometry.setIndex(indices);geometry.computeVertexNormals();return geometry;
+}
+
+// A bowed leaf cluster for epiphytes rooted in wood or rock. The photo alpha
+// supplies the fine leaf edges and gaps. Its solid fallback is a modelled fern.
+export function epiphyteGeometry() {
+  const geo=new THREE.PlaneGeometry(1.38,1.26,6,6);
+  const pos=geo.attributes.position;
+  for(let i=0;i<pos.count;i++) {
+    const x=pos.getX(i), y=pos.getY(i)+.63;
+    pos.setXYZ(i,x,y,.20*Math.cos(x*2.7)*Math.sin(y*2.2)+.18*y*y);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 // Three non-coplanar sprays produce a porous crown from any camera direction. Each cell has

@@ -6,15 +6,21 @@ import { colonyLightMap } from './aquarium-colony-light.mjs';
 import { habitatRidge } from './habitat-ridges.mjs';
 import { habitatForms, objectModel, plantModel } from './habitat-forms.mjs';
 
+import { plantPaludarium, paludariumChannel, paludariumFloor } from './habitat-paludarium.mjs';
+
+import { cascadeWaves, poolMirror } from './paludarium-water.mjs';
+import { paludariumPlants } from './paludarium-ecology.mjs';
+import { growGarden } from './habitat-garden.mjs';
+
 const catalog = globalThis.LastraHabitatScenery;
 const TAU = Math.PI*2;
 const PALETTES = {
-  terrarium:{soil:'#c79260', gravel:'#987956', rock:'#ac7656', stripe:'#ce936a', foliage:'#767e54',
-    zenith:'#679dc0',horizon:'#e3c69d',hill:'#ad8669',night:'#172944',mist:'#283348',fog:.019},
+  terrarium:{soil:'#455237', gravel:'#555038', rock:'#59664e', stripe:'#798367', foliage:'#698647',
+    zenith:'#657959',horizon:'#536847',hill:'#455c3c',night:'#172944',mist:'#283348',fog:.019},
   vivarium:{soil:'#535b3d', gravel:'#67583e', rock:'#666954', stripe:'#838865', foliage:'#617b3d',
     zenith:'#578572',horizon:'#b0bd94',hill:'#617d6b',night:'#162e38',mist:'#213c41',fog:.029},
-  paludarium:{soil:'#837146', gravel:'#89765b', rock:'#6d7261', stripe:'#a3a383', foliage:'#546f47',
-    zenith:'#68a6b0',horizon:'#c5d5bb',hill:'#809988',night:'#162d46',mist:'#263e49',fog:.022},
+  paludarium:{soil:'#39382e', gravel:'#5a6250', rock:'#474c43', stripe:'#72806a', foliage:'#528335',
+    zenith:'#718769',horizon:'#546746',hill:'#354733',night:'#162d46',mist:'#263e49',fog:.022},
   alien:{soil:'#97747f', gravel:'#89718c', rock:'#675977', stripe:'#a28d9b', foliage:'#6d6483',
     zenith:'#655aa3',horizon:'#e6ae9c',hill:'#89758e',night:'#201d43',mist:'#382e50',fog:.021},
   rainforest:{soil:'#414d32', gravel:'#5a5336', rock:'#536457', stripe:'#869470', foliage:'#28633d',
@@ -22,19 +28,14 @@ const PALETTES = {
 };
 
 export const HABITAT_WATER_LEVEL=.38;
-export function habitatChannelZ(x) {
-  return .10+2.55*Math.sin(x*.13)+1.2*Math.sin(x*.24+.65);
-}
+export { paludariumChannel as habitatChannelZ };
 
 export function groundFunction(id) {
+  if(id==='paludarium') return paludariumFloor;
   return (x,z)=>{
     const near=.14*Math.sin(x*.38+z*.31)+.17*Math.cos(z*.57-x*.13)+.061*Math.sin(x*1.63+z*.72);
     const distant=Math.min(3.35,Math.max(0,(-z-10)*.094));
     const slope=.36*Math.sin(.11*x+.15*z)+.27*Math.cos(.20*z-.072*x)+.12*Math.sin(.85*x-.18*z);
-    if(id==='paludarium') {
-      const bank=THREE.MathUtils.smoothstep(Math.abs(z-habitatChannelZ(x)),2.35,4.52);
-      return -.84+1.72*bank+near*(.42+.58*bank)+distant;
-    }
     if(id==='terrarium')return -.04+distant+near+slope+.23*Math.sin(z*.41+.60*Math.sin(x*.23))+.029*Math.cos(z*4.8+.8*Math.sin(x*.62));
     if(id==='alien')return .08+distant+near+slope+.28*Math.sin(x*.31-z*.25)+.19*Math.sin(x*.19+2.2*Math.cos(z*.21));
     return .02+distant+near+slope*.58+.12*Math.sin(x*.21)*Math.cos(z*.46);
@@ -47,7 +48,7 @@ function makeGround(scene, resources, forms, environment, palette, visibleWidth,
   geometry.rotateX(-Math.PI/2).translate(0,0,-25);
   const points=geometry.attributes.position;
   const colors=[], tint=new THREE.Color(),soil=new THREE.Color(palette.soil),edged=new THREE.Color(palette.gravel);
-  const creekbed=new THREE.Color('#746e54'), greenery=new THREE.Color(palette.foliage);
+  const creekbed=new THREE.Color('#484a3b'), greenery=new THREE.Color(palette.foliage);
   for(let i=0;i<points.count;i++){
     const x=points.getX(i),z=points.getZ(i),h=floorAt(x,z);
     points.setY(i,h);
@@ -67,7 +68,7 @@ function makeGround(scene, resources, forms, environment, palette, visibleWidth,
 }
 
 function atmosphere(scene,resources,uniforms,palette,id) {
-  const day={value:.8},twilight={value:0},exposure={value:1};
+  const day={value:.8},twilight={value:0},exposure=uniforms.habitatExposure;
   const color=(key)=>({value:new THREE.Color(palette[key])});
   const material=resources.keep(new THREE.ShaderMaterial({
     side:THREE.BackSide,depthWrite:false,depthTest:false,
@@ -122,6 +123,7 @@ function atmosphere(scene,resources,uniforms,palette,id) {
         #include <colorspace_fragment>
       }`,
   }));
+  material.userData.habitatFinish='cloud';
   const sky=new THREE.Mesh(resources.keep(new THREE.SphereGeometry(80,44,21)),material);
   sky.renderOrder=-10;
   sky.frustumCulled=false;
@@ -136,26 +138,31 @@ function atmosphere(scene,resources,uniforms,palette,id) {
   };
 }
 
-function creek(scene,resources,uniforms,visibleWidth,floorAt) {
+function creek(scene,resources,uniforms,visibleWidth,floorAt,quality) {
   const reach=Math.max(43,visibleWidth(-18)*1.46);
-  const geometry=resources.keep(new THREE.PlaneGeometry(reach*2,11.3,140,21));
+  const geometry=resources.keep(new THREE.PlaneGeometry(reach*2,1,140,21));
   geometry.rotateX(-Math.PI/2);
   const points=geometry.attributes.position;
   const depth=[];
   for(let i=0;i<points.count;i++){
-    const x=points.getX(i),z=points.getZ(i)+habitatChannelZ(x);
+    const x=points.getX(i),back=paludariumChannel(x)-4.5;
+    const z=THREE.MathUtils.lerp(back,7.2,points.getZ(i)+.5);
     depth.push(Math.max(0,HABITAT_WATER_LEVEL-floorAt(x,z)));
     points.setXYZ(i,x,HABITAT_WATER_LEVEL,z);
   }
   geometry.setAttribute('streamDepth',new THREE.Float32BufferAttribute(depth,1));
   const material=resources.keep(new THREE.MeshPhysicalMaterial({
-    color:'#245b54',metalness:0,roughness:.36,transparent:true,opacity:.55,depthWrite:false,
-    clearcoat:.23,clearcoatRoughness:.24,side:THREE.DoubleSide,
+    color:'#97afa8',metalness:0,roughness:.16,transparent:true,depthWrite:false,forceSinglePass:true,
+    clearcoat:.15,clearcoatRoughness:.12,side:THREE.DoubleSide,
   }));
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
-    shader.vertexShader='attribute float streamDepth; varying float creekDepth; varying vec2 creekCoord;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncreekCoord=position.xz;creekDepth=streamDepth;');
-    shader.fragmentShader='varying vec2 creekCoord; varying float creekDepth;\nuniform float habitatTime,habitatDay; uniform vec4 habitatContacts[6];\n'+shader.fragmentShader
+    shader.vertexShader = cascadeWaves + 'attribute float streamDepth; varying float creekDepth; varying vec2 creekCoord;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        creekCoord=position.xz;
+        creekDepth=streamDepth;
+        transformed.y+=cascadeWave(creekCoord).x*smoothstep(0.,.28,creekDepth);`);
+    shader.fragmentShader=cascadeWaves+'varying vec2 creekCoord; varying float creekDepth;\nuniform float habitatDay,habitatWaterLevel; uniform vec4 habitatContacts[6]; uniform sampler2D poolMirrorMap; uniform mat4 poolMirrorProjection;\n'+shader.fragmentShader
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         vec2 p=creekCoord;
         float meander=sin(p.x*.61+p.y*.41+habitatTime*.23)+cos(p.x*.29-p.y*.68);
@@ -170,25 +177,74 @@ function creek(scene,resources,uniforms,visibleWidth,floorAt) {
           if(age<1.15 && abs(habitatContacts[i].y-.38)<.65)
             slope+=offset/max(.05,r)*.15*sin(18.*rim)*exp(-9.*rim*rim-2.7*age);
         }
+        vec2 impact = p - habitatCascade;
+        vec3 wave = cascadeWave(p) * smoothstep(0.,.28,creekDepth);
+        slope += wave.yz;
+        float foam = 0.;
+        if(dot(impact,impact)<12.) {
+          // Bubbles drift out from the landing zone and break up along the current.
+          vec2 wake = impact - vec2(.05,.35);
+          float distanceToJet = length(wake*vec2(.90,1.53));
+          float eddy = sin(wake.x*7.7 + 1.8*sin(wake.y*6.-habitatTime*2.7));
+          float churn = .5+.5*sin(distanceToJet*17.-habitatTime*6.2 + 1.7*eddy);
+          float foamMask = 1.-smoothstep(.15,1.25,distanceToJet+.12*eddy);
+          foam = fallStrength * foamMask * (.13+.72*churn) * smoothstep(.02,.24,creekDepth);
+          slope += fallStrength * foamMask * vec2(.12*eddy,.16*(churn-.5));
+        }
         vec3 nWorld=normalize(vec3(-slope.x,1.,-slope.y));
         normal=normalize((viewMatrix*vec4(nWorld,0.)).xyz);
-        vec3 eye=normalize(cameraPosition-vec3(p.x,.38,p.y));
-        float fresnel=.026+.79*pow(1.-clamp(dot(nWorld,eye),0.,1.),4.5);
-        float column=1.-exp(-creekDepth*1.63);
-        diffuseColor.a=clamp(.065+.35*column+.46*fresnel,.05,.80);
-        diffuseColor.rgb*=mix(vec3(1.31,1.08,.82),vec3(.50,.83,.94),column);`)
-      .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-        vec3 reflected=reflect(-eye,nWorld);
-        vec3 env=mix(vec3(.15,.24,.21),vec3(.39,.60,.69),smoothstep(-.04,.60,reflected.y));
-        float elevation=.075+.49*habitatDay;
-        float reach=sqrt(1.-elevation*elevation);
-        vec3 sunDirection=vec3(reach*sin(-.62),elevation,-reach*cos(-.62));
-        float sunlight=smoothstep(.973,.998,dot(reflected,sunDirection));
-        totalEmissiveRadiance+=(env*fresnel*.87+sunlight*vec3(.39,.33,.23))*(.063+habitatDay*.937);`);
+        vec3 eye=normalize(cameraPosition-vec3(p.x,habitatWaterLevel+wave.x,p.y));
+        float facing=clamp(dot(nWorld,eye),0.,1.);
+        float fresnel=.02+.98*pow(1.-facing,5.);
+        float mirrorWeight=cameraPosition.y>habitatWaterLevel ? .64*fresnel*(1.-foam) : 0.;
+        float bodyWeight=.016+.034*(1.-exp(-creekDepth*.74))+foam*.72;
+        diffuseColor.a=min(.92,mirrorWeight+bodyWeight);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.87,.82),foam);
+        roughnessFactor=mix(roughnessFactor,.65,foam);`)
+      .replace('#include <opaque_fragment>',`
+        vec3 deflection=reflect(-eye,nWorld)-reflect(-eye,vec3(0.,1.,0.));
+        vec4 mirrorPoint=poolMirrorProjection*vec4(p.x,habitatWaterLevel+wave.x,p.y,1.);
+        mirrorPoint+=poolMirrorProjection*vec4(deflection*2.15,0.);
+        vec2 uv=clamp(.5+.5*mirrorPoint.xy/max(.001,mirrorPoint.w),.001,.999);
+        vec3 bank=texture2D(poolMirrorMap,uv).rgb;
+        outgoingLight=mix(outgoingLight,bank,mirrorWeight/max(.001,mirrorWeight+bodyWeight));
+        #include <opaque_fragment>`);
   };
+  material.userData.habitatFinish='water';
   const water=new THREE.Mesh(geometry,material);
   water.renderOrder=2;
   scene.add(water);
+
+  // The cut face is part of the water volume, so its meniscus follows the surface
+  // when the user orbits the scene. The small depth tint keeps the fish legible.
+  const glass=resources.keep(new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,uniforms,
+    vertexShader:`
+      varying vec3 waterPoint;
+      void main(){
+        waterPoint=(modelMatrix*vec4(position,1.)).xyz;
+        gl_Position=projectionMatrix*viewMatrix*vec4(waterPoint,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 waterPoint;
+      uniform float habitatTime,habitatDay,habitatWaterLevel,habitatExposure;
+      void main(){
+        float wave=.007*sin(waterPoint.x*2.37+habitatTime*.83)+.003*sin(waterPoint.x*5.-habitatTime);
+        float depth=habitatWaterLevel-waterPoint.y+wave;
+        if(depth<0.) discard;
+        float contact=1.-smoothstep(.006,.026,depth);
+        float glint=.5+.5*sin(waterPoint.x*1.8+.7*sin(waterPoint.x*.8)+habitatTime*.47);
+        vec3 colour=mix(vec3(.016,.095,.086),vec3(.39,.54,.33),contact)*(.15+.85*habitatDay)*habitatExposure;
+        gl_FragColor=vec4(colour,.012+.062*smoothstep(0.,3.8,depth)+contact*(.15+.18*glint));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  }));
+  const front=new THREE.Mesh(resources.keep(new THREE.PlaneGeometry(reach*2,8)),glass);
+  front.position.set(0,HABITAT_WATER_LEVEL+.011-4,7.2);
+  front.renderOrder=3;
+  scene.add(front);
+  return poolMirror(resources,uniforms,water,front,quality);
 }
 
 function groundShadows(resources,uniforms,width) {
@@ -211,46 +267,43 @@ function groundShadows(resources,uniforms,width) {
   };
 }
 
-function tree(b,palette,rand,height,habit) {
-  const swamp=habit==='swamp';
-  const bark=swamp?'#7b6952':'#604c37';
-  const foot=[0,-.17,0],shoulder=[height*(rand()-.5)*.17,height*(swamp?.49:.61),-.12];
+function tree(b,palette,rand,height) {
+  const bark='#604c37';
+  const foot=[0,-.17,0],shoulder=[height*(rand()-.5)*.17,height*.61,-.12];
   const mid=[shoulder[0]*.37+.28,height*.31,.11];
-  const trunk=height*(swamp?.041:.047);
+  const trunk=height*.047;
   b.line(foot,mid,trunk*1.41,bark,'wood','buttress');
   b.line([mid[0],mid[1]-.12,mid[2]],shoulder,trunk*.93,bark,'wood','limb');
-  const crowns=swamp?5:7;
+  const crowns=7;
   for(let i=0;i<crowns;i++){
-    const a=TAU*i/crowns+rand()*.40,s=height*(swamp?.21+rand()*.16:.26+rand()*.20),h=height*(.80+rand()*.20);
+    const a=TAU*i/crowns+rand()*.40,s=height*(.26+rand()*.20),h=height*(.80+rand()*.20);
     const dx=Math.cos(a),dz=Math.sin(a),tip=[shoulder[0]+dx*s,h,shoulder[2]+dz*s];
     const elbow=[shoulder[0]+dx*s*.48,h-.17*height,shoulder[2]+dz*s*.60];
     const fork=[shoulder[0],shoulder[1]*(.77+.22*rand()),shoulder[2]];
     b.line(fork,elbow,trunk*.64,bark,'wood','limb');
     b.line(elbow,tip,trunk*.39,bark,'wood','limb');
     for(let j=0;j<3;j++){
-      const leafAngle=a+.8*(j-1),r=height*(swamp?.09:.115)*(j===1?.40:1);
+      const leafAngle=a+.8*(j-1),r=height*.115*(j===1?.40:1);
       const leafX=tip[0]+r*Math.cos(leafAngle),leafZ=tip[2]+r*Math.sin(leafAngle);
       const budY=h-rand()*height*.13;
       if(b.hasFoliage){
         const size=height*(.19+rand()*.094);
         b.line(tip,[leafX,budY,leafZ],trunk*.14,bark);
-        b.piece('spray','sprig',j===1 ? '#c1c699':swamp?'#94ad92':'#8daa77',leafX,budY-.36,leafZ,
-          size,size*(swamp?.78:.89),size,.66+a*.048,a+rand(),.23*(rand()-.5));
+        b.piece('spray','sprig',j===1 ? '#c1c699':'#8daa77',leafX,budY-.36,leafZ,
+          size,size*.89,size,.66+a*.048,a+rand(),.23*(rand()-.5));
       }else for(let k=0;k<5;k++) b.piece('heart','leaf',palette.foliage,leafX,budY,leafZ,
         height*.12,height*.18,height*.14,1.03+rand()*.31,a+k*1.21);
     }
     if (i%2===0) {
       const toe=[dx*height*.14,.015,dz*height*.14];
-      b.line([0,height*(swamp?.27:.22),0],toe,trunk*.75,bark,'wood','buttress');
-      if(habit==='forest') {
-        const mid=[tip[0]-.20,tip[1]-height*.29,tip[2]+.16];
-        const end=[mid[0]+.25,mid[1]-height*(.16+.13*rand()),mid[2]+.11];
-        b.line(tip,mid,.047,'#697147');
-        b.line(mid,end,.033,'#697147');
-        for(let l=0;l<4;l++){
-          const t=l/4,vx=mid[0]*(1-t)+end[0]*t,vy=mid[1]*(1-t)+end[1]*t,vz=mid[2]*(1-t)+end[2]*t;
-          b.piece('heart','leaf',l%2 ? '#658245':'#739252',vx,vy,vz,.28,.36,.33,1.9,l*2.4);
-        }
+      b.line([0,height*.22,0],toe,trunk*.75,bark,'wood','buttress');
+      const mid=[tip[0]-.20,tip[1]-height*.29,tip[2]+.16];
+      const end=[mid[0]+.25,mid[1]-height*(.16+.13*rand()),mid[2]+.11];
+      b.line(tip,mid,.047,'#697147');
+      b.line(mid,end,.033,'#697147');
+      for(let l=0;l<4;l++){
+        const t=l/4,vx=mid[0]*(1-t)+end[0]*t,vy=mid[1]*(1-t)+end[1]*t,vz=mid[2]*(1-t)+end[2]*t;
+        b.piece('heart','leaf',l%2 ? '#658245':'#739252',vx,vy,vz,.28,.36,.33,1.9,l*2.4);
       }
     }
   }
@@ -259,12 +312,12 @@ function tree(b,palette,rand,height,habit) {
 function forestBackdrop(scene,forms,id,palette,width,floorAt,random,density) {
   if(!density) return;
   const batch=forms.batch(scene);
-  const swamp=id==='paludarium', forest=id==='rainforest';
-  const columns=Math.ceil((forest?26:swamp?15:19)*density/100);
+  const forest=id==='rainforest';
+  const columns=Math.ceil((forest?26:19)*density/100);
   for(let row=0;row<2;row++) for(let i=0;i<columns;i++) {
     const u=(i+.18+.64*random())/columns*2.35-1.17;
-    const z=(swamp?-16:forest?-26:-19)-row*12-random()*6;
-    const x=u*width(z),h=(forest?12:swamp?6.7:8.6)*(.58+random()*.72);
+    const z=(forest?-26:-19)-row*12-random()*6;
+    const x=u*width(z),h=(forest?12:8.6)*(.58+random()*.72);
     batch.at(x,floorAt(x,z)-.1,z,1,random()*TAU);
     const lean=(random()-.5)*h*.19;
     batch.line([0,0,0],[lean,h*.76,0],h*.041,'#625749','wood','limb');
@@ -272,26 +325,26 @@ function forestBackdrop(scene,forms,id,palette,width,floorAt,random,density) {
       const a=arm*2.4+random()*.44,r=h*(.12+random()*.12);
       const tip=[lean+Math.cos(a)*r,h*(.78+random()*.24),Math.sin(a)*r];
       batch.line([lean*.72,h*.54,0],tip,h*.022,'#625749','wood','limb');
-      batch.piece('crown','canopy',palette.foliage,...tip,r*1.52,r*(swamp?.58:.76),r*1.20,.12,a);
-      if(swamp || arm===0) batch.line([0,h*.27,0],[Math.cos(a)*h*.13,0,Math.sin(a)*h*.13],h*.024,'#63574a','wood','buttress');
+      batch.piece('crown','canopy',palette.foliage,...tip,r*1.52,r*.76,r*1.20,.12,a);
+      if(arm===0) batch.line([0,h*.27,0],[Math.cos(a)*h*.13,0,Math.sin(a)*h*.13],h*.024,'#63574a','wood','buttress');
     }
   }
   batch.finish();
 }
 
-function gnarledWood(b,rand,side,span,height,swamp=false) {
-  const bark=swamp?'#635540':'#684c34';
+function gnarledWood(b,rand,side,span,height) {
+  const bark='#684c34';
   const path=[[0,-.17,.25],[-.34*side,height*.24,-.29],[-.19*span*side,height*.50,-.06],
     [-.42*span*side,height*.58,.33],[-.64*span*side,height*.83,-.18],[-span*side,height,-.64]];
   for(let k=1;k<path.length;k++){
-    const r=(.70-.096*k)*(swamp?.84:1);
+    const r=.70-.096*k;
     b.line(path[k-1],path[k],r,bark,'wood',k===1?'buttress':'limb');
     const a=path[k-1],z=path[k];
     for(let i=0;i<2;i++){
       const t=.28+.38*i,at=a.map((v,j)=>v+(z[j]-v)*t);
       const tip=[at[0]+(rand()-.48)*1.8,at[1]+.22+rand()*.72,at[2]+(rand()-.48)*1.4];
       b.line(at,tip,r*(.25+rand()*.12),bark,'wood','stem');
-      if(i===1 && b.hasFoliage && !swamp)
+      if(i===1 && b.hasFoliage)
         b.piece('spray','sprig','#a4bc83',...at,.52,.62,.48,1.08,rand()*TAU);
     }
   }
@@ -304,8 +357,7 @@ function gnarledWood(b,rand,side,span,height,swamp=false) {
 
 function foregroundGeology(b,id,palette,rng,width,floorAt,density,shade) {
   if(density<=0)return;
-  const rows=id==='paludarium'?[[-.85,4.0,1.03],[.84,-1.7,.92],[-.42,-6.8,.74],[.31,-.8,.63]]:
-    id==='vivarium'?[[-.85,3.8,1.31],[.67,-4.8,1.48],[.94,4.1,.71],[-.48,-9.6,1.5]]:
+  const rows=id==='vivarium'?[[-.85,3.8,1.31],[.67,-4.8,1.48],[.94,4.1,.71],[-.48,-9.6,1.5]]:
     id==='alien'?[[-.91,2.4,1.40],[.72,-5.7,1.57],[.40,-11.2,.89],[.99,5.4,1.0]]:
     [[-.93,4.7,1.50],[.80,-6.1,1.46],[.96,4.0,.90],[-.46,-10.9,.98]];
   const count=Math.ceil(rows.length*Math.min(1,density*1.52));
@@ -331,7 +383,7 @@ function foregroundGeology(b,id,palette,rng,width,floorAt,density,shade) {
 
 function addLandscape(b,id,palette,random,width,floorAt,rocks,plants,quality,shade) {
   // The distant canopy or ridgeline establishes the biome across wide and portrait panels.
-  const forest=id==='rainforest', vivarium=id==='vivarium', swamp=id==='paludarium';
+  const forest=id==='rainforest', vivarium=id==='vivarium';
   const rocky=rocks/100, green=plants/100;
   const count=Math.round(2+8*rocky);
   for(let i=0;i<count;i++){
@@ -383,32 +435,25 @@ function addLandscape(b,id,palette,random,width,floorAt,rocks,plants,quality,sha
       }
     }
   }
-  if((forest || swamp) && green){
-    const count=Math.ceil((forest ? 23 : 12)*(.28+green*.81));
+  if(forest && green){
+    const count=Math.ceil(23*(.28+green*.81));
     for(let i=0;i<count;i++){
-      const row=i%2,z=(forest ? -11 : -14)-row*11-random()*8;
+      const row=i%2,z=-11-row*11-random()*8;
       const x=((Math.floor(i/2)+random()*.86)/(count*.5)*2.45-1.20)*width(z);
       b.at(x,floorAt(x,z),z,1,random()*TAU);
-      tree(b,palette,random,(forest ? 6.4 : 5.2)*(.91+random()*.87),swamp ? 'swamp':'forest');
+      tree(b,palette,random,6.4*(.91+random()*.87));
       shade(x,z,2.05,1.55,.91);
-      if(forest) shade(x+2.25,z-1.2,4.5,2.3,.51);
+      shade(x+2.25,z-1.2,4.5,2.3,.51);
     }
-    if(forest){
-      for(const sign of [-1,1]){
-        const z=sign<0 ? -1.5 : -6.6,x=width(z)*sign*.94;
-        b.at(x,floorAt(x,z),z,1,random()*TAU);
-        tree(b,palette,random,8.5,'forest');
-        shade(x+1.65,z-.92,4.8,2.7,.86);
-      }
+    for(const sign of [-1,1]){
+      const z=sign<0 ? -1.5 : -6.6,x=width(z)*sign*.94;
+      b.at(x,floorAt(x,z),z,1,random()*TAU);
+      tree(b,palette,random,8.5);
+      shade(x+1.65,z-.92,4.8,2.7,.86);
     }
   }
   if(!rocky)return;
   foregroundGeology(b,id,palette,random,width,floorAt,rocky,shade);
-  if(swamp){
-    const x=-width(2)*.75,z=habitatChannelZ(x)+3.6;
-    b.at(x,floorAt(x,z),z,.82+rocky*.20,-.61);
-    gnarledWood(b,random,-1,3.47,1.55,true);
-  }
   const boulders=Math.ceil(14*rocky);
   for(let i=0;i<boulders;i++){
     const z=-13+random()*19,x=(random()*2-1)*width(z)*1.08,s=.27+random()*.67;
@@ -432,47 +477,35 @@ function vegetation(b,{environment:id,plant,plantDensity,quality},random,width,f
   const groups=Math.round(plantDensity*(quality==='eco' ? .61:quality==='high' ? 1.18:.91)*(id==='rainforest' ? 1.27 : 1));
   for(let i=0;i<groups;i++){
     const key=keys[i%keys.length],model=models[key],front=i%5===0;
-    let z=front ? .8+random()*6.0 : -14+random()*16;
+    const z=front ? .8+random()*6.0 : -14+random()*16;
     const x=front ? (i%2 ? -1:1)*(.46+random()*.58)*width(z) : (random()*2-1)*width(z)*1.10;
-    let y;
-    if(id==='paludarium'){
-      const mid=habitatChannelZ(x);
-      if(model.form==='lily' || model.form==='lotus'){
-        z=mid+(random()*2-1)*1.60;
-        y=HABITAT_WATER_LEVEL+.014;
-      }else if(Math.abs(z-mid)<3.90){
-        z=mid+(z>mid?1:-1)*(3.76+random());
-      }
-    }
     const size=model.size*(.58+random()*.74)*(front ? .89:1);
-    b.at(x,y??floorAt(x,z),z,size,random()*TAU);
+    b.at(x,floorAt(x,z),z,size,random()*TAU);
     plantModel(b,model,random);
     if(groundLight && key==='lantern') groundLight.add(x,z,size*2.7,.65,[1,.43,.13],floorAt(x,z)+size*1.12);
-    if(y===undefined)shade(x+.06*size,z-.14*size,size*1.04,size*.74,.80);
+    shade(x+.06*size,z-.14*size,size*1.04,size*.74,.80);
   }
-  if(plant==='mixed' && groups && (id==='terrarium' || id==='paludarium' || id==='vivarium') && b.hasFoliage) {
-    const communities=Math.ceil(groups*(id==='paludarium' ? .41 : .57));
+  if(plant==='mixed' && groups && (id==='terrarium' || id==='vivarium') && b.hasFoliage) {
+    const communities=Math.ceil(groups*.57);
     for(let i=0;i<communities;i++){
       const z=-13+random()*21,x=(random()*2-1)*width(z)*1.12;
-      if(id==='paludarium' && Math.abs(z-habitatChannelZ(x))<3.86)continue;
       const size=(id==='terrarium'?.42:.57)+random()**1.4*(id==='vivarium'?1.26:.96);
       b.at(x,floorAt(x,z)-.024,z,size,random()*TAU);
       b.bend(id==='terrarium' ? .14 : .22);
       const count=id==='vivarium' ? 4:2;
       for(let j=0;j<count;j++){
         const a=j*2.39+random()*.38,r=j*.18,s=.67+random()*.37;
-        const tone=id==='terrarium'?'#d6c6a9':id==='vivarium'?'#b4ce8d':'#b1be95';
+        const tone=id==='terrarium'?'#d6c6a9':'#b4ce8d';
         b.piece('spray','sprig',tone,r*Math.cos(a),.018,r*Math.sin(a),s,s*(id==='terrarium'?.84:.99),s,.22+random()*.51,a);
       }
       shade(x,z,size*1.23,size*.84,.84);
     }
   }
-  if(plant!=='mixed' || !groups || !['vivarium','rainforest','paludarium'].includes(id))return;
+  if(plant!=='mixed' || !groups || !['vivarium','rainforest'].includes(id))return;
   const rainforest=id==='rainforest', vivarium=id==='vivarium';
-  const carpet=Math.round(groups*(rainforest ? .78 : vivarium ? .80 : .41));
+  const carpet=Math.round(groups*(rainforest ? .78 : .80));
   for(let i=0;i<carpet;i++){
     const z=-11+random()*19,x=(random()*2-1)*width(z)*1.12;
-    if(id==='paludarium' && Math.abs(z-habitatChannelZ(x))<3.96)continue;
     const size=.40+random()*.62, y=floorAt(x,z);
     b.at(x,y-.025,z,size,random()*TAU);
     if(vivarium) {
@@ -533,13 +566,25 @@ function skyParticles(scene,resources,uniforms,id,width,random,quality) {
   scene.add(new THREE.Points(geo,mat));
 }
 
-const NIGHT_COLORS={terrarium:'#a6c7a0',vivarium:'#92eab7',paludarium:'#7ddcde',alien:'#b88dff',rainforest:'#87efa5'};
-const newUniforms=(environment)=>({habitatTime:{value:0},habitatGlow:{value:0},habitatDay:{value:1},
+const NIGHT_COLORS={aquarium:'#8bb9af',terrarium:'#a6c7a0',vivarium:'#92eab7',paludarium:'#7ddcde',alien:'#b88dff',rainforest:'#87efa5'};
+const newUniforms=(environment)=>({habitatTime:{value:0},habitatExposure:{value:1},habitatGlow:{value:0},habitatDay:{value:1},
   habitatContacts:{value:Array.from({length:6},()=>new THREE.Vector4(0,0,0,-10))},
-  habitatWind:{value:({terrarium:1.10,vivarium:.44,paludarium:.88,alien:.70,rainforest:.80})[environment]},
+  habitatWind:{value:({aquarium:.64,terrarium:.54,vivarium:.44,paludarium:.88,alien:.70,rainforest:.80})[environment]},
   habitatWaterLevel:{value:environment==='paludarium'?HABITAT_WATER_LEVEL:-50},
-  habitatCanopy:{value:environment==='rainforest' ? .88 : environment==='vivarium' ? .68 : environment==='paludarium' ? .19 : 0},
+  habitatCanopy:{value:environment==='rainforest' ? .88 : environment==='vivarium' ? .68 : environment==='paludarium' ? .68 : 0},
   habitatFluorescence:{value:new THREE.Color(NIGHT_COLORS[environment])}});
+
+export function aquariumGarden(scene,resources,settings,width,floor,waterline,clock) {
+  const uniforms=newUniforms('aquarium');
+  uniforms.habitatTime=clock.tankTime;
+  uniforms.habitatDay=clock.tankLight;
+  uniforms.habitatGlow=clock.tankNight;
+  const forms=habitatForms(resources,uniforms,{});
+  const b=forms.batch(scene);
+  growGarden(b,settings,width,floor,seededRandom(settings.seed^67215),waterline);
+  b.finish();
+  return maps=>forms.setTextures({rock:maps.rock});
+}
 
 export function makeScenerySpecimen(resources,{environment,type,id,seed=1,textures={}}) {
   const group=new THREE.Group(), forms=habitatForms(resources,newUniforms(environment),textures), parts=forms.batch(group);
@@ -558,29 +603,77 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
   const floorAt=groundFunction(environment);
   const staticObstacles=[];
   const uniforms=newUniforms(environment);
+  if(environment==='paludarium') uniforms.habitatMoss={value:plantDensity/100};
   const groundLight=environment==='alien' ? colonyLightMap(resources,uniforms,{
     left:-visibleWidth(-16)*1.3,right:visibleWidth(-16)*1.3,back:-23,front:12}) : null;
   const glowSources=[];
-  const forms=habitatForms(resources,uniforms,textures,options.referenceMaterials),parts=forms.batch(scene,staticObstacles,glowSources);
+  const plants=environment==='paludarium' && !options.plantsOnly ? paludariumPlants() : null;
+  const forms=habitatForms(resources,uniforms,textures,options.referenceMaterials),parts=forms.batch(scene,staticObstacles,glowSources,plants);
   const shade=groundShadows(resources,uniforms,visibleWidth);
   const light=atmosphere(scene,resources,uniforms,palette,environment);
   makeGround(scene,resources,forms,environment,palette,visibleWidth,floorAt,quality);
   const ridgeRandom=seededRandom(seed^49157);
-  if(options.ridges!==false && rockDensity && (environment==='alien' || environment==='terrarium')) {
-    const crater=environment==='alien', density=.46+.54*rockDensity/100;
-    for(const [z,h,depth,gap] of (crater?[[-49,15,8,-.25],[-31,9,6,.17]]:[[-52,17,10,-.18],[-30,10.4,6,.27]])) {
+  if(options.ridges!==false && rockDensity && environment==='alien') {
+    const density=.46+.54*rockDensity/100;
+    for(const [z,h,depth,gap] of [[-49,15,8,-.25],[-31,9,6,.17]]) {
       habitatRidge(scene,resources,{width:visibleWidth(z)*1.5,z,height:h*density,depth,
         opening:gap+.10*ridgeRandom(),color:palette.rock,accent:palette.stripe,random:ridgeRandom,quality});
     }
   }
-  if(environment==='paludarium')creek(scene,resources,uniforms,visibleWidth,floorAt);
-  if(['vivarium','paludarium','rainforest'].includes(environment)) {
-    forestBackdrop(scene,forms,environment,palette,visibleWidth,floorAt,ridgeRandom,plantDensity);
-    if(environment==='paludarium') habitatRidge(scene,resources,{width:visibleWidth(-23)*1.45,z:-20,
-      height:3.15,depth:3.1,opening:-.38,color:palette.gravel,accent:palette.soil,random:ridgeRandom,quality});
+  let reflectPool;
+  if(environment==='paludarium') {
+    reflectPool=creek(scene,resources,uniforms,visibleWidth,floorAt,quality);
+    plantPaludarium(parts,options,data.plantModels,seededRandom(seed^7169),visibleWidth,shade,
+      {scene,resources,uniforms,material:forms.material('wood'),obstacles:staticObstacles});
+  } else if(environment==='terrarium') {
+    // A close planted back panel encloses the tank and catches shadows behind the foliage.
+    const z=-18.7, half=visibleWidth(z)*1.12;
+    const wall=resources.keep(new THREE.PlaneGeometry(half*2,19,128,42));
+    const surface=wall.attributes.position, colours=[];
+    const cork=new THREE.Color('#5b5744'),green=new THREE.Color('#819445'),tint=new THREE.Color();
+    const relief=(x,y)=>.29*Math.sin(x*.71+Math.sin(y*.62))+.19*Math.cos(y*1.7+x*.33)+.12*Math.sin(x*2.9-y*1.43);
+    for(let i=0;i<surface.count;i++) {
+      const x=surface.getX(i), y=surface.getY(i)+7.3, depth=relief(x,y);
+      const cover=THREE.MathUtils.smoothstep(depth+.19*Math.sin(y*.78-x*.21),-.32,.45)*plantDensity/100;
+      surface.setXYZ(i,x,y,z+depth);
+      tint.copy(cork).lerp(green,cover).multiplyScalar(.82+.21*Math.sin(x*.34+y*.53));
+      colours.push(tint.r,tint.g,tint.b);
+    }
+    wall.setAttribute('color',new THREE.Float32BufferAttribute(colours,3)); wall.computeVertexNormals();
+    const lining=new THREE.Mesh(wall,forms.material('lining'));
+    lining.receiveShadow=true; scene.add(lining);
+    // Edge-on glass catches a narrow highlight along the two front seams.
+    parts.at(0,0,5);
+    for(const side of [-1,1]) {
+      parts.piece('block','stone','#35413d',side*visibleWidth(5)*.995,4,0,.052,13,.08);
+      parts.piece('block','stone','#b2c8ae',side*visibleWidth(5)*.995-.024,4,.048,.009,13,.008);
+    }
+    if(plantDensity) {
+      const moss=seededRandom(seed^1994), patches=Math.ceil(half*1.35*plantDensity/100);
+      for(let i=0;i<patches;i++) {
+        const x=(i+moss())/patches*2*half-half, y=.25+moss()*12;
+        parts.at(x,y,z+relief(x,y)+.08,1,moss()*.13);
+        const r=.93+moss()*1.7;
+        parts.piece('moss','moss',i%3?'#617b35':'#798b47',0,0,0,r,.63,r*1.2,1.37,0,moss()*.9);
+        if(i%3===0) {
+          parts.bend(.07);
+          for(let j=0;j<4;j++) parts.piece(i%2?'fern':'crozier','leaf',j%2?'#72973d':'#94ad52',0,0,.12,r,r*1.13,r,
+            .86+j*.22,(moss()-.5)*1.8,(j-1.5)*.37);
+        }
+      }
+    }
+  } else {
+    if(['vivarium','rainforest'].includes(environment))
+      forestBackdrop(scene,forms,environment,palette,visibleWidth,floorAt,ridgeRandom,plantDensity);
+    addLandscape(parts,environment,palette,seededRandom(seed^7169),visibleWidth,floorAt,rockDensity,plantDensity,quality,shade);
+    vegetation(parts,options,seededRandom(seed^12653),visibleWidth,floorAt,shade,groundLight);
   }
-  addLandscape(parts,environment,palette,seededRandom(seed^7169),visibleWidth,floorAt,rockDensity,plantDensity,quality,shade);
-  vegetation(parts,options,seededRandom(seed^12653),visibleWidth,floorAt,shade,groundLight);
+  const selected=data.plantModels[options.plant];
+  growGarden(parts,options,visibleWidth,floorAt,seededRandom(seed^67215),HABITAT_WATER_LEVEL,selected && ((x,y,z,size,rng)=>{
+    if(environment==='paludarium' && ['lotus','lily'].includes(selected.form)) y=HABITAT_WATER_LEVEL+.017;
+    parts.at(x,y,z,size*selected.size,rng()*TAU);
+    plantModel(parts,selected,rng);
+  }));
   parts.finish();
   const shadowTexture=uniforms.habitatShadeMap.value;
   const staticShade=shadowTexture.image.data.slice();
@@ -614,7 +707,7 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
       x:node.position.x,y:node.position.y+.95*node.scale.x,z:node.position.z,radius:3.1*node.scale.x,strength:.94,colour:[.24,.82,1]})));
   }
   shadeDecorations();
-  skyParticles(scene,resources,uniforms,environment,visibleWidth,seededRandom(seed^29731),quality);
+  if(!options.plantsOnly) skyParticles(scene,resources,uniforms,environment,visibleWidth,seededRandom(seed^29731),quality);
   function setTextures(maps) {
     forms.setTextures(maps);
   }
@@ -622,8 +715,11 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
   function contact(x,y,z) {
     const now=uniforms.habitatTime.value, contacts=uniforms.habitatContacts.value;
     // Let each response settle. Overwriting an active impulse makes fronds snap back.
-    const slot=contacts.find(p=>now-p.w>1.15);
+    // Keep room for both surface wakes and submerged foliage in a crowded pool.
+    const surface=plants && Math.abs(y-HABITAT_WATER_LEVEL)<.20;
+    const slot=contacts.find((p,i)=>(!plants || (surface ? i<2 : i>=2)) && now-p.w>1.15);
     slot?.set(x,y,z,now);
   }
-  return {floorAt,nodes,staticObstacles,glowSources,light,shadeDecorations,setTextures,contact,update(elapsed){uniforms.habitatTime.value=elapsed;}};
+  const ecology=plants && {plants,cascade:rockDensity ? uniforms.habitatCascade.value : null};
+  return {floorAt,ecology,reflectPool,clock:uniforms.habitatTime,nodes,staticObstacles,glowSources,light,shadeDecorations,setTextures,contact,update(elapsed){uniforms.habitatTime.value=elapsed;}};
 }

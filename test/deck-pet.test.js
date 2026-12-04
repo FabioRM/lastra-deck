@@ -37,12 +37,12 @@ test('pet preferences and progress persist together and are exported with settin
   const pet = new DeckPet(file);
   const care = pet.care('play').care;
   const settings = pet.configure({ species: 'rabbit', habitat: 'moon', name: '  Luna  ', motion: false }).settings;
-  assert.deepEqual(settings, { species: 'rabbit', habitat: 'moon', name: 'Luna', motion: false });
+  assert.deepEqual(settings, { species: 'rabbit', habitat: 'moon', name: 'Luna', motion: false, textures: false });
   assert.deepEqual(new DeckPet(file).current, { settings, care });
   assert.deepEqual(readSettings(directory).files['deck-pet.json'], { version: 3, settings, care });
   for (const [species, habitat] of [['panda', 'oasis'], ['axolotl', 'orbit'], ['penguin', 'aurora'], ['robodog', 'neon'], ['drone', 'cyber']]) {
-    pet.configure({ species, habitat, motion: false });
-    assert.deepEqual(new DeckPet(file).current, { settings: { species, habitat, name: '', motion: false }, care });
+    pet.configure({ species, habitat, motion: false, textures: true });
+    assert.deepEqual(new DeckPet(file).current, { settings: { species, habitat, name: '', motion: false, textures: true }, care });
   }
   assert.deepEqual(pet.configure({ species: ['rabbit'], habitat: ['moon'] }).settings, DEFAULTS);
   fs.writeFileSync(file, '{"version":1,"care":{"fullness":999}}');

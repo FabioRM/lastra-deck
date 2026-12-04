@@ -116,7 +116,7 @@ function makeAnimal(model, scene, species) {
     if (!penguin) mesh(head, 'ball', cream, [side * .144, .095, .366], [axolotl ? .29 : .258, .201, .197]);
     const eye = group(head, side * (axolotl ? .28 : .263), .292, penguin ? .50 : .470);
     const dark = '#241b2e';
-    const iris = mesh(eye, 'ball', dark, [0, 0, 0], [.107, .135, .049]);
+    const iris = mesh(eye, 'ball', dark, [0, 0, 0], [.107, .135, .049], 'eye');
     iris.rotation.y = side * .17;
     mesh(eye, 'ball', '#fff8e9', [-.035, .046, .047], [.032, .035, .015], 'glow');
     mesh(eye, 'ball', '#e3c9f0', [.030, -.049, .042], [.015, .016, .01], 'glow');

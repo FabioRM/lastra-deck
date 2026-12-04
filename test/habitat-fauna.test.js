@@ -92,6 +92,27 @@ test('a bird flies over low furniture and aquatic residents pass below the bank 
   assert.ok(swamUnder);
 });
 
+test('the paludarium keeps land animals on the emergent bank and fish below the waterline', async () => {
+  const { habitatLocomotion } = await import('../src/renderer/habitat-locomotion.mjs');
+  const { habitatChannelZ, groundFunction, HABITAT_WATER_LEVEL } = await import('../src/renderer/habitat-scenery.mjs');
+  const { seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
+  const actors = [], floorAt = groundFunction('paludarium');
+  const sim = habitatLocomotion({ actors, random:seededRandom(83), width:16, visibleWidth:()=>16,
+    habitat:'paludarium', channelZ:habitatChannelZ, waterLevel:HABITAT_WATER_LEVEL, floorAt,
+    decorations:[], staticObstacles:[] });
+  const shape = { x:.45, z:.2, minY:0, maxY:.3, reach:.5, parts:[] };
+  for (const [id,x] of [['waterSkink',-4],['pearlDanio',3]]) {
+    sim.start({ info:SPECIES.paludarium[id], index:0, x, z:5, scale:1, heading:0 }, shape);
+  }
+  const [skink,fish] = actors;
+  for (let frame=0; frame<900; frame++) {
+    if (frame%180===0) sim.attract(frame%360===0 ? -7 : 7,5);
+    sim.update(1/30,1);
+    assert.ok(skink.visible && floorAt(skink.x,skink.z)>HABITAT_WATER_LEVEL);
+    assert.ok(fish.visible && fish.y+fish.maxY<=HABITAT_WATER_LEVEL && fish.y>=floorAt(fish.x,fish.z));
+  }
+});
+
 test('a submerged solid redirects a fish along its bank without tunneling, and a tall generated trunk redirects a bird', async (t) => {
   for(const [habitat,species,obstacle,floor] of [
     ['paludarium','pearlDanio',{size:[.90,1.34,.9],position:[2,-.26,-1.15]},-.9],
@@ -272,4 +293,105 @@ test('default rainforest residents keep covering ground between rocks and perche
       }
     }
   }
+});
+
+test('paludarium frogs push off rock tops and land with their feet on the sampled surface', async (t) => {
+  const THREE=await import('three');
+  const {habitatLocomotion}=await import('../src/renderer/habitat-locomotion.mjs');
+  const {habitatSupports}=await import('../src/renderer/habitat-supports.mjs');
+  const {seededRandom}=await import('../src/renderer/aquarium-materials.mjs');
+  const rocks=new THREE.InstancedMesh(new THREE.BoxGeometry(2,.8,1.3),new THREE.MeshBasicMaterial(),3);
+  rocks.userData.walkable='rock';
+  for(let i=0;i<3;i++) rocks.setMatrixAt(i,new THREE.Matrix4().makeTranslation(i*1.95,i===2?-.62:.68,0));
+  t.after(()=>{rocks.dispose();rocks.geometry.dispose();rocks.material.dispose();});
+  const floorAt=()=>-1, visibleWidth=()=>12, supports=habitatSupports([rocks],visibleWidth,floorAt);
+  const actors=[], sim=habitatLocomotion({actors,habitat:'paludarium',channelZ:()=>0,waterLevel:.38,
+    visibleWidth,width:12,floorAt,random:seededRandom(17),supports,staticObstacles:[rocks],decorations:[]});
+  sim.start({info:SPECIES.paludarium.reedFrog,index:0,x:0,z:0,scale:1,heading:0},
+    {x:.32,z:.18,minY:0,maxY:.25,reach:.37,parts:[]});
+  const frog=actors[0];
+  let height=0,landings=0,travel=0;
+  const used=new Set();
+  for(let i=0;i<900;i++) {
+    const before=frog.jumpPhase, oldX=frog.x;
+    sim.update(1/30,1);
+    assert.ok(frog.onSupport);
+    used.add(frog.support);
+    height=Math.max(height,frog.y-frog.base);
+    if(before<1 && frog.jumpPhase===1) {landings++;assert.ok(Math.abs(frog.y-1.08)<1e-5);}
+    if(before===1 && frog.jumpPhase===1) assert.equal(frog.x,oldX);
+    travel+=Math.abs(frog.x-oldX);
+  }
+  assert.ok(height>.20 && landings>4 && travel>3);
+  assert.equal(used.size,2,'both exposed rocks were reachable');
+});
+
+test('paludarium fish approach and eat sinking food released near the surface', async () => {
+  const {habitatLocomotion}=await import('../src/renderer/habitat-locomotion.mjs');
+  const {seededRandom}=await import('../src/renderer/aquarium-materials.mjs');
+  const actors=[], sim=habitatLocomotion({actors,habitat:'paludarium',channelZ:()=>0,waterLevel:.38,
+    visibleWidth:()=>12,width:12,floorAt:()=>-2,random:seededRandom(23),foodRandom:seededRandom(16),
+    staticObstacles:[],decorations:[]});
+  sim.start({info:SPECIES.paludarium.pearlDanio,index:0,x:-1,z:0,scale:1,heading:0},
+    {x:.4,z:.16,minY:.04,maxY:.31,reach:.46,parts:[]});
+  assert.ok(sim.food.drop(.7,0,.38,'flakes',1));
+  assert.equal(sim.food.drop(.7,0,.38,'flakes',1),false);
+  const pieces=[...sim.food.particles];
+  assert.equal(pieces.length,13);
+  for(let i=0;i<450;i++) sim.update(1/30,1);
+  assert.ok(pieces.some(p=>p.eaten));
+  assert.ok(pieces.every(p=>p.y>=p.bed));
+});
+
+test('cruising danios renew their course without a rest between waypoints', async () => {
+  const {habitatLocomotion}=await import('../src/renderer/habitat-locomotion.mjs');
+  const {seededRandom}=await import('../src/renderer/aquarium-materials.mjs');
+  for(const smart of [false,true]) {
+    const actors=[],sim=habitatLocomotion({actors,random:seededRandom(17),width:15,visibleWidth:()=>15,
+      floorAt:()=>-3.5,channelZ:()=>0,waterLevel:.38,habitat:'paludarium',decorations:[],staticObstacles:[],smart:()=>smart});
+    const fish={info:SPECIES.paludarium.pearlDanio,x:-4,z:0,scale:.7,heading:.1};
+    sim.start(fish,{x:.38,z:.14,minY:0,maxY:.25,reach:.42,parts:[]});
+    let travel=0,waypoints=0,paused=0;
+    for(let i=0;i<1800;i++) {
+      const {x,z,goalX}=fish;
+      sim.update(1/30,1);
+      const step=Math.hypot(fish.x-x,fish.z-z);
+      travel+=step;
+      if(fish.goalX!==goalX) waypoints++;
+      if(step<.0005) paused++;
+      assert.equal(fish.rest,0);
+    }
+    assert.ok(travel>25 && waypoints>=6 && paused<150,JSON.stringify({smart,travel,waypoints,paused}));
+  }
+});
+
+test('shrimp visit submerged vegetation, graze briefly and brush leaves, with and without smart mode', async () => {
+  const {habitatLocomotion}=await import('../src/renderer/habitat-locomotion.mjs');
+  const {paludariumPlants,deflectFromCascade}=await import('../src/renderer/paludarium-ecology.mjs');
+  const {seededRandom}=await import('../src/renderer/aquarium-materials.mjs');
+  const plants=paludariumPlants();
+  plants.add(1.7,-3.3,0,1.3);
+  plants.add(-4,-3.3,.7,1.1);
+  plants.add(.9,2,0,2); // An emergent leaf is inaccessible from the pool.
+  for(const smart of [false,true]) {
+    const actors=[],contacts=[];
+    const sim=habitatLocomotion({actors,random:seededRandom(17),width:15,visibleWidth:()=>15,
+      floorAt:()=>-3.3,channelZ:()=>0,waterLevel:.38,habitat:'paludarium',decorations:[],staticObstacles:[],smart:()=>smart,
+      ecology:{plants,cascade:null},onContact:(x,y,z)=>contacts.push({x,y,z})});
+    const shrimp={info:SPECIES.paludarium.amano,index:0,x:0,z:0,scale:.7,heading:.1};
+    sim.start(shrimp,{x:.38,z:.14,minY:0,maxY:.25,reach:.42,parts:[]});
+    assert.equal(shrimp.intent,'graze');
+    assert.equal(shrimp.lastPlant.y,-3.3);
+    let bout=false,resumed=false;
+    for(let i=0;i<1200;i++) {
+      sim.update(1/30,1);
+      if(shrimp.grazingUntil>i/30 && shrimp.rest>0) bout=true;
+      if(bout && shrimp.velocity>.15) resumed=true;
+    }
+    assert.ok(bout && resumed);
+    assert.ok(contacts.some(p=>p.y<0 && Math.hypot(p.x-1.7,p.z)<1));
+  }
+  const impact={x:1.2,y:.1},fish={x:0,z:0,velocity:.8,radius:.35,index:0};
+  assert.ok(Math.abs(deflectFromCascade(fish,0,impact,1))>.3);
+  assert.equal(deflectFromCascade({...fish,x:8},0,impact,1),0);
 });

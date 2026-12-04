@@ -209,6 +209,7 @@
         world = nextWorld;
         reaction = undefined;
       }
+      scene.setTextures(settings.textures);
       showCanvas(true);
       requestPaint();
     }

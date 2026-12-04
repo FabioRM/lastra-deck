@@ -35,6 +35,7 @@ try {
     assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],portrait?[720,2560]:[2560,720]);
   }
   run([path.join(__dirname,'electron-reload-check.js'),'--windowed','--editor','--profile='+profile]);
+  run([path.join(__dirname,'electron-display-check.js'),'--settings','--profile='+profile]);
 } finally {
   assert.equal(path.dirname(fs.realpathSync(directory)), temporaryRoot, 'Unexpected temporary directory');
   fs.rmSync(directory,{recursive:true,force:true,maxRetries:5,retryDelay:150});

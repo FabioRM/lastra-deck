@@ -261,7 +261,7 @@ test('decoration positions, feeding choices and tank options round-trip and clam
   assert.deepEqual(settings.decorations,[{type:'arch',x:100,depth:0,size:200,rotation:-180}]);
   assert.deepEqual(new AquariumSettings(file).current,settings);
   assert.deepEqual([settings.portion,settings.feedType,settings.rocks,settings.tank],[3,'wafers',0,'rimless']);
-  assert.equal(normalizeAquarium({decorations:Array(18).fill({type:'jar'})}).decorations.length,DECORATION_LIMIT);
+  assert.equal(normalizeAquarium({decorations:Array(DECORATION_LIMIT+4).fill({type:'jar'})}).decorations.length,DECORATION_LIMIT);
   assert.equal(applyAquariumPreset(settings,'wreck').decorations[0].type,'wreck');
   assert.equal(applyAquariumPreset(settings,'reef').feedType,'wafers');
 });

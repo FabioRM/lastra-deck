@@ -12,6 +12,7 @@ const pageSize = document.getElementById('editor-page-size');
 const pageActions = document.getElementById('page-actions');
 const profileHeading = document.getElementById('editor-profile-name');
 const pages = document.getElementById('pages');
+const compactPageChoice = document.getElementById('compact-page-choice');
 const pageSearch = document.getElementById('page-search');
 const pageSearchEmpty = document.getElementById('page-search-empty');
 const slots = document.getElementById('slots');
@@ -644,7 +645,11 @@ function renderTabs() {
   const query = pageSearchText(pageSearch.value.trim());
   const matches = draft.pages.filter((page) => pageSearchText([...(page.folder ?? []), page.name || page.id].join(' ')).includes(query));
   pageSearchEmpty.hidden = matches.length > 0;
-  pages.replaceChildren(...[...matches, { id: BAR_PAGE_ID, name: t('Persistent bar') }].map((page) => {
+  const bar = { id: BAR_PAGE_ID, name: t('Persistent bar') };
+  compactPageChoice.replaceChildren(...[...draft.pages, bar].map(page =>
+    new Option([...(page.folder ?? []), page.name || page.id].join(' / '), page.id)));
+  compactPageChoice.value = pageId;
+  pages.replaceChildren(...[...matches, bar].map((page) => {
     const tab = button('', () => switchPage(page.id), {
       className: 'page-link', dataset: { surface: page.id === BAR_PAGE_ID ? 'bar' : 'page', pageId: page.id },
     });
@@ -2052,9 +2057,9 @@ function renderInspector() {
     tabs.append(section.tab);
   }
   const tools = clipboardKeyTools(key);
-  inspector.append(tabs, actions, appearance, layoutPanel, tools);
-  // The tabs stick just below the heading, whose height depends on the key's name.
-  inspector.style.setProperty('--inspector-heading', `${heading.offsetHeight}px`);
+  const header = node('div', 'inspector-header');
+  header.append(heading, tabs);
+  inspector.append(header, actions, appearance, layoutPanel, tools);
   showInspectorTab(inspectorTab);
   const behavior = linkedControl(draft, key) ?? key;
   tools.append(button(t('Test key'), () => {
@@ -2608,6 +2613,7 @@ addPage.addEventListener('click', () => edit(() => {
   pageSettings.open = true;
   pageFields.querySelector('input')?.select();
 }));
+compactPageChoice.addEventListener('change', () => switchPage(compactPageChoice.value));
 pageSearch.addEventListener('input', () => { if (draft) renderTabs(); });
 document.addEventListener('lastra-language', () => {
   if (!draft) return;

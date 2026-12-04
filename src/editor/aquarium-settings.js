@@ -13,6 +13,19 @@
   const panel = document.getElementById('aquarium-settings');
   const settingsPanel = document.getElementById('desktop-settings');
   const form = document.getElementById('aquarium-preferences');
+  const localPreview = document.getElementById('aquarium-preview');
+  const output = document.getElementById('habitat-output');
+  const animalTab = document.getElementById('habitat-tab-animals');
+  const selectTab = window.LastraSettingsTabs.bind(form.querySelector('[role="tablist"]'));
+  panel.addEventListener('settings:reveal', event => {
+    const library = event.target.closest('#habitat-configurations');
+    if (library && !library.matches(':popover-open')) document.getElementById('habitat-library-toggle').click();
+  });
+  let connected;
+  function showOutput() {
+    output.textContent = connected === undefined ? '' : t(connected ? 'Live on XENEON EDGE' : 'Local preview');
+    output.classList.toggle('connected', connected === true);
+  }
   const status = document.getElementById('aquarium-settings-status');
   const total = document.getElementById('aquarium-stock-total');
   const saveButton = document.getElementById('aquarium-save');
@@ -71,9 +84,10 @@
   const nightRanges = ['nightBrightness', 'glowIntensity'];
   const grayScale=document.getElementById('habitat-gray-scale');
   const graySteps=Array.from({length:11},()=>grayScale.appendChild(document.createElement('span')));
-  const ranges = ['rocks', 'plants', 'algaeDensity', 'coralDensity', 'spongeDensity', 'bubbleDensity', 'brightness', ...nightRanges, 'portion','gamma'];
+  const botanicalRanges = ['botanicalPlants', 'botanicalRocks', 'botanicalObjects'];
+  const ranges = [...botanicalRanges, 'rocks', 'plants', 'algaeDensity', 'coralDensity', 'spongeDensity', 'bubbleDensity', 'brightness', ...nightRanges, 'portion','gamma'];
   const rangeSamples = Object.fromEntries(ranges.map((name) => [name,
-    name==='gamma' ? updateGrayScale : rangeSample(form.elements.namedItem(name), nightRanges.includes(name) ? 'nightSamples' : 'samples')]));
+    botanicalRanges.includes(name) ? () => {} : name==='gamma' ? updateGrayScale : rangeSample(form.elements.namedItem(name), nightRanges.includes(name) ? 'nightSamples' : 'samples')]));
   let weatherLocation;
   function updateGrayScale() {
     const gamma=form.elements.namedItem('gamma').valueAsNumber;
@@ -148,13 +162,14 @@
       setOptions(form.elements.namedItem('plant'), { mixed: 'Mixed vegetation', ...scenery[environment].plants });
       setOptions(form.elements.namedItem('lightTone'), { ...CHOICES.lightTone, blue: 'Cool daylight' });
     }
-    previewFeeding.textContent = t(aquatic ? 'Feed the aquarium' : 'Attract animals');
-    document.getElementById('aquarium-touch-label').textContent = t(aquatic ? 'Feed the aquarium on touch' : 'Attract animals on touch');
+    previewFeeding.textContent = t(aquatic ? 'Feed the aquarium' : environment === 'paludarium' ? 'Feed the paludarium' : 'Attract animals');
+    document.getElementById('aquarium-touch-label').textContent = t(aquatic ? 'Feed the aquarium on touch' : environment === 'paludarium' ? 'Feed the paludarium on touch' : 'Attract animals on touch');
     show(decorPicture, decorKind.value, 0, environment);
     for (const label of form.querySelectorAll('[data-aquarium-label]')) label.textContent = catalogLabel(label.dataset.aquariumLabel);
   }
 
   function localizePage() {
+    showOutput();
     refreshConfigurations();
     localize();
     update();
@@ -174,6 +189,7 @@
     translations = aquatic ? {} : { ...fauna.ITALIAN_GROUPS, ...scenery[id].italian,
       ...Object.fromEntries(Object.values(species).map((entry) => [entry.label, entry.it])) };
     form.dataset.environment = id;
+    form.querySelector('[data-feeding-options]').hidden = !aquatic && id !== 'paludarium';
     for (const item of form.querySelectorAll('[data-aquatic]')) item.hidden = !aquatic;
     for (const item of form.querySelectorAll('[data-terrestrial]')) item.hidden = aquatic;
     stockSearch.value = '';
@@ -242,7 +258,7 @@
       output.value=Number(value).toLocaleString(window.LastraI18n.language,{minimumFractionDigits:2,maximumFractionDigits:2});
       return;
     }
-    output.value = value + (name === 'rotation' ? '°' : name === 'portion' ? '' : '%');
+    output.value = value + (name === 'rotation' ? '°' : name === 'portion' || name === 'botanicalObjects' ? '' : '%');
   }
 
   function renderDecorations() {
@@ -312,6 +328,7 @@
     if (environment !== value.environment) selectEnvironment(value.environment);
     form.elements.namedItem('environment').value = environment;
     const profile = activeHabitat(value);
+    form.elements.namedItem('plantsOnly').checked = profile.plantsOnly;
     form.elements.namedItem('texturesEnabled').checked = profile.texturesEnabled;
     if (environment !== 'aquarium') {
       form.elements.namedItem('plant').value = profile.plant;
@@ -333,7 +350,8 @@
 
   function renderPlantPictures() {
     const plant = form.elements.namedItem('plant').value;
-    const ids = plant === 'mixed' ? Object.keys(scenery[environment].plants).slice(0, 3) : [plant];
+    const ids = plant !== 'mixed' ? [plant] : environment === 'terrarium' ? ['selaginella','buttonFern','birdsNest']
+      : Object.keys(scenery[environment].plants).slice(0, 3);
     document.getElementById('habitat-plant-pictures').replaceChildren(...ids.map((id) => picture('plants', id, 0, environment)));
   }
 
@@ -347,14 +365,16 @@
     for (const name of fields) value[name] = form.elements.namedItem(name).value;
     for (const name of checks) value[name] = form.elements.namedItem(name).checked;
     for (const name of ranges) {
-      if (name !== 'rocks' && name !== 'plants') value[name] = form.elements.namedItem(name).valueAsNumber;
+      if (!botanicalRanges.includes(name) && name !== 'rocks' && name !== 'plants') value[name] = form.elements.namedItem(name).valueAsNumber;
     }
     const stock = Object.fromEntries(Object.keys(species).map((id) => {
       const amount = counts[id].valueAsNumber;
       return [id, Number.isFinite(amount) ? amount : 0];
     }));
     const plant = environment === 'aquarium' ? {} : { plant: form.elements.namedItem('plant').value };
-    return changeHabitat(value, { ...plant, stock, texturesEnabled: form.elements.namedItem('texturesEnabled').checked,
+    return changeHabitat(value, { ...plant, stock, plantsOnly: form.elements.namedItem('plantsOnly').checked,
+      ...Object.fromEntries(botanicalRanges.map(name => [name, form.elements.namedItem(name).valueAsNumber])),
+      texturesEnabled: form.elements.namedItem('texturesEnabled').checked,
       plants: form.elements.namedItem('plants').valueAsNumber,
       rocks: form.elements.namedItem('rocks').valueAsNumber });
   }
@@ -366,6 +386,15 @@
       return;
     }
     const value = read();
+    const botanical = activeHabitat(value).plantsOnly;
+    animalTab.hidden = botanical;
+    if (botanical && animalTab.getAttribute('aria-selected') === 'true') selectTab(document.getElementById('habitat-tab-scenery'));
+    form.querySelector('[data-botanical-options]').hidden = !botanical;
+    form.querySelector('[data-stocked-density]').hidden = botanical;
+    for (const id of ['aquarium-stock-heading', 'aquarium-feeding-heading']) document.getElementById(id).parentElement.hidden = botanical;
+    form.querySelector('[aria-labelledby="aquarium-growth-heading"]').hidden = botanical || environment !== 'aquarium';
+    form.elements.namedItem('smartAnimals').disabled = botanical;
+    previewFeeding.hidden = botanical || !value.touch;
     showCycleLocation(value.lighting);
     const count = Object.values(activeHabitat(value).stock).reduce((sum, amount) => sum + amount, 0);
     total.textContent = t('{count} / {limit} animals', { count, limit: STOCK_LIMIT });
@@ -376,14 +405,18 @@
       : stockInvalid ? 'Enter a whole number within the limit for each species.'
         : count > STOCK_LIMIT ? 'The habitat has reached its animal limit.' : '';
     const signature = JSON.stringify(value);
-    dirty = Boolean(problem) || signature !== JSON.stringify(saved);
-    saveButton.disabled = saving || Boolean(problem) || (!dirty && (!configName.value.trim() || configName.value.trim() === savedName));
+    dirty = Boolean(problem) || signature !== JSON.stringify(saved) || configName.value.trim() !== savedName;
+    saveButton.disabled = saving || Boolean(problem) || (!dirty && Boolean(savedName));
+    discardButton.hidden = !dirty;
     discardButton.disabled = saving || !dirty;
-    configSelect.disabled = saving;
+    document.getElementById('habitat-current-name').textContent = configName.value.trim();
+    configName.disabled = saving;
+    deleteButton.hidden = !configSelect.value;
+    configSelect.disabled = saving || !configurations.length;
     deleteButton.disabled = saving || !configSelect.value;
     form.elements.namedItem('environment').disabled = Boolean(stockInvalid || count > STOCK_LIMIT);
     status.classList.toggle('error', Boolean(problem) || failed);
-    const label = t(problem || message || (dirty ? 'Unsaved habitat changes.' : ''));
+    const label = t(problem || message || (dirty ? 'Unsaved changes' : ''));
     if (status.textContent !== label) status.textContent = label;
     for (const name of ['bubblePattern', 'bubbleDensity']) form.elements.namedItem(name).disabled = !value.bubbles;
     for (const name of ['feedType', 'portion']) form.elements.namedItem(name).disabled = !value.touch;
@@ -392,7 +425,7 @@
     if (updatePreview && !problem && lastPreview !== signature) {
       if (dirty || panelLightingRequested) panelLightingFrame ??= requestAnimationFrame(sendPanelLighting);
       lastPreview = signature;
-      previewFeeding.hidden = !value.touch;
+
       view.configure({ ...value, enabled: true });
     }
   }
@@ -467,7 +500,7 @@
   function sendPanelLighting() {
     if (panelLightingFrame !== undefined) cancelAnimationFrame(panelLightingFrame);
     panelLightingFrame = undefined;
-    if (!draft || !lightingControlsVisible() || !form.checkValidity() || total.classList.contains('invalid')) return;
+    if (!draft || connected !== true || !lightingControlsVisible() || !form.checkValidity() || total.classList.contains('invalid')) return;
     const settings = read();
     const signature = JSON.stringify([lightPreview, settings]);
     if (signature === panelSignature) return;
@@ -526,7 +559,7 @@
       renderPlantPictures();
       edited(true);
     }
-    if (target.name === 'texturesEnabled') edited(true);
+    if (target.name === 'texturesEnabled' || target.name === 'plantsOnly') edited(true);
     if (fields.includes(target.name) || checks.includes(target.name) || ranges.includes(target.name)
       || Object.hasOwn(counts,target.name)) edited(true);
     if (Object.hasOwn(counts,target.name)) filterStock();
@@ -701,12 +734,12 @@
 
   function updateVisibility() {
     const controlsVisible = lightingControlsVisible();
-    if (controlsVisible && dirty && !panelLightingRequested) sendPanelLighting();
+    if (connected && controlsVisible && (dirty || lightPreview !== 'auto') && !panelSignature) sendPanelLighting();
     if (!controlsVisible) {
       stopPanelLighting();
       setLightPreview('auto');
     }
-    const visible = controlsVisible && inViewport;
+    const visible = connected === false && controlsVisible && inViewport;
     if (!visible) previewControls.cancel();
     view.setVisible(visible);
   }
@@ -727,6 +760,21 @@
     }).catch(() => {});
   }
 
+  function setConnected(value) {
+    connected = value;
+    localPreview.hidden = value;
+    showOutput();
+    if (!value) stopPanelLighting();
+    updateVisibility();
+  }
+  let connectionEventReceived = false;
+  api.onPanelConnected(value => {
+    connectionEventReceived = true;
+    setConnected(value);
+  });
+  api.panelConnected().then(value => {
+    if (!connectionEventReceived) setConnected(value);
+  }).catch(() => {});
   const observePreview = new IntersectionObserver(([entry]) => {
     inViewport = entry.isIntersecting;
     updateVisibility();

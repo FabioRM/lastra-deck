@@ -98,7 +98,8 @@ export function createFoodSimulation({ random, floor, flow = .55, obstacles }) {
 
 export function makeFood(scene, resources, uniforms, simulation) {
   const geometry = resources.keep(new THREE.DodecahedronGeometry(1, 0));
-  const material = waterLit(resources, uniforms, { color: '#ffffff', roughness: .82 });
+  const surface = { color: '#ffffff', roughness: .82 };
+  const material = uniforms ? waterLit(resources, uniforms, surface) : resources.keep(new THREE.MeshStandardMaterial(surface));
   const grains = new THREE.InstancedMesh(geometry, material, MAX_FOOD);
   grains.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   grains.count = 0;

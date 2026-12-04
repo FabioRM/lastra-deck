@@ -1,5 +1,7 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
-import { bractGeometry, cactusGeometry, crystalGeometry, erodedStone, foliageSpray, woodGeometry } from './habitat-natural-geometry.mjs';
+import { bractGeometry, cactusGeometry, crystalGeometry, erodedStone, foliageSpray, epiphyteGeometry, carpetGeometry, mossGeometry, woodGeometry } from './habitat-natural-geometry.mjs';
+
+import { stemGeometry } from './habitat-garden.mjs';
 
 const TAU = Math.PI * 2;
 const up = new THREE.Vector3(0, 1, 0);
@@ -63,17 +65,19 @@ function surface(resources, style, uniforms,textures) {
   const material=resources.keep(new THREE.MeshStandardMaterial({
     color:0xffffff,roughness:({gem:.23,obsidian:.18,leaf:.43,cactus:.53,wood:.86,bed:.96})[style] ?? .88,
     metalness:style==='gem' ? .08 : 0,flatShading:style==='gem',
-    side:leaf || style==='wood' || style==='sprig' || style==='bract' ? THREE.DoubleSide : THREE.FrontSide,vertexColors:leaf,
+    side:leaf || style==='wood' || style==='sprig' || style==='bract' || style==='moss' ? THREE.DoubleSide : THREE.FrontSide,vertexColors:leaf || style==='moss' || style==='lining',
   }));
+  material.userData.habitatFinish=({wood:'wood',lining:'wood',leaf:'leaf',sprig:'leaf',bract:'leaf',canopy:'leaf',
+    moss:'leaf',cactus:'leaf',bed:'sediment',gem:'crystal',obsidian:'crystal',accent:'leaf'})[style] ?? 'stone';
   material.userData.setSurfaceMaps = maps => {
-    photo=({bed:maps.ground,stone:maps.rock,wood:maps.bark,leaf:maps.leaf,canopy:maps.leaf,cactus:maps.leaf})[style];
+    photo=({bed:maps.ground,stone:maps.rock,wood:maps.bark,lining:maps.bark,leaf:maps.leaf,canopy:maps.leaf,cactus:maps.leaf})[style];
     material.map=(style==='sprig' ? maps.foliage : style==='scanned' ? maps.boulderMap : null) ?? null;
     material.alphaTest=style==='sprig' && material.map ? .32 : 0;
     material.needsUpdate=true;
   };
   material.userData.setSurfaceMaps(textures);
   material.defaultAttributeValues={habitatStem:[0,0,0,0]};
-  material.customProgramCacheKey=()=> 'landscape-'+style+(photo?'/surface':'');
+  material.customProgramCacheKey=()=> 'landscape-'+style+(uniforms.habitatMoss?'/paludarium':'')+(photo?'/surface':'');
   material.onBeforeCompile=(shader)=>{
     Object.assign(shader.uniforms,uniforms);
     if(photo) shader.uniforms.landSurface={value:photo};
@@ -96,6 +100,8 @@ function surface(resources, style, uniforms,textures) {
         vec3 rootWorld=(modelMatrix*vec4(habitatStem.xyz,1.)).xyz;
         for(int i=0;i<6;i++) {
           vec3 away=rootWorld-habitatContacts[i].xyz;
+          // A swimmer brushing the upper leaves can be far above the root.
+          away.y+=clamp(-away.y,0.,h);
           float age=habitatTime-habitatContacts[i].w;
           if(age<1.15 && dot(away,away)<1.50) {
             float impulse=sin(age*12.)*exp(-age*4.6)*(1.-smoothstep(.05,1.22,length(away)));
@@ -110,6 +116,9 @@ function surface(resources, style, uniforms,textures) {
       #endif
       ${leaf || style==='sprig' ? 'transformed.x += .022*max(position.y,0.)*landUv.y*sin(habitatTime*1.6+landPoint.x*.52+landPoint.z*.21-landUv.y*.9);' : ''}`);
     const detail = {
+      lining:`vec2 wall=landPoint.xy;
+        float fibres=landNoise(wall*vec2(4.,12.))+.38*landNoise(wall*29.);
+        diffuseColor.rgb*=.61+.62*fibres;`,
       bed:`vec2 p=landPoint.xz;
         float soilPatch=landNoise(p*.36)+.48*landNoise(p*.94);
         float grains=landNoise(p*18.);
@@ -154,15 +163,29 @@ function surface(resources, style, uniforms,textures) {
     `:'';
     const terrainUniforms='uniform float habitatWaterLevel;\n'+(style==='bed' ? 'uniform sampler2D habitatShadeMap; uniform vec4 habitatShadeUV; uniform float habitatCanopy; uniform float habitatTime;\n#define habitatClock habitatTime\n' : '');
     const receivesGlow=uniforms.habitatLightMap && ['bed','stone','scanned','wood','leaf'].includes(style);
+    const mossy=uniforms.habitatMoss && ['wood','stone','scanned'].includes(style);
+    const mossLayer=mossy?`
+      vec3 worldNormal=normalize(cross(dFdx(landPoint),dFdy(landPoint)));
+      float fleck=landNoise(landPoint.xy*32.+landPoint.z*21.);
+      float tuft=landNoise(landPoint.xz*2.8+landPoint.y*1.6)+.38*fleck;
+      float crown=smoothstep(.04,.77,worldNormal.y+.37*tuft-.21);
+      float living=smoothstep(habitatWaterLevel-.12,habitatWaterLevel+.32,landPoint.y)
+        *crown*smoothstep(.53,1.05,tuft)*min(1.,habitatMoss*1.8);
+      diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.021,.055,.009),vec3(.115,.19,.021),.23+.62*fleck),living*.92);`:'';
+    const poolDepth=uniforms.habitatMoss && ['bed','wood','stone','scanned'].includes(style)?`
+      float submersion=smoothstep(.05,1.4,habitatWaterLevel-landPoint.y);
+      float distanceInWater=1.-smoothstep(-2.8,4.2,landPoint.z);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.13,.22,.21),submersion*distanceInWater);
+      `:'';
     const glowUniforms=receivesGlow?'uniform sampler2D habitatLightMap; uniform vec4 habitatLightUV;':'';
-    shader.fragmentShader=glowUniforms+'\nvarying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatGlow;\nuniform vec3 habitatFluorescence;\n'+terrainUniforms+
+    shader.fragmentShader=(mossy?'uniform float habitatMoss;':'')+glowUniforms+'\nvarying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatGlow;\nuniform vec3 habitatFluorescence;\n'+terrainUniforms+
       'uniform float habitatDay;\n'+(photo?'uniform sampler2D landSurface;\n':'')+organicNoise+'\n'+shader.fragmentShader
-      .replace('#include <color_fragment>','#include <color_fragment>\n'+(detail[style] || '')+photoDetail)
+      .replace('#include <color_fragment>','#include <color_fragment>\n'+(detail[style] || '')+photoDetail+mossLayer+poolDepth)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         ${['stone','scanned','wood'].includes(style) ? `float wet=1.-smoothstep(-.02,.17,landPoint.y-habitatWaterLevel);
           ${style==='wood' && uniforms.habitatCanopy.value>=.6 ? `wet=max(wet,.72*smoothstep(.22,.85,landNoise(landPoint.xz*1.6+landPoint.y*.46))
             *(1.-.55*smoothstep(.15,4.,landPoint.y)));` : ''}
-          roughnessFactor=mix(roughnessFactor,.24,wet); diffuseColor.rgb*=1.-.24*wet;` : ''}`)
+          roughnessFactor=mix(roughnessFactor,${mossy?'.36':'.24'},wet); diffuseColor.rgb*=1.-.24*wet;` : ''}`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         ${photo ? `vec3 dpX=dFdx(-vViewPosition),dpY=dFdy(-vViewPosition);
           vec3 reliefX=cross(dpY,normal),reliefY=cross(normal,dpX);
@@ -195,12 +218,13 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
     bulb:()=>cactusGeometry(false),column:()=>cactusGeometry(true),oval:()=>new THREE.SphereGeometry(1,12,8),petal:()=>new THREE.SphereGeometry(1,8,5),
     bract:bractGeometry,pitcher:()=>new THREE.LatheGeometry([[.08,0],[.45,.07],[.70,.22],[.69,.41],[.45,.67],
       [.44,.83],[.58,.95],[.68,.97],[.66,.91],[.53,.88],[.35,.76],[.22,.55]].map(([x,y])=>new THREE.Vector2(x,y)),18),
-    crown:()=>erodedStone('chip'),spray:foliageSpray,rod:()=>woodGeometry('twig'),limb:()=>woodGeometry('limb'),
+    moss:mossGeometry,carpet:carpetGeometry,epiphyte:epiphyteGeometry,crown:()=>erodedStone('chip'),spray:foliageSpray,rod:()=>woodGeometry('twig'),limb:()=>woodGeometry('limb'),
     buttress:()=>woodGeometry('buttress'),stem:()=>woodGeometry('stem'),tube:()=>woodGeometry('tube'),crystal:crystalGeometry,
     block:()=>new THREE.BoxGeometry(1,1,1), hoop:()=>new THREE.TorusGeometry(1,.15,8,24),
     cup:()=>new THREE.LatheGeometry([[.20,0],[.54,.06],[.72,.38],[.74,.51],[.64,.52],[.55,.29],[.25,.18]]
       .map(([x,y])=>new THREE.Vector2(x,y)),18),
     blade:()=>bladeGeometry('blade'), broad:()=>bladeGeometry('broad'), heart:()=>bladeGeometry('heart'),
+    ribbon:()=>stemGeometry('ribbon'), whorl:()=>stemGeometry('whorl'), pairedStem:()=>stemGeometry('pairedStem'), crozier:()=>stemGeometry('crozier'),
     fern:()=>bladeGeometry('fern'), fan:()=>bladeGeometry('fan'),
   };
   const getMaterial=(id)=>{
@@ -222,15 +246,20 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
     geometry.setAttribute('habitatStem',stem);
     return geometry;
   }
-  function batch(parent,obstacles,emitters) {
+  function batch(parent,obstacles,emitters,plants) {
     // One representative luminous surface per plant or rock cluster. The
     // anchor is local so rotating or scaling an editor decoration moves its light.
     let emitter, largest=0;
     const groups=new Map();
-    let flexibility=0;
+    let flexibility=0,plant;
     const root=new THREE.Object3D(),part=new THREE.Object3D(),delta=new THREE.Vector3(),q=new THREE.Quaternion();
     function piece(shape,style,color,x,y,z,sx,sy,sz,rx=0,ry=0,rz=0) {
       const scale=root.scale.x;
+      if(plants && ['leaf','sprig','moss'].includes(style)) {
+        const height=scale*Math.max(.1,y+Math.abs(sy)*.8);
+        if(plant) plant.top=Math.max(plant.top,plant.y+height);
+        else plant=plants.add(root.position.x,root.position.y,root.position.z,height);
+      }
       const solid=Boolean(obstacles && (
         ['stone','scanned','cactus'].includes(style) && !['chip','crown','petal'].includes(shape) &&
           Math.min(sx,sz)*scale>.18 && sy*scale>.24 ||
@@ -269,7 +298,7 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
     return { piece,line,hasFoliage:textures.useFoliage ?? Boolean(textures.foliage),hasScan:Boolean(textures.boulderGeometry),
       bend(amount) { flexibility=amount; },
       at(x,y,z,size=1,angle=0) {
-        flexibility=0; emitter=null; largest=0;
+        flexibility=0; plant=null; emitter=null; largest=0;
         root.position.set(x,y,z);root.rotation.y=angle;root.scale.setScalar(size);root.updateMatrix();
       },
       finish() {
@@ -282,14 +311,14 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
           const mesh=new THREE.InstancedMesh(geometry,getMaterial(style),parts.length);
           if (solid && style==='wood') mesh.userData.walkable='wood';
           if (solid && (style==='stone' || style==='scanned')) mesh.userData.walkable='rock';
-          if (shape==='spray') {
+          if (shape==='spray' || shape==='epiphyte') {
             if (!geometries.has('bareSpray')) geometries.set('bareSpray',resources.keep(bladeGeometry('fern')));
             sprays.push({mesh,photo:geometry,bare:withStem(geometries.get('bareSpray'),stem)});
           }
           parts.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,tint.set(color));});
           mesh.castShadow=true;
           mesh.receiveShadow=true;
-          mesh.userData.solidHabitatPart=!['sprig','leaf','bract','canopy'].includes(style);
+          mesh.userData.solidHabitatPart=!['sprig','leaf','bract','canopy','moss'].includes(style);
           parent.add(mesh);
           if(solid){mesh.updateWorldMatrix(true,false);obstacles.push(mesh);}
         }
@@ -332,6 +361,12 @@ export function plantModel(b,{form,color,accent},rand) {
   const angle=rand()*TAU;
   const bulb=(x,y,z,rx,ry,rz,tilt=0)=>b.piece('bulb','cactus',color,x,y,z,rx,ry,rz,0,angle,tilt);
   switch (form) {
+    case 'whorl': case 'pairedStem': case 'ribbon':
+      for(let j=0;j<5;j++) {
+        const turn=j*2.4+angle,h=.58+rand()*.63;
+        b.piece(form,'leaf',j%3?color:accent,.18*Math.cos(turn),0,.18*Math.sin(turn),h,h,h,.16+.15*j,turn);
+      }
+      break;
     case 'saguaro':
       b.piece('column','cactus',color,0,.65,0,.125,.73,.139,.028,angle,.036);
       for (const [s,h] of [[-1,.64+rand()*.16],[1,.27+rand()*.12]]) {

@@ -3,6 +3,8 @@ import { aquariumResources, seededRandom } from './aquarium-materials.mjs';
 import { makeAquariumBloom } from './aquarium-bloom.mjs';
 import { makeTankGlass, makeWaterBackdrop, makeWaterParticles, makeWaterSurface, WATERS } from './aquarium-water.mjs';
 import { floorAt, makeHabitat } from './aquarium-habitat.mjs';
+import { sceneSurfaceTextures } from './habitat-surface-tiles.mjs';
+import { aquariumGarden } from './habitat-scenery.mjs';
 import { makeFish } from './aquarium-fish.mjs';
 import { makeInhabitants } from './aquarium-inhabitants.mjs';
 import { createFoodSimulation, makeFood } from './aquarium-feeding.mjs';
@@ -126,9 +128,12 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const smart = () => appearance.smartAnimals;
   const obstacles = aquariumObstacles();
   const firstScenery=scene.children.length;
-  const {banks: habitat, sources} = makeHabitat(scene,resources,uniforms,settings,seededRandom(settings.seed),visibleWidth,textures,obstacles);
+  const scenerySettings = settings.plantsOnly ? { ...settings, plants: Math.min(100, settings.botanicalPlants),
+    rocks: Math.min(100, settings.botanicalRocks), coralDensity: 0, spongeDensity: 0, algaeDensity: 0 } : settings;
+  const {banks: habitat, sources} = makeHabitat(scene,resources,uniforms,scenerySettings,seededRandom(settings.seed),visibleWidth,textures,obstacles);
+  const gardenTextures=aquariumGarden(scene,resources,settings,visibleWidth,floorAt,depth.waterline,uniforms);
   const { vents, nodes: decorations } = makeDecorations(scene,resources,uniforms,floorAt,width,settings.decorations,
-    seededRandom(settings.seed ^ 72289),settings.quality,obstacles);
+    seededRandom(settings.seed ^ 72289),settings.quality,obstacles,settings.plantsOnly);
   const placement = habitatPlacement({ editable, canvas, scene, camera, target, decorations, items: settings.decorations,
     width, floorAt, resources, renderer, shadeDecorations(node) { obstacles.refresh(node); particles.moveVent(node.position); } });
   const food = createFoodSimulation({ random: seededRandom(settings.seed ^ 31071), floor: floorAt, flow, obstacles });
@@ -140,13 +145,14 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const firstSwimmer=scene.children.length;
   const visitors=[], swimmingContacts=new Map();
   const emitters=[];
-  const animateFish = makeFish(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 82717),width,habitat,food,
+  const idle = () => {};
+  const animateFish = settings.plantsOnly ? idle : makeFish(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 82717),width,habitat,food,
     { visibleWidth, waterline:depth.waterline, obstacles, smart, visitors, swimmingContacts, emitters });
-  const animateTurtles = makeTurtles(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 8139),visibleWidth,
+  const animateTurtles = settings.plantsOnly ? idle : makeTurtles(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 8139),visibleWidth,
     { visitors, swimmingContacts, obstacles, smart, waterline:depth.waterline });
   animateTurtles(0,1);
   const swimmers=scene.children.slice(firstSwimmer);
-  const animateInhabitants = makeInhabitants(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 52773),width,habitat,food,
+  const animateInhabitants = settings.plantsOnly ? idle : makeInhabitants(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 52773),width,habitat,food,
     { smart, obstacles, visibleWidth, waterline:depth.waterline, swimmers, current:flow, visitors, swimmingContacts, emitters });
   const residents = scene.children.slice(firstSwimmer);
   const receivers=emitters.map(source=>source.position);
@@ -154,7 +160,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const fishLights=movingHabitatLights(scene,emitters,settings.quality==='eco'?1:settings.quality==='high'?3:2,{receivers});
   const shadows = habitatShadows(renderer, scene, sun, resources, settings.quality, residents);
   shadows.configure(settings.shadows);
-  const paintFood = makeFood(scene,resources,uniforms,food);
+  const paintFood = settings.plantsOnly ? idle : makeFood(scene,resources,uniforms,food);
   const particles = makeWaterParticles(scene,resources,uniforms,seededRandom(settings.seed ^ 19753),settings,width,vents,floorAt);
   const { ripple, strength } = surfaceRipple(scene,resources);
   scene.traverse((node)=>{
@@ -174,7 +180,10 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
     particles.resize(h);
   });
 
+  const surfaceTextures=sceneSurfaceTextures(scene,uniforms.tankTime);
   const texturesControl = habitatTextureSwitch(pool => loadAquariumTextures(pool, settings.quality), maps => {
+    gardenTextures(maps);
+    surfaceTextures(maps);
     uniforms.tankRockMap.value = maps.rock ?? null;
     uniforms.tankSandMap.value = maps.sand ?? null;
     const materials = new Set();
@@ -218,6 +227,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       backdrop.light(day,twilight,waterBrightness);
     },
     feed(clientX, clientY) {
+      if (settings.plantsOnly) return false;
       const bounds=canvas.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return false;
       cursor.set((clientX-bounds.left)/bounds.width*2-1,1-(clientY-bounds.top)/bounds.height*2);

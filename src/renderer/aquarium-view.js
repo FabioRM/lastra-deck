@@ -3,7 +3,7 @@
 {
   const { normalizeAquarium, activeHabitat, ENVIRONMENTS, aquariumLight } = window.LastraAquariumSettings;
   const rates = { eco: 30, balanced: 60, high: 60 };
-  const geometryFields = ['environment', 'plant', 'seed', 'layout', 'substrate', 'growth', 'water', 'bubbles', 'quality', 'tank', 'depth',
+  const geometryFields = ['plantsOnly', 'botanicalPlants', 'botanicalRocks', 'botanicalObjects', 'environment', 'plant', 'seed', 'layout', 'substrate', 'growth', 'water', 'bubbles', 'quality', 'tank', 'depth',
     'current', 'plants', 'rocks', 'rockStyle', 'algae', 'algaeDensity', 'coralStyle', 'coralDensity',
     'spongeStyle', 'spongeDensity', 'bubblePattern', 'bubbleDensity', 'turtleVisits'];
 
@@ -203,17 +203,17 @@
 
     function labelCanvas() {
       if (!settings || editable) return;
-      canvas.tabIndex = settings.touch ? 0 : -1;
-      canvas.setAttribute('role', settings.touch ? 'button' : 'img');
-      const action = settings.environment === 'aquarium' ? 'Feed the aquarium' : 'Attract animals';
-      const label = settings.touch ? action : ENVIRONMENTS[settings.environment];
+      canvas.tabIndex = settings.touch && !settings.plantsOnly ? 0 : -1;
+      canvas.setAttribute('role', settings.touch && !settings.plantsOnly ? 'button' : 'img');
+      const action = settings.environment === 'aquarium' ? 'Feed the aquarium' : settings.environment === 'paludarium' ? 'Feed the paludarium' : 'Attract animals';
+      const label = settings.touch && !settings.plantsOnly ? action : ENVIRONMENTS[settings.environment];
       canvas.setAttribute('aria-label', window.LastraI18n.t(label));
     }
 
     document.addEventListener('lastra-language', labelCanvas);
 
     function feed(x, y) {
-      if (!visible || !scene || failed || !settings.touch || !canFeed()) return;
+      if (!visible || !scene || failed || settings.plantsOnly || !settings.touch || !canFeed()) return;
       if (!scene.feed(x, y)) return;
       if (!motion() && frame === undefined) previous = undefined;
       nextFrame = undefined;
@@ -312,8 +312,11 @@
           start();
         } else {
           resize.disconnect();
-          generation++;
-          stop();
+          if (editable) releaseScene();
+          else {
+            generation++;
+            stop();
+          }
         }
       },
     };

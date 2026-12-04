@@ -73,6 +73,8 @@ export function surfaceDetail(model, island, habitat, theme) {
   }));
   const detail = model.mesh(island, 'disc', material, [0, .006, 0], [2.67, 2.08, 1]);
   detail.rotation.x = -Math.PI / 2;
+  detail.visible = false;
+  return detail;
 }
 
 function sprigs(model, island, [x, z, scale], colors) {

@@ -23,7 +23,7 @@ export function decorationCoordinates(x, z, width) {
   };
 }
 
-export function makeDecorations(scene, resources, uniforms, floorAt, width, decorations, random, quality, obstacles) {
+export function makeDecorations(scene, resources, uniforms, floorAt, width, decorations, random, quality, obstacles, plantsOnly = false) {
   const vents = [], nodes = [];
   if (!decorations.length) return { vents, nodes };
   const stone = waterLit(resources,uniforms,{color:'#fff',roughness:.91},{grain:'rock',nightPattern:HABITAT_LIGHT.stone});
@@ -152,6 +152,8 @@ export function makeDecorations(scene, resources, uniforms, floorAt, width, deco
     positionDecoration(group,item,floorAt,width);
     scene.add(group);
     nodes.push(group);
+    // Preserve placement indices so returning to a stocked tank restores sessile animals too.
+    if(plantsOnly && ['sponge','tubeSponges','fanSponge','musselBed','coralThicket'].includes(item.type)) continue;
     const register=(node,clusters)=>{
       if(!node) return;
       node.userData.solidHabitatPart=true;

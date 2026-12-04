@@ -14,6 +14,7 @@ export function turtlePass(time, mode, index) {
 
 function shellMaterial(resources, uniforms, hawksbill) {
   const material=waterLit(resources,uniforms,{color:hawksbill?'#92704c':'#797653',roughness:.64},{grain:'organic'});
+  material.userData.habitatFinish='shell';
   const tint=material.onBeforeCompile;
   material.customProgramCacheKey=()=>`aquarium-turtle-shell-${hawksbill}`;
   material.onBeforeCompile=(shader)=>{
@@ -120,7 +121,7 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
       });
       // Include the front flippers throughout their stroke.
       const shape={center:.045,half:[1.43,.82,1.76]};
-      const turtle={node,head,fins,phase:random()*6.28,clock:0,blocked:0,lift:0,offset:new THREE.Vector2(),hold:0,side:0,velocity:new THREE.Vector3(),
+      const turtle={node,head,fins,phase:random()*6.28,clock:0,blocked:0,lift:0,retry:0,detour:null,velocity:new THREE.Vector3(),
         contact:fishContact(shape,node.scale.x),trial:fishContact(shape,node.scale.x)};
       turtles.push(turtle);
       visitors?.push(turtle);
@@ -138,6 +139,55 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
     const x=resident ? Math.sin(arc)*.87 : (progress*2-1)*1.43*direction;
     out.set(visibleWidth(z)*x,2.7 + .63*Math.sin(arc+.79+index) + (index%2)*.53,z);
   }
+  const probe=new THREE.Vector3(), travel=new THREE.Vector3(), trialStart=new THREE.Vector3();
+  const turns=[[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1,0]];
+  function openLeg(turtle,from,to,angles) {
+    poseFishContact(turtle.trial,to,angles);
+    const {center,bounds}=turtle.trial;
+    travel.subVectors(from,to);
+    trialStart.copy(center).add(travel);
+    return (!options.obstacles || options.obstacles.clear(trialStart,center,bounds.x,bounds.y,bounds.z)) &&
+      turtleRoom(turtle,travel);
+  }
+
+  // Search from the actual shell position, including steps away from the tour.
+  // Each leg must fit both the shell and extended flippers before we commit to it.
+  function findDetour(turtle,pass,index,resident,ceiling) {
+    const origin=turtle.node.position, angles=turtle.node.rotation;
+    const period=resident ? 37+index*3 : settings.turtleVisits==='frequent' ? 19 : 24;
+    const goals=[];
+    for(const seconds of [2.4,4.8,7.2,10.8]) {
+      const advance=resident ? seconds : Math.min(seconds,(.999-pass.progress)*period);
+      if(advance<=0) break;
+      const goal=new THREE.Vector3();
+      route(goal,pass.progress+advance/period,pass.direction,index,resident);
+      goal.y=THREE.MathUtils.clamp(goal.y,.95,ceiling);
+      if(openLeg(turtle,goal,goal,angles)) goals.push({goal,clock:turtle.clock+advance});
+      if(!resident && advance<seconds) break;
+    }
+    if(!goals.length) return null;
+    const queue=[{p:origin,parent:null,x:0,y:0,z:0}], visited=new Set(['0,0,0']);
+    for(let i=0;i<queue.length && i<700;i++) {
+      const step=queue[i];
+      for(const {goal,clock} of goals) {
+        if(!openLeg(turtle,step.p,goal,angles)) continue;
+        const path=[goal];
+        for(let link=step;link.parent;link=link.parent) path.unshift(link.p);
+        return {path,clock};
+      }
+      for(const [dx,dy,dz] of turns) {
+        const x=step.x+dx,y=step.y+dy,z=step.z+dz,key=x+','+y+','+z;
+        if(visited.has(key)) continue;
+        probe.set(origin.x+x*1.65,origin.y+y*1.22,origin.z+z*1.65);
+        if(probe.z< -17 || probe.z>8.5 || probe.y<.95 || probe.y>ceiling ||
+          Math.abs(probe.x)>visibleWidth(probe.z)*1.46 || !openLeg(turtle,step.p,probe,angles)) continue;
+        visited.add(key);
+        queue.push({p:probe.clone(),parent:step,x,y,z});
+      }
+    }
+    return null;
+  }
+
   return (time,day) => {
     const delta=Math.max(0,time-lastTime);
     lastTime=time;
@@ -145,6 +195,7 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
     revision=options.obstacles?.revision;
     for (const [i,turtle] of turtles.entries()) {
       const {node,head,fins,phase}=turtle;
+      if(moved) { turtle.detour=null; turtle.retry=0; }
       if(moved && node.visible) {
         const {center,bounds}=turtle.contact;
         if(!options.obstacles.clear(center,center,bounds.x,bounds.y,bounds.z)) node.visible=false;
@@ -155,18 +206,20 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
         turtlePass(clock,settings.turtleVisits,i);
       turtle.velocity.set(0,0,0);
       if (!pass) {
-        turtle.clock=clock; turtle.offset.set(0,0); turtle.hold=turtle.blocked=turtle.lift=turtle.side=0;
+        turtle.clock=clock; turtle.detour=null; turtle.retry=turtle.blocked=turtle.lift=0;
         node.visible=false;
         continue;
       }
       route(point,pass.progress,pass.direction,i,resident);
       route(ahead,pass.progress+.002,pass.direction,i,resident);
       ahead.sub(point);
-      const decay=turtle.hold>0 ? 1 : Math.exp(-delta*.55);
-      point.x+=turtle.offset.x*decay; point.z+=turtle.offset.y*decay;
       const stroke=time*(1.9+day*.43)+phase;
       point.y+=.094*Math.sin(stroke*2.);
       rotation.set(.07*Math.sin(stroke),-Math.atan2(ahead.z,ahead.x),.11*Math.sin(stroke*.49));
+      if(node.visible) {
+        const turn=rotation.y-node.rotation.y;
+        rotation.y=node.rotation.y+THREE.MathUtils.clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-delta*1.6,delta*1.6);
+      }
       const smart=options.smart?.(), bound=options.waterline ?? 7.25;
       let lift=THREE.MathUtils.damp(turtle.lift,0,1.1,delta);
       if(node.visible && (smart || options.obstacles)) {
@@ -179,42 +232,41 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
       if(node.visible) point.y=THREE.MathUtils.clamp(point.y,node.position.y-delta*1.6,node.position.y+delta*1.6);
       poseFishContact(turtle.trial,point,rotation);
       let clear=turtleRoom(turtle) && clearWater(turtle);
-      let detour=false;
-      if(!clear && node.visible && turtle.blocked>.55) {
-        // A tall obstacle can close every vertical route. Follow its side
-        // until there is room to advance along the original pass again.
-        const yaw=rotation.y, preferred=turtle.side || (node.position.z> -4 ? -1 : 1);
-        for(const side of turtle.blocked<1.6 ? [0] : [preferred,-preferred,0]) {
-          point.copy(node.position);
-          if(side) {
-            point.x+=side*Math.sin(yaw)*delta*1.15;
-            point.z+=side*Math.cos(yaw)*delta*1.15;
-            if(point.z< -17 || point.z>8.5 || Math.abs(point.x)>visibleWidth(point.z)*1.45) continue;
-          } else point.y=THREE.MathUtils.clamp(point.y+delta*.82,.95,bound-1);
-          if(point.distanceToSquared(node.position)<1e-10) continue;
-          poseFishContact(turtle.trial,point,node.rotation);
-          clear=turtleRoom(turtle) && clearWater(turtle);
-          if(clear) { turtle.side=side; break; }
+      turtle.retry=Math.max(0,turtle.retry-delta);
+      if(!turtle.detour && !clear && node.visible) {
+        turtle.blocked+=delta;
+        if(turtle.blocked>.24 && !turtle.retry) {
+          turtle.detour=findDetour(turtle,pass,i,resident,bound-1);
+          turtle.retry=.65;
         }
-        detour=clear;
       }
-      turtle.blocked=clear && !detour ? 0 : turtle.blocked+delta;
-      if(!clear && !node.visible) turtle.clock=clock;
+      if(turtle.detour) {
+        const {path,clock:rejoin}=turtle.detour, next=path[0];
+        const distance=node.position.distanceTo(next), step=Math.min(distance,delta*1.65);
+        point.copy(node.position).lerp(next,distance ? step/distance : 1);
+        const heading=-Math.atan2(next.z-node.position.z,next.x-node.position.x);
+        const turn=Math.atan2(Math.sin(heading-node.rotation.y),Math.cos(heading-node.rotation.y));
+        rotation.copy(node.rotation);
+        rotation.y+=THREE.MathUtils.clamp(turn,-delta*1.25,delta*1.25);
+        clear=openLeg(turtle,node.position,point,rotation);
+        if(!clear) {
+          rotation.copy(node.rotation);
+          clear=openLeg(turtle,node.position,point,rotation);
+        }
+        if(!clear) {
+          turtle.detour=null;
+        } else if(step>=distance) {
+          path.shift();
+          if(!path.length) { turtle.clock=rejoin; turtle.detour=null; turtle.lift=turtle.blocked=0; }
+        }
+      } else if(clear || !node.visible) {
+        turtle.clock=clock; turtle.lift=lift; turtle.blocked=0;
+      }
       if (clear) {
         if (node.visible && delta>0) turtle.velocity.subVectors(point,node.position).multiplyScalar(1/delta);
-        if(detour) {
-          turtle.lift+=point.y-node.position.y;
-          turtle.offset.x+=point.x-node.position.x; turtle.offset.y+=point.z-node.position.z;
-          turtle.hold=2.3;
-        } else {
-          turtle.clock=clock; turtle.lift=lift;
-          turtle.offset.multiplyScalar(decay);
-          turtle.hold=Math.max(0,turtle.hold-delta);
-          if(!turtle.hold) turtle.side=0;
-        }
         node.visible=true;
         node.position.copy(point);
-        if(!detour) node.rotation.copy(rotation);
+        node.rotation.copy(rotation);
         const previous=turtle.contact;
         turtle.contact=turtle.trial;
         turtle.trial=previous;
@@ -235,13 +287,13 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
     return !options.obstacles || options.obstacles.clear(turtle.node.visible?turtle.contact.center:center,
       center,bounds.x,bounds.y,bounds.z);
   }
-  function turtleRoom(turtle) {
+  function turtleRoom(turtle,sweep) {
     if (swimmingContacts) for (const [node,other] of swimmingContacts) {
-      if (node!==turtle.node && node.visible && fishContactsOverlap(turtle.trial,other.contact)) return false;
+      if (node!==turtle.node && node.visible && fishContactsOverlap(turtle.trial,other.contact,sweep)) return false;
     }
     if (visitors) for (const other of visitors) {
       if (!swimmingContacts?.has(other.node) && other!==turtle && other.node.visible
-        && fishContactsOverlap(turtle.trial,other.contact)) return false;
+        && fishContactsOverlap(turtle.trial,other.contact,sweep)) return false;
     }
     return true;
   }

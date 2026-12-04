@@ -363,9 +363,29 @@ function buildModel(species,quality) {
         [JOINT.tail,-.30,y,0,0],[0,s*.13,.09],.13);
     }
   }
+  function shrimp() {
+    const crystal=species.id==='beeShrimp';
+    body('skin',[[-.44,.15,.046,.048],[-.24,.23,.106,.094],[.04,.26,.14,.12],[.28,.25,.13,.115],[.40,.26,.065,.063]]);
+    for(let i=0;i<6;i++) {
+      const x=-.02-i*.085, y=.255-.13*(i/5)**1.65, radius=.124-.010*i;
+      oval(crystal && i%2===0?'accent':'shell',x,y,0,.10,radius,radius*.92);
+    }
+    segment('shell',[.27,.29,0],[.62,.35,0],.042,true);
+    eyes(.37,.32,.085,.044);
+    for(const s of [-1,1]) {
+      const feeler=[JOINT.feeler,.35,.27,s*.07,s];
+      segment('shell',[.35,.27,s*.07],[.69,.36,s*.19],.012,false,feeler);
+      segment('shell',[.69,.36,s*.19],[1.00,.35,s*.32],.008,true,feeler);
+      for(let j=0;j<5;j++) {
+        const x=.29-j*.12;
+        limb(s,[x,.19,.07],[x+.065,.12,.17],[x+.14,.018,.20],.012,j*.85);
+      }
+    }
+    for(const s of [-1,0,1]) oval('shell',-.54,.116,s*.075,.146,.025,.060,[JOINT.tail,-.42,.15,0,0],[0,-s*.44,.06]);
+  }
   function arthropod() {
     const spider=form==='spider'||form==='stalker',scorpion=form==='scorpion',crab=form==='crab';
-    const mantis=form==='mantis', stick=form==='stick',cricket=form==='cricket', shrimp=form==='shrimp';
+    const mantis=form==='mantis', stick=form==='stick',cricket=form==='cricket';
     const ant=form==='ant', beetle=form==='beetle', alien=form==='trilobe';
     const segments=form==='millipede'||alien;
     const h=mantis||stick?.345:spider?.24:.19;
@@ -426,7 +446,7 @@ function buildModel(species,quality) {
       }
       segment('accent',last,[last[0]+.16,last[1]-.085,0],.069,true,[JOINT.tail,-.36,h,0,0],.42);
     }
-    if(shrimp) for(const s of [-1,0,1]) oval('accent',-.51,h,s*.082,.20,.04,.078,fixed,[0,-s*.32,.15],.3);
+
     if(trait==='horn') segment('dark',[.21,h+.14,0],[.72,h+.31,0],.08,true);
     if(trait==='broadLeaf'||trait==='carryLeaf') {
       const x=trait==='carryLeaf'?.44:-.092,y=trait==='carryLeaf'?.45:h+.05;
@@ -461,17 +481,25 @@ function buildModel(species,quality) {
   }
   function fish() {
     const y=.19;
-    body('skin',[[-.488,y,.030,.031],[-.39,y,.063,.045],[-.19,y,.171,.112],[.046,y,.208,.144],
-      [.231,y+.008,.162,.126],[.353,y+.003,.112,.094],[.46,y-.012,.048,.045],[.491,y-.014,.009,.015]]);
-    eyes(.324,y+.061,.105,.048);
+    const shoaling=form==='fish', height=shoaling ? (species.id==='rainbowfish'?.78:.61) : 1;
+    const girth=shoaling ? .72 : 1;
+    const spine=[[-.488,y,.030,.031],[-.39,y,.063,.045],[-.19,y,.171,.112],[.046,y,.208,.144],
+      [.231,y+.008,.162,.126],[.353,y+.003,.112,.094],[.46,y-.012,.048,.045],[.491,y-.014,.009,.015]];
+    if(shoaling) {
+      // A silver flank catches the light between the dark back and species-coloured fins.
+      mat.skin=primary.clone().lerp(new THREE.Color('#a5bdb4'),.31);
+      mat.shell=mat.skin.clone().lerp(belly,.32);
+    }
+    body('skin',spine.map(([x,cy,h,r])=>[x,cy,h*height,r*girth]));
+    eyes(.324,y+.061*height,.105*girth,.048*(shoaling?.78:1));
     const rig=[JOINT.tail,-.34,y,0,0];
-    membrane('accent',[[-.35,y,0],[-.75,y+.22,.014],[-.66,y,.010],[-.72,y-.206,.012]],
+    membrane('accent',[[-.35,y,0],[-.75,y+.22*height,.014],[shoaling?-.55:-.66,y,.010],[-.72,y-.206*height,.012]],
       [-.54,y,.024],rig,.31);
-    membrane('shell',[[.17,y+.14,0],[-.17,y+.42,.01],[-.27,y+.14,0]],[0,y+.20,.02],fixed,.14);
+    membrane('shell',[[.17,y+.14*height,0],[-.17,y+.42*height,.01],[-.27,y+.14*height,0]],[0,y+.20*height,.02],fixed,.14);
     for(const s of [-1,1]) {
-      const fin=[JOINT.paddle,.15,y,s*.105,s];
-      membrane('accent',[[.16,y,s*.10],[-.11,y-.09,s*.34],[-.08,y-.11,s*.14]],
-        [-.02,y-.05,s*.18],fin,.30);
+      const fin=[JOINT.paddle,.15,y,s*.105*girth,s];
+      membrane('accent',[[.16,y,s*.10*girth],[-.11,y-.09*height,s*.34*girth],[-.08,y-.11*height,s*.14*girth]],
+        [-.02,y-.05*height,s*.18*girth],fin,.30);
       if(form==='catfish') segment('shell',[.44,y-.03,s*.03],[.63,y-.10,s*.19],.015,true);
     }
   }
@@ -559,7 +587,7 @@ function buildModel(species,quality) {
     butterfly:wingedInsect,fish,catfish:fish,snail:gastropod,strider:alienWalker,grazer:alienWalker,
     spire:alienWalker,hopper:alienWalker,orb:alienFlier,sail:alienFlier,petal:alienFlier,
     scorpion:arthropod,spider:arthropod,millipede:arthropod,beetle:arthropod,mantis:arthropod,
-    stick:arthropod,cricket:arthropod,ant:arthropod,crab:arthropod,shrimp:arthropod,trilobe:arthropod,stalker:arthropod,
+    stick:arthropod,cricket:arthropod,ant:arthropod,crab:arthropod,shrimp,trilobe:arthropod,stalker:arthropod,
   };
   builders[form]();
   const geometry=new THREE.BufferGeometry();

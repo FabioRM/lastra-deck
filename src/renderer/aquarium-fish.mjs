@@ -288,6 +288,7 @@ function fishMaterial(resources, species, uniforms, stroke) {
   const material=resources.keep(new THREE.MeshStandardMaterial({ color:'#fff', roughness:.43, metalness:.085, side:THREE.DoubleSide }));
   const [baseColor,paleColor,darkColor]=species.palette.map(color=>({ value:new THREE.Color(color) }));
   material.defines={ FISH_PATTERN:species.pattern };
+  material.userData.habitatFinish='fish';
   material.customProgramCacheKey=()=>`aquarium-fish-${species.pattern}-${species.speed}`;
   material.onBeforeCompile=(shader)=>{
     Object.assign(shader.uniforms,uniforms,{ baseColor,paleColor,darkColor, swimStroke:{value:stroke},

@@ -24,6 +24,7 @@ function snail(node, parts, resources, uniforms, id) {
   const whelk = id==='conch', cowrie = id==='cowrie';
   const color= cowrie ? '#c6ab84' : whelk ? '#b98964' : '#898577';
   const skin=waterLit(resources,uniforms,{color,roughness:cowrie?.29:.70},{grain:'organic'});
+  skin.userData.habitatFinish='shell';
   const base=skin.onBeforeCompile;
   skin.customProgramCacheKey=()=>`aquarium-gastropod-${id}`;
   skin.onBeforeCompile=(shader)=>{
@@ -105,6 +106,7 @@ function bivalve(node, parts, resources, uniforms, id) {
   const shellColour=mussel ? '#424c60' : oyster ? '#9b8b75' : scallop ? '#b98765' : '#b2a186';
   const shellMat=waterLit(resources,uniforms,{color:shellColour,roughness:mussel?.53:.74,side:THREE.DoubleSide},{grain:'organic'});
   const mantleColour=mussel||oyster ? '#d9ae82' : scallop?'#e46135':'#436e95';
+  shellMat.userData.habitatFinish='shell';
   const mantle=waterLit(resources,uniforms,{color:mantleColour,roughness:.56,
     emissive:scallop?'#ff7ac4':mussel||oyster?'#8b9bff':'#55f9de',emissiveIntensity:1.55},{grain:'organic',nightGlow:true});
   const top=placeMesh(node,shell,shellMat,-.57,.22,0,.98,-1,1.11);
