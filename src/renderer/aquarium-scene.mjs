@@ -126,14 +126,14 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const smart = () => appearance.smartAnimals;
   const obstacles = aquariumObstacles();
   const firstScenery=scene.children.length;
-  const habitat = makeHabitat(scene,resources,uniforms,settings,seededRandom(settings.seed),visibleWidth,textures,obstacles);
+  const {banks: habitat, sources} = makeHabitat(scene,resources,uniforms,settings,seededRandom(settings.seed),visibleWidth,textures,obstacles);
   const { vents, nodes: decorations } = makeDecorations(scene,resources,uniforms,floorAt,width,settings.decorations,
-    seededRandom(settings.seed ^ 72289),settings.quality,obstacles,editable);
+    seededRandom(settings.seed ^ 72289),settings.quality,obstacles);
   const placement = habitatPlacement({ editable, canvas, scene, camera, target, decorations, items: settings.decorations,
-    width, floorAt, resources, renderer, shadeDecorations:node=>obstacles.refresh(node) });
+    width, floorAt, resources, renderer, shadeDecorations(node) { obstacles.refresh(node); particles.moveVent(node.position); } });
   const food = createFoodSimulation({ random: seededRandom(settings.seed ^ 31071), floor: floorAt, flow, obstacles });
   for(const root of scene.children.slice(firstScenery)) root.traverse(node=>{
-    if(node.material?.isMeshStandardMaterial && !node.material.transparent && node.material.name!=='Substrate') {
+    if(node.material?.isMeshStandardMaterial && (node.material.depthWrite || node.material.alphaTest > 0) && node.material.name!=='Substrate') {
       node.castShadow=true;
     }
   });
@@ -142,18 +142,20 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const emitters=[];
   const animateFish = makeFish(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 82717),width,habitat,food,
     { visibleWidth, waterline:depth.waterline, obstacles, smart, visitors, swimmingContacts, emitters });
-  const fishLights=movingHabitatLights(scene,emitters,settings.quality==='eco'?1:2);
   const animateTurtles = makeTurtles(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 8139),visibleWidth,
     { visitors, swimmingContacts, obstacles, smart, waterline:depth.waterline });
   animateTurtles(0,1);
   const swimmers=scene.children.slice(firstSwimmer);
   const animateInhabitants = makeInhabitants(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 52773),width,habitat,food,
-    { smart, obstacles, visibleWidth, waterline:depth.waterline, swimmers, current:flow, visitors, swimmingContacts });
+    { smart, obstacles, visibleWidth, waterline:depth.waterline, swimmers, current:flow, visitors, swimmingContacts, emitters });
   const residents = scene.children.slice(firstSwimmer);
+  const receivers=emitters.map(source=>source.position);
+  const colonyLights=movingHabitatLights(scene,sources,settings.quality==='high'?2:1,{stationary:true,receivers});
+  const fishLights=movingHabitatLights(scene,emitters,settings.quality==='eco'?1:settings.quality==='high'?3:2,{receivers});
   const shadows = habitatShadows(renderer, scene, sun, resources, settings.quality, residents);
   shadows.configure(settings.shadows);
   const paintFood = makeFood(scene,resources,uniforms,food);
-  const sizeParticles = makeWaterParticles(scene,resources,uniforms,seededRandom(settings.seed ^ 19753),settings,width,vents,floorAt);
+  const particles = makeWaterParticles(scene,resources,uniforms,seededRandom(settings.seed ^ 19753),settings,width,vents,floorAt);
   const { ripple, strength } = surfaceRipple(scene,resources);
   scene.traverse((node)=>{
     if (node.isMesh && node.material.isMeshStandardMaterial) node.receiveShadow=true;
@@ -169,7 +171,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   let light = 1;
   const resize = habitatViewport(canvas, renderer, camera, bloom, settings.quality, (w, h) => {
     backdrop.resize(camera.aspect, w, h);
-    sizeParticles(h);
+    particles.resize(h);
   });
 
   const texturesControl = habitatTextureSwitch(pool => loadAquariumTextures(pool, settings.quality), maps => {
@@ -201,11 +203,16 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       uniforms.tankLight.value=.12+day*.88;
       sky.color.copy(moonlight).lerp(daylight,day).lerp(evening,twilight*.21).lerp(reefMoon,adaptation*.70);
       sky.groundColor.copy(nightFloor).lerp(dayFloor,day);
-      sky.intensity=(.37 + (.54+moon*.19)*(1-day) + day*1.28 + twilight*.31) * brightness*(1.-adaptation*.37);
+      sky.intensity=(.23 + (.34+moon*.14)*(1-day) + day*1.04 + twilight*.20) * brightness*(1.-adaptation*.37);
+      const directionX=THREE.MathUtils.lerp(13,-14.3,day), height=16+10*day-7*twilight;
+      if (Math.abs(sun.position.x-directionX)>.01 || Math.abs(sun.position.y-height)>.01) {
+        sun.position.set(directionX,height,5.6);
+        renderer.shadowMap.needsUpdate=true;
+      }
       sun.color.copy(moonlight).lerp(daylight,day).lerp(evening,twilight*.70);
       sun.intensity=(.17 + (.22+moon*.19)*(1-day) + day*2.21 + twilight*.58) * brightness;
       rim.color.copy(dayRim).lerp(reefRim,adaptation);
-      rim.intensity=(.31+day*.31+adaptation*.43)*brightness;
+      rim.intensity=(.15+day*.20+adaptation*.19)*brightness;
       scene.fog.color.copy(darkFog).lerp(dayFog,day).lerp(reefFog,adaptation*.72).multiplyScalar(waterBrightness);
       scene.fog.density=water.fog*(1.21-day*.04);
       backdrop.light(day,twilight,waterBrightness);
@@ -274,6 +281,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       }
       paintFood();
       fishLights(delta,uniforms.tankNight.value);
+      colonyLights(delta,uniforms.tankNight.value);
       shadows.update(delta);
       const geometry=bloom.draw(scene,camera,uniforms.tankNight.value,appearance.gamma,measuring,appearance.ambientOcclusion);
       if (measuring) return {simulationMs,reversals,geometry};

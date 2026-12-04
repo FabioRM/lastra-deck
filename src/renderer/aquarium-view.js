@@ -10,7 +10,8 @@
   function needsRebuild(old, updated) {
     return geometryFields.some((key) => old[key] !== updated[key])
       || Object.keys(updated.stock).some((id) => old.stock[id] !== updated.stock[id])
-      || JSON.stringify(old.decorations) !== JSON.stringify(updated.decorations);
+      || old.decorations.length !== updated.decorations.length
+      || old.decorations.some((item, index) => item.type !== updated.decorations[index].type);
   }
 
   function mount({ canvas, status, canFeed = () => true, maxRate = Infinity, editable = false }) {
@@ -151,7 +152,13 @@
         : import('./habitat-scene.mjs').then((module) => module.createLandHabitat);
       load = builder.then(async (create) => {
         if (!isCurrent()) return;
-        scene = await create(canvas, settings, isCurrent, { editable });
+        const initial = settings;
+        scene = await create(canvas, initial, isCurrent, { editable });
+        if (scene && initial !== settings) {
+          settings.decorations.forEach((item, index) => {
+            if (JSON.stringify(item) !== JSON.stringify(initial.decorations[index])) scene.previewDecoration?.(index, item);
+          });
+        }
         scene?.configure(settings);
         if (scene) refreshTextures();
         scene?.setCamera?.(camera);
@@ -170,6 +177,11 @@
       const updated = { ...normalized, ...activeHabitat(normalized) };
       const rebuild = settings && needsRebuild(settings, updated);
       const changedMotion = settings?.motion !== updated.motion;
+      if (!rebuild && scene && settings) {
+        updated.decorations.forEach((item, index) => {
+          if (JSON.stringify(item) !== JSON.stringify(settings.decorations[index])) scene.previewDecoration?.(index, item);
+        });
+      }
       settings = updated;
       placement = undefined;
       labelCanvas();

@@ -69,7 +69,8 @@
     'deck-shortcut-settings': [['Global keyboard shortcuts', 'global-shortcuts-heading', 'hotkeys keybind ctrl tasti rapidi scorciatoie combinazioni']],
     'pet-settings': [['Deck pet', 'pet-settings-heading', 'tamagotchi animal habitat name motion character preview story animale ambiente nome animazioni personaggio anteprima storia']],
     'aquarium-settings': [
-      ['Aquarium preview', 'aquarium-preview-heading', 'preview desktop simulate feeding xeneon anteprima simulazione mangime'],
+      ['Saved configurations', 'habitat-configurations', 'save load library salva carica configurazioni'],
+      ['Habitat preview', 'aquarium-preview-heading', 'preview desktop simulate feeding xeneon anteprima simulazione mangime'],
       ['Habitat preset', 'aquarium-preset-heading', 'gallery images preset defaults galleria immagini predefiniti'],
       ['Aquascape', 'aquarium-layout-heading', 'aquarium reef kelp plants sand acqua acquario coralli piante sabbia'],
       ['Reef growth', 'aquarium-growth-heading', 'seaweed macroalgae coral sponges alghe coralli spugne densità'],

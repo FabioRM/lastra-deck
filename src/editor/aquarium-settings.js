@@ -16,6 +16,24 @@
   const status = document.getElementById('aquarium-settings-status');
   const total = document.getElementById('aquarium-stock-total');
   const saveButton = document.getElementById('aquarium-save');
+  const configName = document.getElementById('habitat-name');
+  const configSelect = document.getElementById('habitat-load');
+  let configurations = [], savedName = '';
+  function refreshConfigurations() {
+    configSelect.replaceChildren(new Option(t('Choose a configuration'), ''),
+      ...configurations.map(entry => new Option(entry.name, entry.name)));
+    configSelect.value = configurations.find(entry => entry.name === configName.value)?.name ?? '';
+  }
+  configSelect.addEventListener('change', () => {
+    const entry = configurations.find(item => item.name === configSelect.value);
+    if (!entry) return;
+    configName.value = entry.name;
+    selectedDecoration = 0;
+    message = '';
+    failed = highlight = false;
+    render(entry.settings);
+  });
+  configName.addEventListener('input', () => update());
   const discardButton = document.getElementById('aquarium-discard');
   const previewFeeding = document.getElementById('aquarium-preview-feeding');
   const previewCanvas = document.getElementById('aquarium-preview-canvas');
@@ -72,6 +90,7 @@
   let drag, previewTimer;
   let panelLightingFrame;
   let panelLightingRequested = false;
+  let panelSignature;
   let highlight = false;
   let saved, draft, lastPreview;
   let dirty = false;
@@ -115,6 +134,7 @@
   }
 
   function localizePage() {
+    refreshConfigurations();
     localize();
     update();
     filterStock();
@@ -336,17 +356,18 @@
         : count > STOCK_LIMIT ? 'The habitat has reached its animal limit.' : '';
     const signature = JSON.stringify(value);
     dirty = Boolean(problem) || signature !== JSON.stringify(saved);
-    saveButton.disabled = saving || !dirty || Boolean(problem);
+    saveButton.disabled = saving || Boolean(problem) || (!dirty && (!configName.value.trim() || configName.value.trim() === savedName));
     discardButton.disabled = saving || !dirty;
     form.elements.namedItem('environment').disabled = Boolean(stockInvalid || count > STOCK_LIMIT);
     status.classList.toggle('error', Boolean(problem) || failed);
-    const label = t(problem || message || (dirty ? 'Unsaved aquarium changes.' : ''));
+    const label = t(problem || message || (dirty ? 'Unsaved habitat changes.' : ''));
     if (status.textContent !== label) status.textContent = label;
     for (const name of ['bubblePattern', 'bubbleDensity']) form.elements.namedItem(name).disabled = !value.bubbles;
     for (const name of ['feedType', 'portion']) form.elements.namedItem(name).disabled = !value.touch;
     form.elements.namedItem('glowIntensity').disabled = !value.nightBioluminescence;
     form.elements.namedItem('turtleVisits').disabled = !(value.stock.greenTurtle || value.stock.hawksbill);
     if (updatePreview && !problem && lastPreview !== signature) {
+      if (dirty || panelLightingRequested) panelLightingFrame ??= requestAnimationFrame(sendPanelLighting);
       lastPreview = signature;
       previewFeeding.hidden = !value.touch;
       view.configure({ ...value, enabled: true });
@@ -359,13 +380,23 @@
     if (panelLightingFrame !== undefined) sendPanelLighting();
     saving = true;
     failed = false;
-    message = 'Saving aquarium settings…';
+    message = 'Saving configuration…';
     update();
     try {
-      saved = await api.setAquarium(value);
-      message = JSON.stringify(read()) === JSON.stringify(value) ? 'Aquarium settings saved.' : '';
+      const base = catalogLabel(ENVIRONMENTS[environment]);
+      let name = configName.value.trim();
+      if (!name) {
+        name = base;
+        let number = 2;
+        while (configurations.some(entry => entry.name.toLowerCase() === name.toLowerCase())) name = base + ' ' + number++;
+      }
+      saved = await api.setAquarium(value, name);
+      configurations = await api.getHabitatConfigurations();
+      savedName = configName.value = name;
+      refreshConfigurations();
+      message = JSON.stringify(read()) === JSON.stringify(value) ? 'Configuration saved.' : '';
     } catch {
-      message = 'Could not save aquarium settings.';
+      message = 'Could not save configuration.';
       failed = true;
     } finally {
       saving = false;
@@ -403,8 +434,7 @@
   for (const button of lightControls) button.addEventListener('click', () => {
     const mode = button.dataset.aquariumLightPreview;
     setLightPreview(mode);
-    if (mode === 'auto') stopPanelLighting();
-    else sendPanelLighting();
+    sendPanelLighting();
   });
 
   function lightingControlsVisible() {
@@ -414,12 +444,18 @@
   function sendPanelLighting() {
     if (panelLightingFrame !== undefined) cancelAnimationFrame(panelLightingFrame);
     panelLightingFrame = undefined;
-    if (!draft || !lightingControlsVisible() || lightPreview === 'auto') return;
+    if (!draft || !lightingControlsVisible() || !form.checkValidity() || total.classList.contains('invalid')) return;
+    const settings = read();
+    const signature = JSON.stringify([lightPreview, settings]);
+    if (signature === panelSignature) return;
+    panelSignature = signature;
     panelLightingRequested = true;
     const nightBrightness = form.elements.namedItem('nightBrightness').valueAsNumber;
     const nightBioluminescence = form.elements.namedItem('nightBioluminescence').checked;
     const glowIntensity = form.elements.namedItem('glowIntensity').valueAsNumber;
-    void api.previewAquariumLighting({ mode: lightPreview, nightBrightness, nightBioluminescence, glowIntensity }).catch(() => {});
+    void api.previewAquariumLighting({ mode: lightPreview, settings, nightBrightness, nightBioluminescence, glowIntensity }).then(shown => {
+      if (!shown && panelSignature === signature) panelSignature = undefined;
+    }).catch(() => { if (panelSignature === signature) panelSignature = undefined; });
   }
 
   function stopPanelLighting() {
@@ -427,6 +463,7 @@
     panelLightingFrame = undefined;
     if (!panelLightingRequested) return;
     panelLightingRequested = false;
+    panelSignature = undefined;
     void api.previewAquariumLighting(null).catch(() => {});
   }
 
@@ -516,6 +553,7 @@
     renderSelection();
     view.previewDecoration(index, item);
     edited(commit, false);
+    if (!commit) panelLightingFrame ??= requestAnimationFrame(sendPanelLighting);
     return true;
   }
 
@@ -609,7 +647,12 @@
     draft = changeHabitat(draft, { seed: crypto.getRandomValues(new Uint32Array(1))[0] });
     edited(true);
   });
+  document.getElementById('habitat-regenerate-all').addEventListener('click', () => {
+    render(window.LastraAquariumSettings.regenerateHabitats(read(), () => crypto.getRandomValues(new Uint32Array(1))[0]));
+  });
   discardButton.addEventListener('click', () => {
+    configName.value = savedName;
+    refreshConfigurations();
     stopPanelLighting();
     setLightPreview('auto');
     message = '';
@@ -635,6 +678,7 @@
 
   function updateVisibility() {
     const controlsVisible = lightingControlsVisible();
+    if (controlsVisible && dirty && !panelLightingRequested) sendPanelLighting();
     if (!controlsVisible) {
       stopPanelLighting();
       setLightPreview('auto');
@@ -671,14 +715,18 @@
   panel.addEventListener('settings:open', updateLocation);
   document.addEventListener('lastra-language', localizePage);
   selectEnvironment('aquarium');
-  Promise.all([api.getAquarium(),import('./decoration-collisions.mjs')]).then(([settings,collisions]) => {
+  Promise.all([api.getAquarium(),import('./decoration-collisions.mjs'),api.getHabitatConfigurations()]).then(([settings,collisions,library]) => {
     fitsDecoration=collisions.decorationPlacementGuard();
+    configurations = library;
+    const signature = JSON.stringify(settings);
+    savedName = configName.value = library.find(entry => JSON.stringify(entry.settings) === signature)?.name ?? '';
+    refreshConfigurations();
     saved = settings;
     render(saved);
     form.inert = false;
     if (lightPreview !== 'auto') sendPanelLighting();
   }).catch(() => {
-    message = 'Could not load aquarium settings.';
+    message = 'Could not load habitat settings.';
     failed = true;
     update();
   });

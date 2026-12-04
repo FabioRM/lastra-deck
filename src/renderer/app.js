@@ -20,7 +20,7 @@
   const VIEW_BUTTONS = { obs: 'obs-tab', apps: 'app-views-tab', emoji: 'emoji-tab' };
   // Views that replace Deck Keys and leave the navigation row in place.
   const SIDE_VIEWS = ['emoji-panel', 'obs-panel', 'app-views-panel', 'pet-habitat'];
-  const VIEW_LABELS = { keys: 'Deck keys', dashboard: 'Dashboard', stats: 'Stats', feeds: 'Feeds', aquarium: 'Aquarium' };
+  const VIEW_LABELS = { keys: 'Deck keys', dashboard: 'Dashboard', stats: 'Stats', feeds: 'Feeds', aquarium: 'Habitats' };
 
   const api = window.lastra;
   const { t, set: setLanguage } = window.LastraI18n;
@@ -181,7 +181,7 @@
     updateShortcutSearch(profile, !activeView);
     const next = nextPrimaryView();
     viewSwitch.dataset.next = next;
-    viewSwitch.title = t(aquariumPreview ? 'End aquarium lighting preview' : 'Show ' + VIEW_LABELS[next]);
+    viewSwitch.title = t(aquariumPreview ? 'End habitat preview' : 'Show ' + VIEW_LABELS[next]);
     viewSwitch.setAttribute('aria-label', viewSwitch.title);
   }
 

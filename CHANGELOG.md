@@ -4,6 +4,12 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 2.1.0
+
+- Animals cast shadows that follow their pose and the light source. Scenery can shade passing animals, and nearby glowing animals and plants can cast coloured light and shadows.
+- Changes in Settings → Habitats appear live on the XENEON EDGE. Open Saved configurations to name and save a setup or load it again. Discard changes restores the saved setup.
+- Regenerate all six environments together while keeping their animal populations, placed decorations and texture choices.
+
 ## 2.0.0
 
 - Animals that keep turning or taking small steps in the same spot now look for a clear way out. They check the terrain along each route and can back away from a rock before turning. This works with Smart animal behaviour on or off.

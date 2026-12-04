@@ -83,19 +83,6 @@ function makeStone(kind) {
   return source;
 }
 
-function shadowTexture(resources) {
-  const image = document.createElement('canvas');
-  image.width = image.height = 64;
-  const ink = image.getContext('2d');
-  const fade = ink.createRadialGradient(32,32,6,32,32,32);
-  fade.addColorStop(0, '#091415');
-  fade.addColorStop(.56, '#09141566');
-  fade.addColorStop(1, '#09141500');
-  ink.fillStyle = fade;
-  ink.fillRect(0,0,64,64);
-  return resources.keep(new THREE.CanvasTexture(image));
-}
-
 export function makeHabitat(scene, resources, uniforms, settings, random, visibleWidth, textures, obstacles) {
   const bed = BEDS[settings.substrate];
   const bounce = colonyLightMap(resources,uniforms);
@@ -116,9 +103,7 @@ export function makeHabitat(scene, resources, uniforms, settings, random, visibl
 
   const stoneMaterial = waterLit(resources, uniforms, { color: '#ffffff', roughness: .95 },
     { grain: 'rock', nightPattern: HABITAT_LIGHT.stone, habitatBounce:true });
-  const stones = [], shadows = [], scanned = [];
-  const shadow = (x,z,size) => shadows.push({ position:[x, floorAt(x,z)+.054, z+.16],
-    scale:[size*1.28,size*.89,1], rotation:[-Math.PI/2,0,0] });
+  const stones = [], scanned = [];
   for (const { x, z, size, plane } of settings.rocks ? ridges : []) {
     const mound = plane === 'front' ? .81 : settings.layout === 'canyon' || settings.layout === 'shelf' ? .94 : .73;
     if (plane==='front' && ['mixed','coastal'].includes(settings.rockStyle) && textures.boulderGeometry) {
@@ -127,7 +112,6 @@ export function makeHabitat(scene, resources, uniforms, settings, random, visibl
         color:settings.substrate==='silt' ? '#aaa18a' : settings.substrate==='basalt' ? '#b5b9ae' : '#d9d6bf' });
     } else stones.push({ position:[x, floorAt(x,z)+size*.20, z], scale:[size*1.36,size*mound,size*.95],
       rotation:[random()*.64,random()*6.28,random()*.35], color: bed.rock });
-    shadow(x,z,size*1.56);
     for (let i=0; i<Math.round(4+settings.rocks*.13); i++) {
       const angle = random()*Math.PI*2;
       const r = size*(.51+random()*1.39);
@@ -190,9 +174,6 @@ export function makeHabitat(scene, resources, uniforms, settings, random, visibl
     }
     placeInstances(scene,shell,fossil,fragments);
   }
-  placeInstances(scene, resources.keep(new THREE.PlaneGeometry(2,2)), resources.keep(new THREE.MeshBasicMaterial({
-    color: '#9c9c9c', map: shadowTexture(resources), transparent: true, depthWrite: false, opacity: .68,
-  })), shadows);
   if (settings.rocks && (settings.layout === 'roots' || settings.layout === 'bank')) makeRoots(scene, resources, uniforms, ridges, random, obstacles);
   if (settings.coralDensity) {
       const density=settings.coralDensity;
@@ -215,7 +196,7 @@ export function makeHabitat(scene, resources, uniforms, settings, random, visibl
   makeSeaweed(scene,resources,uniforms,seededRandom(settings.seed^7139),settings,ridges,visibleWidth,floorAt,bounce.add);
   makeSponges(scene,resources,uniforms,seededRandom(settings.seed^95959),settings,ridges,visibleWidth,floorAt,bounce.add);
   bounce.bake();
-  return settings.rocks ? ridges : ridges.map(({ x,z })=>({x,z,size:.08}));
+  return {banks: settings.rocks ? ridges : ridges.map(({x,z}) => ({x,z,size:.08})), sources: bounce.emitters};
 }
 
 function makeRoots(scene, resources, uniforms, ridges, random, obstacles) {
@@ -266,7 +247,7 @@ function makeReef(scene, resources, uniforms, ridges, random, quality, style, de
     const height = floorAt(x,z) + size*.52;
     const [base, pink] = colors[index%colors.length];
     const start = new THREE.Vector3(x-.39, height, z+.45);
-    addLight?.(start.x,start.z,1.5+size*2.42,.51);
+    addLight?.(start.x,start.z,1.5+size*2.42,.51,'coral',height+size*.7);
     const fan=style==='soft'||(style==='mixed'&&index%3===1);
     const foreground=plane==='front';
     const primaryScale=size*(foreground ? .68 : fan ? 1.00 : 1.05);
@@ -312,7 +293,7 @@ function makeReef(scene, resources, uniforms, ridges, random, quality, style, de
       const px=x+size*(.29+.38*colony), pz=z+size*(.66+.21*colony);
       const at=floorAt(px,pz)+size*(colony===0?.28:.14);
       const mound=size*(.37+random()*.16);
-      addLight?.(px,pz,1.1+mound*2.81,.36);
+      addLight?.(px,pz,1.1+mound*2.81,.36,'coral',at+mound*.72);
       const lobes=detailed ? 34+Math.round(density*.19) : 26;
       if (style==='plates' || (style==='mixed' && colony%3===0)) brains.push({
         position:[px,at,pz],scale:[mound*.93,mound*.71,mound*.92],rotation:[0,random()*6.28,0],color:pink,
@@ -341,7 +322,7 @@ function makeReef(scene, resources, uniforms, ridges, random, quality, style, de
     if (index%(style==='soft' ? 1:3)) continue;
     const px=x-size*.55, pz=z+size*1.27;
     const base = floorAt(px,pz);
-    addLight?.(px,pz,2.1,.29);
+    addLight?.(px,pz,2.1,.29,'coral',base+.65);
     const anemone = new THREE.Group();
     anemone.position.set(px,base,pz);
     scene.add(anemone);
@@ -430,7 +411,7 @@ function makePlants(scene, resources, uniforms, ridges, random, kind, visibleWid
     const z=(i<ridges.length) ? bank.z-.6-random()*2.1 : -23+random()*33.2;
     const x=(i<ridges.length) ? bank.x+(random()-.5)*2.8 : (random()*2-1)*visibleWidth(z)*1.01;
     const size=i<ridges.length ? .91+random()*.65 : .22+random()*(type==='kelp' ? .83 : .72);
-    addLight(x,z,.80+size*(type==='kelp' ? 3.2 : 2.45),.23+size*.09,'leaf');
+    addLight(x,z,.80+size*(type==='kelp' ? 3.2 : 2.45),.23+size*.09,'leaf',floorAt(x,z)+size);
     batches[type][Math.floor(i/types.length)%3].push({ position:[x,floorAt(x,z)-.02,z],
       scale:[size,size,size],rotation:[0,random()*6.28,0] });
   }

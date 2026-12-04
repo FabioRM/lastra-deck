@@ -102,9 +102,7 @@ function smallParts(resources, uniforms, random) {
     return styles.get(key);
   }
   const eyes=pigment('#141d21',{ roughness:.22 });
-  const sandShadow=resources.keep(new THREE.MeshBasicMaterial({ color:'#202e32', opacity:.35, transparent:true, depthWrite:false }));
-  const shadowDisc=resources.keep(new THREE.CircleGeometry(1,18).rotateX(-Math.PI/2));
-  return { hull, pebble, limb, tip, thinTail, starGeometry, pigment, luminous, strand, eyes, random, shadowDisc, sandShadow };
+  return { hull, pebble, limb, tip, thinTail, starGeometry, pigment, luminous, strand, eyes, random };
 }
 
 function bottomAnimal(parent, parts, resources, uniforms, id) {
@@ -298,7 +296,7 @@ function crustacean(parent, parts, resources, uniforms, id) {
   };
 }
 
-function makeJellies(scene, resources, uniforms, random, count, width, movement) {
+function makeJellies(scene, resources, uniforms, random, count, width, movement, emitters) {
   if (!count) return;
   const bell=resources.keep(new THREE.SphereGeometry(1,26,16,0,Math.PI*2,0,Math.PI*.57));
   const ring=resources.keep(new THREE.TorusGeometry(1,.014,6,40).rotateX(Math.PI/2));
@@ -322,6 +320,7 @@ function makeJellies(scene, resources, uniforms, random, count, width, movement)
     {color,emissive,emissiveIntensity,transparent:true,opacity,depthWrite:false,roughness:.48},{nightGlow:true});
   const rim=tissue('#d1f6ff','#71f9fc',2.2,.65);
   const organs=tissue('#ccaad9','#ef83ee',2.1,.65);
+  organs.userData.castsTranslucentShadow=true;
   const oralArms=tissue('#a4cdd9','#9b9eff',1.25,.57);
   const filaments=strandMaterial(resources,uniforms,'#c3e8f2','#99e8ff',.41);
   for (let i=0;i<count;i++) {
@@ -329,6 +328,9 @@ function makeJellies(scene, resources, uniforms, random, count, width, movement)
     const scale=.48+random()*.38;
     object.scale.setScalar(scale);
     scene.add(object);
+    const source={position:object.position,color:new THREE.Color('#84dfff'),power:2.9*scale,
+      radius:3.4*scale,visible:()=>object.visible,pulse:1};
+    emitters?.push(source);
     const dome=placeMesh(object,bell,membrane,0,.04,0,1,.43,1);
     dome.renderOrder=2;
     const edge=placeMesh(object,ring,rim,0,-.054,0);
@@ -357,6 +359,7 @@ function makeJellies(scene, resources, uniforms, random, count, width, movement)
     const pose=(t,_day,feeding,_mode,speed)=>{
       const pulse=.5+.5*Math.sin(t*(1.95+speed*.53)+offset);
       object.rotation.x=.17*Math.sin(t*.63+offset);
+      source.pulse=.78+.22*pulse;
       dome.scale.set(1.02-.18*pulse,.38+.24*pulse,1.02-.18*pulse);
       edge.scale.setScalar(1.010-.174*pulse);
       edge.position.y=-.04-.046*pulse;
@@ -453,20 +456,19 @@ export function makeInhabitants(scene, resources, uniforms, settings, random, wi
       const pose=kind==='crustacean' ? crustacean(node,parts,resources,uniforms,id)
         : ['star','urchin','nerite'].includes(id) ? bottomAnimal(node,parts,resources,uniforms,id)
           : makeMollusc(node,parts,resources,uniforms,id);
-      const shadow=placeMesh(node,parts.shadowDisc,parts.sandShadow,0,-.016,0,id==='star'?.35:.28,1,.22);
       const bank=rocks[(i*2+population)%rocks.length] ?? {x:0,z:-4,size:0};
       const sign=population++%2 ? 1 : -1;
       const x=i===0 ? width*sign*(.12+random()*.40) : bank.x+.42*sign;
       const z=i===0 ? 2.65-random()*1.8 : bank.z+bank.size*1.31+.54;
       const phase=random()*Math.PI*2;
-      if (movement.add(id,node,pose,shadow,x,z)) continue;
+      if (movement.add(id,node,pose,null,x,z)) continue;
       node.position.set(x,floorAt(x,z)+.034,z);
       node.rotation.y=phase;
       anchored.push({node,pose,phase,seek:random()*.34,bite:0,piece:null});
     }
   }
 
-  makeJellies(scene,resources,uniforms,random,settings.stock.jelly,width,movement);
+  makeJellies(scene,resources,uniforms,random,settings.stock.jelly,width,movement,options?.emitters);
   return (time,delta,day) => {
     const feeding=food.active();
     for (const animal of anchored) {

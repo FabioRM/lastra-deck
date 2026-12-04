@@ -447,7 +447,7 @@ function vegetation(b,{environment:id,plant,plantDensity,quality},random,width,f
     const size=model.size*(.58+random()*.74)*(front ? .89:1);
     b.at(x,y??floorAt(x,z),z,size,random()*TAU);
     plantModel(b,model,random);
-    if(groundLight && key==='lantern') groundLight.add(x,z,size*2.7,.65,[1,.43,.13]);
+    if(groundLight && key==='lantern') groundLight.add(x,z,size*2.7,.65,[1,.43,.13],floorAt(x,z)+size*1.12);
     if(y===undefined)shade(x+.06*size,z-.14*size,size*1.04,size*.74,.80);
   }
   if(plant==='mixed' && groups && (id==='terrarium' || id==='paludarium' || id==='vivarium') && b.hasFoliage) {
@@ -560,7 +560,8 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
   const uniforms=newUniforms(environment);
   const groundLight=environment==='alien' ? colonyLightMap(resources,uniforms,{
     left:-visibleWidth(-16)*1.3,right:visibleWidth(-16)*1.3,back:-23,front:12}) : null;
-  const forms=habitatForms(resources,uniforms,textures,options.referenceMaterials),parts=forms.batch(scene,staticObstacles);
+  const glowSources=[];
+  const forms=habitatForms(resources,uniforms,textures,options.referenceMaterials),parts=forms.batch(scene,staticObstacles,glowSources);
   const shade=groundShadows(resources,uniforms,visibleWidth);
   const light=atmosphere(scene,resources,uniforms,palette,environment);
   makeGround(scene,resources,forms,environment,palette,visibleWidth,floorAt,quality);
@@ -582,9 +583,9 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
   vegetation(parts,options,seededRandom(seed^12653),visibleWidth,floorAt,shade,groundLight);
   parts.finish();
   const shadowTexture=uniforms.habitatShadeMap.value;
-  const staticShade=options.editable ? shadowTexture.image.data.slice() : null;
+  const staticShade=shadowTexture.image.data.slice();
   const nodes=decorations.map((item,index)=>{
-    const node=new THREE.Group(),batch=forms.batch(node),model=data.objectModels[item.type];
+    const node=new THREE.Group(),batch=forms.batch(node,null,item.type==='fault'?null:glowSources),model=data.objectModels[item.type];
     node.name=item.type;
     batch.at(0,0,0,model.size);
     objectModel(batch,model,seededRandom(seed^((index+1)*1933)));
@@ -596,7 +597,13 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
     scene.add(node);
     return node;
   });
-  function shadeDecorations() {
+  function shadeDecorations(moved) {
+    for(const source of glowSources) {
+      if(moved && source.parent!==moved) continue;
+      source.parent.localToWorld(source.position.copy(source.anchor));
+      source.radius=source.localRadius*source.parent.scale.x;
+      source.power=source.localPower*source.parent.scale.x**2;
+    }
     if(staticShade) shadowTexture.image.data.set(staticShade);
     for(const node of nodes) {
       const radius=node.scale.x*data.objectModels[node.name].size;
@@ -604,7 +611,7 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
     }
     shadowTexture.needsUpdate=true;
     groundLight?.bake(nodes.filter(node=>node.name==='ionGeode' || node.name==='crystalField').map(node=>({
-      x:node.position.x,z:node.position.z,radius:3.1*node.scale.x,strength:.94,colour:[.24,.82,1]})));
+      x:node.position.x,y:node.position.y+.95*node.scale.x,z:node.position.z,radius:3.1*node.scale.x,strength:.94,colour:[.24,.82,1]})));
   }
   shadeDecorations();
   skyParticles(scene,resources,uniforms,environment,visibleWidth,seededRandom(seed^29731),quality);
@@ -618,5 +625,5 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
     const slot=contacts.find(p=>now-p.w>1.15);
     slot?.set(x,y,z,now);
   }
-  return {floorAt,nodes,staticObstacles,light,shadeDecorations,setTextures,contact,update(elapsed){uniforms.habitatTime.value=elapsed;}};
+  return {floorAt,nodes,staticObstacles,glowSources,light,shadeDecorations,setTextures,contact,update(elapsed){uniforms.habitatTime.value=elapsed;}};
 }

@@ -12,7 +12,9 @@ const { findEdgeDisplay, describeDisplay } = require('../src/main/display');
 const root = path.resolve(__dirname, '..');
 const output = path.resolve(root, process.env.LASTRA_PANEL_OUTPUT || 'out/panel-light');
 const stage = process.argv[2];
-if(!['baseline','alien','terrarium','survey','gallery-base','gallery-new','startup','revisit','confirm','surface','effects','contacts'].includes(stage)) {
+const settingsFile = process.env.LASTRA_PANEL_SETTINGS;
+const profile = settingsFile ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')).settings : {};
+if(!['baseline','alien','terrarium','survey','gallery-base','gallery-new','startup','revisit','confirm','surface','effects','contacts','shadow-probe'].includes(stage)) {
   throw new Error('Expected baseline, alien, terrarium, survey, gallery-base or gallery-new');
 }
 const folderUrl = dir => pathToFileURL(dir + path.sep).href;
@@ -97,9 +99,9 @@ function cases() {
   return rows;
 }
 
-async function prepare(base, row, stageName) {
+async function prepare(base, row, stageName, profile) {
   const {normalizeAquarium,activeHabitat} = window.LastraAquariumSettings;
-  const value = normalizeAquarium({ environment:row.id, quality:row.quality });
+  const value = normalizeAquarium({ ...profile, environment:row.id, quality:row.quality });
   const settings = { ...value,...activeHabitat(value) };
   if(row.passage) {
     settings.stock={lanternOrb:5};
@@ -283,6 +285,16 @@ app.whenReady().then(async()=>{
   const errors=[];
   page.on('console-message',event=>{if(event.level==='error')errors.push(event.message.slice(0,3600));});
   const report=path.join(output,stage+'.jsonl');
+  if(stage==='shadow-probe') {
+    await win.loadFile(html);
+    const result=await page.executeJavaScript(`import(${JSON.stringify(base+'scripts/habitat-shadow-probe.mjs')}).then(module=>module.measureAnimalShadows(document.querySelector('canvas')))`);
+    if(errors.length) throw new Error(errors.join('\n'));
+    fs.writeFileSync(report,JSON.stringify({display,result})+'\n');
+    console.log(JSON.stringify(result));
+    clearInterval(keepVisible);
+    app.quit();
+    return;
+  }
   const previous=fs.existsSync(report)?fs.readFileSync(report,'utf8').trim().split('\n').filter(Boolean).map(s=>JSON.parse(s).key):[];
   for(const row of cases()) {
     const key=[row.id,row.phase,row.quality,row.textures?'on':'off',row.lights??'auto',row.repeat,
@@ -293,7 +305,7 @@ app.whenReady().then(async()=>{
     const memory=[];
     await win.loadFile(html);
     const start=Date.now();
-    const args=[base,row,reference?'baseline':stage].map(value=>JSON.stringify(value)).join(',');
+    const args=[base,row,reference?'baseline':stage,profile].map(value=>JSON.stringify(value)).join(',');
     const {size,textureMs,backend}=await page.executeJavaScript('('+prepare+')('+args+')');
     const startupMs=Date.now()-start;
     if(row.passage) {

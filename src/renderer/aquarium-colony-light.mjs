@@ -16,13 +16,18 @@ function tissueColour(x, z, kind) {
 }
 
 export function colonyLightMap(resources, uniforms, extent) {
-  const sources = [];
+  const sources = [], emitters = [];
   let texture;
-  function add(x, z, radius, strength, kind = 'coral') {
-    sources.push({x,z,radius,strength,colour:Array.isArray(kind)?kind:tissueColour(x,z,kind)});
+  function add(x, z, radius, strength, kind = 'coral', y = 0) {
+    sources.push({x,y,z,radius,strength,colour:Array.isArray(kind)?kind:tissueColour(x,z,kind)});
   }
   function bake(decorations=[]) {
     const all=sources.concat(decorations);
+    emitters.length = 0;
+    for (const {x, y, z, radius, strength, colour} of all) {
+      emitters.push({position: new THREE.Vector3(x, y, z), color: new THREE.Color(...colour),
+        power: strength * radius * 2.4, radius: radius * 1.65, visible: () => true});
+    }
     let left=0, right=0, back=0, front=0;
     for (const {x,z,radius} of all) {
       left=Math.min(left,x-radius); right=Math.max(right,x+radius);
@@ -63,5 +68,5 @@ export function colonyLightMap(resources, uniforms, extent) {
     texture.needsUpdate=true;
     uniforms.habitatLightUV.value.set(1/(right-left),1/(front-back),-left/(right-left),-back/(front-back));
   }
-  return {add,bake};
+  return {add,bake,emitters};
 }

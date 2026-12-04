@@ -1185,6 +1185,7 @@ function setAquariumLightingPreview(value) {
   if (value !== null && (!edge || deckSession.blocked || deckReveal.active || !win || win.isDestroyed()
     || !win.isVisible() || win.isMinimized() || !editor?.isVisible() || editor.isMinimized())) return false;
   const current = aquarium.previewLighting(value);
+  if (current?.settings || before?.settings) send('deck:aquarium', current?.settings ?? aquarium.current);
   if (current?.mode !== before?.mode || current?.nightBrightness !== before?.nightBrightness
     || current?.glowIntensity !== before?.glowIntensity || current?.nightBioluminescence !== before?.nightBioluminescence) {
     send('deck:aquarium-lighting-preview', current);
@@ -1759,10 +1760,11 @@ function registerIpc() {
   }
   edit('editor:pet:set', configurePet);
   edit('editor:aquarium:get', () => aquarium.current);
+  edit('editor:aquarium:configurations', () => aquarium.configurations);
   edit('editor:aquarium:lighting-preview', setAquariumLightingPreview);
-  function configureAquarium(settings) {
+  function configureAquarium(settings, name) {
     const wasEnabled = aquarium.current.enabled;
-    const current = aquarium.configure(settings);
+    const current = aquarium.configure(settings, name);
     send('deck:aquarium', current);
     if (!current.enabled) setAquariumLightingPreview(null);
     else if (aquarium.lightingPreview) send('deck:aquarium-lighting-preview', aquarium.lightingPreview);
@@ -2181,7 +2183,7 @@ function registerIpc() {
     send('deck:window-visibility', win.isVisible() && !win.isMinimized());
     send('deck:appearance', appearance.current);
     send('deck:pet', deckPet.current);
-    send('deck:aquarium', aquarium.current);
+    send('deck:aquarium', aquarium.lightingPreview?.settings ?? aquarium.current);
     send('deck:aquarium-lighting-preview', aquarium.lightingPreview);
     sendDeckNavigation();
     if (feeds) {

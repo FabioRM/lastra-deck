@@ -156,26 +156,6 @@ function animalMaterial(resources, habitat) {
   return {material,night};
 }
 
-function contactShadows(scene,resources,actors) {
-  const grounded=actors.filter(actor=>!actor.flies && (actor.movement!=='swim' || actor.amphibious));
-  if(!grounded.length) return null;
-  const quad=resources.keep(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2));
-  const material=resources.keep(new THREE.MeshBasicMaterial({color:'#272026',transparent:true,opacity:.32,depthWrite:false,
-    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
-  material.onBeforeCompile=shader=>{
-    shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 shadowUv;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nshadowUv=uv*2.-1.;');
-    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 shadowUv;')
-      .replace('#include <alphamap_fragment>','#include <alphamap_fragment>\ndiffuseColor.a*=pow(max(0.,1.-dot(shadowUv,shadowUv)),2.);');
-  };
-  const shadows=new THREE.InstancedMesh(quad,material,grounded.length);
-  shadows.name='Ground contact shadows'; shadows.frustumCulled=false;
-  shadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  grounded.forEach((actor,i)=>{actor.shadowSlot=i;});
-  scene.add(shadows);
-  return shadows;
-}
-
 export function makeHabitatFauna({scene,resources,habitat,species=globalThis.LastraHabitatFauna?.SPECIES[habitat],
   stock,width,visibleWidth=(z)=>width*THREE.MathUtils.clamp((17.5-z)/17.5,.57,1.65),floorAt,random,
   quality='balanced',channelZ,waterLevel=.38,decorations=[],staticObstacles=[],smart,onContact}) {
@@ -215,19 +195,30 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       movement.start({mesh,beats,actions,style,index:i,info,movement:info.movement,x,z,bank,heading,scale},shape);
     }
   }
+  const receivers=actors.map(actor=>(actor.renderPosition=new THREE.Vector3()));
   const emitters=[];
   for(const a of actors) {
     const orb=a.info.form==='orb', firefly=a.info.form==='firefly';
     const scorpion=habitat==='terrarium' && a.info.form==='scorpion';
-    if(!orb && !firefly && !scorpion) continue;
+    // Use the same fluorescent vertex mask as the skin shader. Species without
+    // luminous tissue never occupy a light slot.
+    const geometry=a.mesh.geometry;
+    if (geometry.userData.emission === undefined) {
+      const detail=geometry.getAttribute('habitatDetail');
+      let sum=0;
+      for(let i=0;i<detail.count;i++) sum+=detail.getY(i);
+      geometry.userData.emission=sum/detail.count;
+    }
+    const emission=geometry.userData.emission;
+    if(!orb && !firefly && !scorpion && emission<.008) continue;
     a.lightPosition=new THREE.Vector3();
     a.lightSource={position:a.lightPosition,visible:()=>a.visible,pulse:1,
-      color:new THREE.Color(orb?a.info.accent:firefly?'#e4ff88':'#88d7b3'),
-      power:orb?5.8:firefly?1.1:.48,radius:orb?5.4:firefly?2.45:1.55};
+      color:new THREE.Color(firefly?'#e4ff88':scorpion?'#88d7b3':a.info.accent),
+      power:orb?5.8:firefly?1.1:scorpion?.48:Math.min(3,emission*7*a.scale),
+      radius:orb?5.4:firefly?2.45:scorpion?1.55:1.6+a.scale};
     a.flashPhase=a.x*.47+a.z*.83;
     emitters.push(a.lightSource);
   }
-  const shadows=contactShadows(scene,resources,actors);
   const {lerp,clamp}=THREE.MathUtils;
 
   function update(time,delta,day,glow) {
@@ -240,6 +231,7 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       const x=w0*a.olderX+w1*a.oldX+w2*a.x,z=w0*a.olderZ+w1*a.oldZ+w2*a.z;
       const yaw=lerp(a.oldYaw,a.heading,blend),pitch=lerp(a.oldPitch,a.pitch,blend);
       pose.position.set(x,w0*a.olderY+w1*a.oldY+w2*a.y,z);
+      a.renderPosition.copy(pose.position);
       if(a.lightPosition) a.lightPosition.set(x,pose.position.y+.32*a.scale,z);
       pose.rotation.set(lerp(a.oldRoll,a.roll,blend),yaw,pitch,'YXZ');
       if(a.facingOffset) pose.rotateY(a.facingOffset);
@@ -258,22 +250,11 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
         actionLevel=a.lightSource.pulse=.035+.965*flash**5;
       }
       a.actions.setXYZW(a.index,a.sidewinding?9:a.style,actionLevel,lerp(a.oldFold,a.fold,blend),lerp(a.oldWingPower,a.wingPower,blend));
-      if(a.shadowSlot!==undefined) {
-        const floor=lerp(a.oldFloor,a.floor,blend);
-        const across=floorAt(x+Math.sin(yaw)*.27,z+Math.cos(yaw)*.27);
-        pose.position.y=floor+.031;
-        pose.rotation.set(clamp(-Math.atan2(across-floor,.27),-.52,.52),yaw,pitch,'YXZ');
-        if(a.facingOffset) pose.rotateY(a.facingOffset);
-        const size=a.visible && !a.onSupport?a.scale*(1-a.immersion):0;
-        pose.scale.set(size*1.52,1,size*.87); pose.updateMatrix();
-        shadows.setMatrixAt(a.shadowSlot,pose.matrix);
-      }
     }
     for(const {mesh,beats,actions} of batches) {
       mesh.instanceMatrix.needsUpdate=true; beats.needsUpdate=true; actions.needsUpdate=true;
     }
-    if(shadows) shadows.instanceMatrix.needsUpdate=true;
   }
   update(0,0,1,0);
-  return {update,emitters,meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract};
+  return {update,emitters,receivers,meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract};
 }

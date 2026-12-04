@@ -208,6 +208,7 @@ export function makeWaterParticles(scene, resources, uniforms, random, settings,
   const density=settings.bubbleDensity/100;
   const bubbleCount=settings.bubbles && spots.length ? Math.round(density*((settings.quality==='eco'?94:144)+vents.length*18)) : 0;
   const coordinates = [], traits = [];
+  const ventParticles = new Map(vents.map(vent => [vent, []]));
   for (let i = 0; i < count + bubbleCount; i++) {
     const bubble = i >= count;
     const bubbleIndex=i-count;
@@ -216,6 +217,7 @@ export function makeWaterParticles(scene, resources, uniforms, random, settings,
     const spot=bubble ? spots[bubbleIndex%spots.length] : null;
     const z=bubble && !scattered ? spot.z+(random()-.5)*.31 : -29+random()*40;
     const x=bubble && !scattered ? spot.x+(random()-.5)*.50 : (random()*2-1)*size*(1-z/17.5)*1.13;
+    if (!scattered) ventParticles.get(spot)?.push({index:i, dx:x-spot.x, dz:z-spot.z});
     const phase=random();
     coordinates.push(x,phase*8.3,z);
     traits.push(phase,.32+random()*(bubble?1.25:.9),bubble ? 1:0,bubble ? floor(x,z)+.075 : 0);
@@ -286,5 +288,19 @@ export function makeWaterParticles(scene, resources, uniforms, random, settings,
     `,
   }));
   scene.add(new THREE.Points(geometry, material));
-  return (height) => { state.viewportScale.value = height / 650; };
+  return {
+    resize(height) { state.viewportScale.value = height / 650; },
+    moveVent(vent) {
+      const entries=ventParticles.get(vent);
+      if (!entries?.length) return;
+      const {position,particle}=geometry.attributes;
+      for (const {index,dx,dz} of entries) {
+        const x=vent.x+dx,z=vent.z+dz;
+        position.setX(index,x); position.setZ(index,z);
+        particle.setW(index,floor(x,z)+.075);
+      }
+      position.needsUpdate=particle.needsUpdate=true;
+      geometry.computeBoundingSphere();
+    },
+  };
 }

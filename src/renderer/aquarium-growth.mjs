@@ -87,7 +87,7 @@ export function makeSeaweed(scene,resources,uniforms,random,settings,banks,visib
     const kind=types[i%types.length];
     const base=kind==='kelp' ? .32 : .66;
     const size=base+random()*(kind==='kelp'?.43:.47);
-    addLight?.(position[0],position[2],.80+size*(kind==='kelp'?3.4:2.55),.32,kind==='red'?'red':'leaf');
+    addLight?.(position[0],position[2],.80+size*(kind==='kelp'?3.4:2.55),.32,kind==='red'?'red':'leaf',position[1]+size);
     const tint=['#fff8e7','#c8cbb3','#d7ded0','#f2e6bc'][i%4];
     const group=batches.get(kind) ?? [];
     group.push({position,scale:[size*(.8+random()*.28),size,size],rotation:[0,random()*6.28,0],color:tint});
@@ -147,7 +147,7 @@ export function makeSponges(scene,resources,uniforms,random,settings,banks,visib
   const hues=[['#e0aa66','#bb8457','#dfad81'],['#a57591','#be8892','#d7a092'],['#bc775c','#a67069','#d89470']];
   for (const [i,position] of growSites(random,visibleWidth,floor,banks,amount).entries()) {
     const type=types[i%types.length], scale=.44+random()*.74;
-    addLight?.(position[0],position[2],.7+scale*2.1,.35);
+    addLight?.(position[0],position[2],.7+scale*2.1,.35,'coral',position[1]+scale*.7);
     addSpongeCluster(groups[type],random,type,position,scale,hues[i%hues.length],floor);
   }
   const material=waterLit(resources,uniforms,{color:'#fff',roughness:.88,side:THREE.DoubleSide},{grain:'sponge',nightPattern:HABITAT_LIGHT.sponge});

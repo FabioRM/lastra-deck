@@ -118,7 +118,7 @@ function surface(resources, style, uniforms,textures) {
         diffuseColor.rgb=mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.76,.79,.64),smoothstep(.85,1.15,soilPatch)*.68);
         float shade=texture2D(habitatShadeMap,p*habitatShadeUV.xy+habitatShadeUV.zw).r;
         float dapple=landNoise(p*.65)+.39*landNoise(p*2.9);
-        diffuseColor.rgb*=mix(vec3(.39,.46,.49),vec3(1.),shade);
+        diffuseColor.rgb*=mix(vec3(.78,.80,.81),vec3(1.),shade);
         diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.61,.71,.67),vec3(1.16,1.10,.91),smoothstep(.69,1.0,dapple)),habitatCanopy);
         float submerged=smoothstep(-.025,.83,habitatWaterLevel-landPoint.y);
         float refracted=abs(sin(p.x*3.1+p.y*2.0+sin(p.y*1.88+habitatClock*.65)*2.1));
@@ -172,7 +172,7 @@ function surface(resources, style, uniforms,textures) {
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
         ${receivesGlow ? `vec3 pool=texture2D(habitatLightMap,landPoint.xz*habitatLightUV.xy+habitatLightUV.zw).rgb;
           float height=max(0.,landPoint.y-.38);
-          totalEmissiveRadiance+=pool*habitatGlow*(.08+.73*diffuseColor.rgb)/(1.+height*height);` : ''}
+          totalEmissiveRadiance+=pool*habitatGlow*(.025+.22*diffuseColor.rgb)/(1.+height*height);` : ''}
         ${style==='accent'||style==='gem'||style==='bract' ? `float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),1.28);
           float fiber=pow(max(0.,cos(landLocal.y*33.+landLocal.x*9.+landLocal.z*4.)),13.);
           totalEmissiveRadiance+=diffuseColor.rgb*habitatGlow*(.17+.80*edge+.27*fiber);` : ''}
@@ -222,7 +222,10 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
     geometry.setAttribute('habitatStem',stem);
     return geometry;
   }
-  function batch(parent,obstacles) {
+  function batch(parent,obstacles,emitters) {
+    // One representative luminous surface per plant or rock cluster. The
+    // anchor is local so rotating or scaling an editor decoration moves its light.
+    let emitter, largest=0;
     const groups=new Map();
     let flexibility=0;
     const root=new THREE.Object3D(),part=new THREE.Object3D(),delta=new THREE.Vector3(),q=new THREE.Quaternion();
@@ -239,6 +242,21 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
       if (rx?.isQuaternion) part.quaternion.copy(rx);
       else part.rotation.set(rx,ry,rz,'YXZ');
       part.updateMatrix();
+      if (emitters && ['gem','bract','accent'].includes(style)) {
+        const area=scale*scale*Math.max(sx*sy,sy*sz,sx*sz);
+        if (area>largest) {
+          if (!emitter) {
+            emitter={anchor:new THREE.Vector3(),position:new THREE.Vector3(),color:new THREE.Color(),
+              parent,visible:()=>parent.visible,radius:0,power:0};
+            emitters.push(emitter);
+          }
+          largest=area;
+          emitter.anchor.set(0,.72,0).applyMatrix4(part.matrix).applyMatrix4(root.matrix);
+          emitter.color.set(color);
+          emitter.localRadius=Math.min(5,.9+Math.sqrt(area)*4.2);
+          emitter.localPower=Math.min(7,.3+area*7.5);
+        }
+      }
       const stem=flexibility ? [...root.position.toArray(),flexibility] : null;
       groups.get(id).parts.push([new THREE.Matrix4().multiplyMatrices(root.matrix,part.matrix),color,stem]);
     }
@@ -251,7 +269,7 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
     return { piece,line,hasFoliage:textures.useFoliage ?? Boolean(textures.foliage),hasScan:Boolean(textures.boulderGeometry),
       bend(amount) { flexibility=amount; },
       at(x,y,z,size=1,angle=0) {
-        flexibility=0;
+        flexibility=0; emitter=null; largest=0;
         root.position.set(x,y,z);root.rotation.y=angle;root.scale.setScalar(size);root.updateMatrix();
       },
       finish() {

@@ -35,11 +35,11 @@ The deck comes with 14 themes and five quick looks. [Deck look](docs/deck-look.m
 
 ## Getting started
 
-Download Lastra 2.0.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v2.0.0/Lastra-Setup-2.0.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v2.0.0/Lastra-2.0.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v2.0.0/Lastra-2.0.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v2.0.0)
+Download Lastra 2.1.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v2.1.0/Lastra-Setup-2.1.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v2.1.0/Lastra-2.1.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v2.1.0/Lastra-2.1.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v2.1.0)
 
 Set the XENEON EDGE to **Extend these displays** in Windows Display settings. The panel runs at 2560 × 720 in landscape and 720 × 2560 in portrait.
 
-**Install the app.** Run `Lastra-Setup-2.0.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
+**Install the app.** Run `Lastra-Setup-2.1.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
 
 **Run from source.** Install **Node.js 22.12.0 or later**, as required by the Electron installer, then run these commands from the project directory. Source runs never check for updates. To build the installer yourself, see [Releasing](docs/releasing.md).
 
@@ -87,21 +87,21 @@ See the compact and full-screen views and watch the new play and care animations
 
 Choose **Aquarium** in the deck’s view switcher for a full-screen 3D tank with the time, date, and the four corner controls. Tap the water to drop food and watch the fish swim toward it.
 
-In **Settings → Aquarium**, start with a reef, kelp forest, sunken wreck, or one of four other habitats. Set the tank depth, water, current, lighting, and the number of each of the 53 animal species. Choose the types and densities of swaying algae, corals, and sponges, place decorations on the tank map, and adjust bubble intensity and turtle visits.
+In **Settings → Habitats**, start with a reef, kelp forest, sunken wreck, or one of four other habitats. Set the tank depth, water, current, lighting, and the number of each of the 53 animal species. Choose the types and densities of swaying algae, corals, and sponges, place decorations on the tank map, and adjust bubble intensity and turtle visits.
 
-Choose **Settings → Aquarium → Environment** to display an aquarium, terrarium, vivarium, paludarium, alien planet or rainforest in the same deck view. Each habitat remembers its own animals, plants and decorations. Use **Day** and **Night** to check the lighting and glow, then **Save aquarium** to apply your choice. Touch the scene to attract land-habitat animals or feed the aquarium.
+Choose **Settings → Habitats → Environment** to display an aquarium, terrarium, vivarium, paludarium, alien planet or rainforest in the same deck view. Each habitat remembers its own animals, plants and decorations. Changes appear live on the XENEON EDGE. Use **Day** and **Night** to check light and shadow, or **Regenerate all environments** to try new scenery. Touch the scene to attract land-habitat animals or feed the aquarium.
 
-Enable **Smart animal behaviour** to watch animals react to nearby residents and cover. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 2.0.0](https://fabiorm.github.io/lastra-deck/changelog.html#v2-0-0)
+Enable **Smart animal behaviour** to watch animals react to nearby residents and cover. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 2.1.0](https://fabiorm.github.io/lastra-deck/changelog.html#v2-1-0)
 
 Animation pauses when you switch views or the idle cover appears. [Watch the aquarium and feeding demos](https://fabiorm.github.io/lastra-deck/#aquarium)
 
-Open **Settings → Aquarium** to try your changes on the desktop. The 3D preview stays visible while you scroll the controls. Start with `npm run dev -- --settings` when the XENEON EDGE is disconnected. Use **Feed the aquarium** to try feeding, then choose **Save aquarium** to apply the setup to the deck.
+Open **Settings → Habitats** to try your changes on the desktop. The 3D preview stays visible while you scroll the controls. Start with `npm run dev -- --settings` when the XENEON EDGE is disconnected. Use **Feed the aquarium** to try feeding, then open **Saved configurations** to name and save a setup or load one you saved earlier.
 
 The Aquarium settings include snapshots of the habitats and visual examples beside the sliders. Drag a decoration on the overhead map or in the 3D preview. Both views update as you move it. Drag the water to orbit the tank, scroll or use **−** and **+** to zoom, and choose **Reset view** to return to the front.
 
 Under **Circadian lighting**, **Night bioluminescence** lights the markings of all 53 species, the leaf veins, corals and sponges. Nearby rocks and sand catch their colours, and plankton flashes when you tap to feed. The effect starts enabled. Switch it off for a moonlit tank and switch it back on to restore your chosen intensity. [Compare the lighting modes](https://fabiorm.github.io/lastra-deck/#night-aquarium)
 
-Adjust **Night brightness** and **Glow intensity** independently. **Day** and **Night** change the desktop preview and the XENEON EDGE together. Moving either night slider switches both previews to **Night**. Choose **Live cycle** or leave the Aquarium settings to restore the panel’s previous view and saved light schedule. **Save aquarium** keeps the values.
+Adjust **Night brightness** and **Glow intensity** independently. **Day** and **Night** change the desktop preview and the XENEON EDGE together. Moving either night slider switches both previews to **Night**. Choose **Live cycle** to preview the schedule. Leaving the habitat settings ends the preview. Choose **Save configuration** to keep your changes.
 
 ![A green sea turtle crosses the coral reef on a CORSAIR XENEON EDGE](docs/preview-aquarium-reef.webp)
 

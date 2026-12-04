@@ -2,9 +2,10 @@ import * as THREE from '../../node_modules/three/build/three.module.js';
 
 // Sources are persistent objects. A slot fades out before it moves to a new
 // source, so changing priorities cannot sweep a detached light across the scene.
-export function movingHabitatLights(scene, sources, count) {
+export function movingHabitatLights(scene, sources, count, {stationary = false, receivers = []} = {}) {
   const slots=Array.from({length:Math.min(count,sources.length)},()=>{
     const light=new THREE.PointLight(0xffffff,0,1,2);
+    light.userData.stationaryGlow = stationary;
     light.visible=false;
     scene.add(light);
     return {light,owner:null,next:null,weight:0};
@@ -29,6 +30,13 @@ export function movingHabitatLights(scene, sources, count) {
           if(!candidate.visible() || chosen.includes(candidate)) continue;
           const p=candidate.position;
           let priority=candidate.power/(1+.012*(17-p.z)**2+.0015*p.x*p.x);
+          // Prioritize lights that can actually illuminate a nearby resident.
+          let proximity=0;
+          for(const receiver of receivers) {
+            const distance=p.distanceToSquared(receiver);
+            if(distance>.12) proximity=Math.max(proximity,1-distance/(candidate.radius*candidate.radius));
+          }
+          priority*=1+2*proximity;
           if(slot.owner===candidate) priority*=1.35;
           for(const other of chosen) if(other.position.distanceToSquared(p)<16) priority*=.4;
           if(priority>score) {best=candidate;score=priority;}

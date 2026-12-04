@@ -74,7 +74,7 @@
         <p class="settings-nav-label">Views</p>
         <button type="button" data-settings-section="deck-shortcut-settings" aria-controls="deck-shortcut-settings">Deck keys</button>
         <button type="button" data-settings-section="pet-settings" aria-controls="pet-settings">Deck pet</button>
-        <button type="button" data-settings-section="aquarium-settings" aria-controls="aquarium-settings">Aquarium</button>
+        <button type="button" data-settings-section="aquarium-settings" aria-controls="aquarium-settings">Habitats</button>
         <button type="button" data-settings-section="dashboard-settings" aria-controls="dashboard-settings">Dashboard</button>
         <button type="button" data-settings-section="tool-settings" aria-controls="tool-settings">Tools</button>
       </div>
@@ -174,17 +174,21 @@
         </aside>
         <div id="aquarium-controls" data-settings-scroll>
           <div class="settings-page-heading">
-            <h2 id="aquarium-settings-heading" tabindex="-1">Aquarium</h2>
-            <p>Adjust the controls and check the result in the 3D preview before saving.</p>
+            <h2 id="aquarium-settings-heading" tabindex="-1">Habitats</h2>
+            <p>Changes appear live on the XENEON EDGE. Save a configuration to use it again.</p>
           </div>
         <form id="aquarium-preferences" class="deck-settings" inert>
-          <div class="aquarium-save-bar">
-            <p id="aquarium-settings-status" class="settings-status" role="status"></p>
+          <details class="deck-settings-card aquarium-wide" id="habitat-configurations">
+            <summary>Saved configurations</summary>
+            <label class="field">Load a configuration<select id="habitat-load"></select></label>
+            <label class="field">Configuration name<input id="habitat-name" maxlength="64" autocomplete="off"></label>
+
             <div class="aquarium-save-actions">
               <button id="aquarium-discard" type="button" class="quiet" disabled>Discard changes</button>
-              <button id="aquarium-save" type="submit" class="primary" data-settings-save aria-keyshortcuts="Control+S" title="Save aquarium (Ctrl+S)" disabled>Save aquarium</button>
+              <button id="aquarium-save" type="submit" class="primary" data-settings-save aria-keyshortcuts="Control+S" title="Save configuration (Ctrl+S)" disabled>Save configuration</button>
             </div>
-          </div>
+          </details>
+          <p id="aquarium-settings-status" class="settings-status aquarium-wide" role="status"></p>
           <section class="deck-settings-card aquarium-wide" aria-labelledby="aquarium-environment-heading">
             <h3 id="aquarium-environment-heading">Environment</h3>
             <label class="field">Displayed habitat<select name="environment"></select></label>
@@ -192,7 +196,7 @@
             <label class="field"><span>Gamma <output data-aquarium-range="gamma"></output></span>
               <input name="gamma" type="range" min="0.65" max="1.60" step="0.01"></label>
             <button type="button" class="quiet" id="aquarium-gamma-reset">Reset gamma</button>
-            <label class="check"><input name="enabled" type="checkbox">Show Aquarium in the view switcher</label>
+            <label class="check"><input name="enabled" type="checkbox">Show habitats in the view switcher</label>
           </section>
           <section class="deck-settings-card aquarium-wide" aria-labelledby="aquarium-preset-heading" data-aquatic>
             <h3 id="aquarium-preset-heading" tabindex="-1">Habitat preset</h3>
@@ -223,6 +227,7 @@
                 <input name="plants" type="range" min="0" max="100"></label>
             </div>
             <button id="aquarium-reshape" type="button" class="quiet">Regenerate scenery</button>
+            <button id="habitat-regenerate-all" type="button" class="quiet">Regenerate all environments</button>
           </section>
           <section class="deck-settings-card" aria-labelledby="aquarium-growth-heading" data-aquatic>
             <h3 id="aquarium-growth-heading" tabindex="-1">Reef growth</h3>

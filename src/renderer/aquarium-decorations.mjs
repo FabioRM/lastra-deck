@@ -23,7 +23,7 @@ export function decorationCoordinates(x, z, width) {
   };
 }
 
-export function makeDecorations(scene, resources, uniforms, floorAt, width, decorations, random, quality, obstacles, editable = false) {
+export function makeDecorations(scene, resources, uniforms, floorAt, width, decorations, random, quality, obstacles) {
   const vents = [], nodes = [];
   if (!decorations.length) return { vents, nodes };
   const stone = waterLit(resources,uniforms,{color:'#fff',roughness:.91},{grain:'rock',nightPattern:HABITAT_LIGHT.stone});
@@ -156,7 +156,7 @@ export function makeDecorations(scene, resources, uniforms, floorAt, width, deco
       if(!node) return;
       node.userData.solidHabitatPart=true;
       node.userData.collisionClusters=clusters;
-      obstacles?.add(node,clusters,editable ? group : undefined);
+      obstacles?.add(node,clusters,group);
     };
     switch (item.type) {
       case 'arch': arch(group); break;
@@ -174,7 +174,7 @@ export function makeDecorations(scene, resources, uniforms, floorAt, width, deco
       case 'jar': vase(group,false); break;
       case 'vent':
         placeMesh(group,pebble,iron,0,.08,0,.64,.15,.57);
-        vents.push({ x: group.position.x, z: group.position.z });
+        vents.push(group.position);
         break;
     }
     const solid = !['kelpPatch','redAlgae','coralThicket'].includes(item.type);

@@ -163,6 +163,12 @@
     return settings.environment === 'aquarium' ? settings : settings.habitats[settings.environment];
   }
 
+  function regenerateHabitats(settings, nextSeed) {
+    const habitats = Object.fromEntries(Object.entries(settings.habitats).map(([id, habitat]) =>
+      [id, {...habitat, seed: nextSeed()}]));
+    return {...settings, seed: nextSeed(), habitats};
+  }
+
   function normalizeNightLighting(value, brightness = 100) {
     return {
       nightBrightness: bounded(value.nightBrightness, 20, 200, brightness),
@@ -285,7 +291,7 @@
   }
 
   const aquarium = { SPECIES, PRESETS, CHOICES, DECORATIONS, DECORATION_LIMIT, STOCK_LIMIT, ENVIRONMENTS, activeHabitat,
-    normalizeAquarium, normalizeNightLighting, applyAquariumPreset, aquariumLight, solarElevation };
+    normalizeAquarium, normalizeNightLighting, regenerateHabitats, applyAquariumPreset, aquariumLight, solarElevation };
   if (typeof module === 'object') module.exports = aquarium;
   else window.LastraAquariumSettings = aquarium;
 }

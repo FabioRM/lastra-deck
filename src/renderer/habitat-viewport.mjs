@@ -27,8 +27,7 @@ export function habitatViewport(canvas, renderer, camera, bloom, quality, onResi
 }
 
 export function habitatPlacement({ editable, canvas, scene, camera, target, decorations, items, width, floorAt, resources, renderer, shadeDecorations }) {
-  if (!editable) return {};
-  const previewCamera = makeAquariumPreviewCamera(canvas, camera, target, decorations, width, floorAt);
+  const previewCamera = editable ? makeAquariumPreviewCamera(canvas, camera, target, decorations, width, floorAt) : null;
   const bounds = new THREE.Box3();
   const size = new THREE.Vector3();
   let halo, highlighted;
@@ -55,7 +54,7 @@ export function habitatPlacement({ editable, canvas, scene, camera, target, deco
     halo.scale.set(Math.max(.82, size.x * .64), 1, Math.max(.66, size.z * .64));
   }
   return {
-    setCamera: previewCamera.setView, pickDecoration: previewCamera.pick, decorationPlacement: previewCamera.placement,
+    setCamera: previewCamera?.setView, pickDecoration: previewCamera?.pick, decorationPlacement: previewCamera?.placement,
     highlightDecoration,
     previewDecoration(index, item) {
       const object = decorations[index];

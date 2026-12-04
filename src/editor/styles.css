@@ -582,21 +582,9 @@ main {
 @container aquarium-controls (max-width: 600px) {
   #aquarium-controls .aquarium-decor-layout { grid-template-columns: minmax(0, 1fr); }
 }
-.aquarium-save-bar {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 3;
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  justify-content: space-between;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-}
+#habitat-configurations summary { cursor: pointer; font-weight: 600; }
+#habitat-configurations[open] > * + * { margin-block-start: 10px; }
+#aquarium-settings-status:empty { display: none; }
 .aquarium-save-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 #aquarium-stock { display: grid; gap: 12px; }
 #aquarium-stock fieldset { padding: 11px 13px 13px; border: 1px solid var(--border); border-radius: 8px; min-inline-size: 0; }

@@ -869,3 +869,23 @@ test('occasional turtle visits leave a quiet interval and frequent passes return
   assert.equal(turtlePass(12,'occasional',2),null);
   assert.equal(turtlePass(68,'occasional',0).direction,-1);
 });
+
+test('regenerating every habitat and previewing a named configuration preserves the saved original', (t) => {
+  const file = path.join(tempDir(t, 'lastra-habitat-library-'), 'aquarium.json');
+  const { regenerateHabitats } = require('../src/shared/aquarium');
+  const store = new AquariumSettings(file);
+  const original = store.configure({environment:'vivarium'}, 'Original');
+  let seed = 0;
+  const next = regenerateHabitats(original, () => ++seed);
+  const generated = [next, ...Object.values(next.habitats)].map(h => h.seed);
+  assert.equal(new Set(generated).size, 6);
+  assert.deepEqual(next.habitats.alien.stock, original.habitats.alien.stock);
+  store.previewLighting({...next, mode:'auto', settings:next});
+  assert.deepEqual(store.current, original);
+  assert.deepEqual(new AquariumSettings(file).configurations, [{name:'Original',settings:original}]);
+  store.configure(next, 'Trial');
+  store.configure({...next, gamma:1.2}, 'trial');
+  assert.deepEqual(new AquariumSettings(file).configurations.map(entry=>entry.name), ['Original','trial']);
+  assert.equal(new AquariumSettings(file).current.gamma, 1.2);
+  assert.deepEqual(store.previewLighting(null), null);
+});

@@ -22,7 +22,7 @@ const LIGHT = {
 };
 
 export async function createLandHabitat(canvas, settings, isCurrent = () => true,
-  { editable = false, movingLightCount = settings.quality==='eco'?1:2,
+  { editable = false, movingLightCount = settings.quality==='eco'?1:settings.quality==='high'?3:2,
     ridges = true, referenceMaterials = false } = {}) {
   if (!isCurrent()) return null;
   const resources = aquariumResources();
@@ -70,7 +70,8 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
       smart, onContact:scenery.contact,
       random: seededRandom(settings.seed ^ 82717), quality: settings.quality,
       channelZ: habitatChannelZ, waterLevel: HABITAT_WATER_LEVEL });
-    const lightEmitters=movingHabitatLights(scene,fauna.emitters,movingLightCount);
+    const lightEmitters=movingHabitatLights(scene,fauna.emitters,movingLightCount,{receivers:fauna.receivers});
+    const colonyLights=movingHabitatLights(scene,scenery.glowSources,settings.quality==='high'?2:1,{stationary:true,receivers:fauna.receivers});
     const bloom = makeAquariumBloom(renderer, resources, settings.quality);
     const resize = habitatViewport(canvas, renderer, camera, bloom, settings.quality);
     const placement = habitatPlacement({ editable, canvas, scene, camera, target, decorations: scenery.nodes,
@@ -108,18 +109,18 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
         const brightness = THREE.MathUtils.lerp(appearance.brightness, lighting.nightBrightness, night) / 100;
         glow = lighting.nightBioluminescence ? night * lighting.glowIntensity / 100 : 0;
         sky.color.copy(moonlight).lerp(skyDay, day);
-        sky.intensity = THREE.MathUtils.lerp(.47 + phase.moon * .16, palette.fill, day) * brightness;
+        sky.intensity = THREE.MathUtils.lerp(.24 + phase.moon * .09, palette.fill * .73, day) * brightness;
         scene.environmentIntensity=(.045+.32*day)*brightness;
         sun.color.copy(moonlight).lerp(dayTone, day).lerp(dusk, phase.twilight * .76);
-        const sunHeight=38*(.075+.49*day);
+        const sunHeight=38*(.40+.26*day-.20*phase.twilight);
         if(Math.abs(sun.position.y-sunHeight)>.02) {
           const reach=Math.sqrt(38**2-sunHeight**2);
-          sun.position.set(reach*Math.sin(-.62),sunHeight,sun.target.position.z-reach*Math.cos(-.62));
+          sun.position.set(reach*Math.sin(.63-1.42*day),sunHeight,sun.target.position.z-reach*Math.cos(.63-1.42*day));
           renderer.shadowMap.needsUpdate=true;
         }
-        sun.intensity = (.20 + palette.sun * day + .52 * phase.twilight) * brightness;
+        sun.intensity = (.44 + palette.sun * day + .52 * phase.twilight) * brightness;
         rim.color.copy(moonlight).lerp(dayRim, day);
-        rim.intensity = (.24 + day * .30) * brightness;
+        rim.intensity = (.095 + day * .22) * brightness;
         scenery.light(day, phase.twilight, brightness, glow);
       },
       feed(clientX, clientY) {
@@ -141,6 +142,7 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
         scenery.update(elapsed);
         fauna.update(elapsed, delta, day, glow);
         lightEmitters(delta,glow);
+        colonyLights(delta,glow);
         if (!editable) {
           camera.position.x = Math.sin(elapsed * .085) * Math.min(.60, width * .045);
           camera.lookAt(target);

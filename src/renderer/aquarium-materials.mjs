@@ -147,7 +147,7 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
         ${habitatBounce ? `vec3 irradiance=texture2D(habitatLightMap,tankWorld.xz*habitatLightUV.xy+habitatLightUV.zw).rgb;
           // Colonies light the bed and the foot of a boulder. Its crest still catches moonlight.
           float heightAboveBed=max(0.,tankWorld.y-.45);
-          vec3 reflectance=.085+.70*sqrt(clamp(diffuseColor.rgb,0.,1.));
+          vec3 reflectance=.025+.24*sqrt(clamp(diffuseColor.rgb,0.,1.));
           totalEmissiveRadiance+=irradiance*reflectance/(1.+.45*heightAboveBed*heightAboveBed);` : ''}
         totalEmissiveRadiance=mix(baseEmission,totalEmissiveRadiance,tankNight);
       }` : ''}

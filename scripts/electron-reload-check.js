@@ -119,6 +119,8 @@ async function checkTextureEditor(editor) {
   await setEffects();
   await setGamma(1.18);
   await evaluate(toggle + '.click()');
+  await click('habitat-regenerate-all');
+  await evaluate("document.getElementById('habitat-configurations').open=true; document.getElementById('habitat-name').value='Shadow trial'");
   await click('aquarium-save');
   const due = Date.now() + 5000;
   while (await evaluate('lastraEditor.getAquarium().then(settings => settings.texturesEnabled)')) {
@@ -129,6 +131,12 @@ async function checkTextureEditor(editor) {
   assert.equal(await evaluate('lastraEditor.getAquarium().then(s => s.gamma)'),1.18);
   assert.deepEqual(await evaluate('lastraEditor.getAquarium().then(s => [s.shadows,s.ambientOcclusion,s.smartAnimals])'),
     ['dynamic',true,true]);
+  const [entry] = await evaluate('lastraEditor.getHabitatConfigurations()');
+  assert.equal(entry.name, 'Shadow trial');
+  assert.equal(new Set([entry.settings, ...Object.values(entry.settings.habitats)].map(h => h.seed)).size, 6);
+  await choose('alien');
+  await evaluate("document.getElementById('habitat-load').value='Shadow trial'; document.getElementById('habitat-load').dispatchEvent(new Event('change'))");
+  assert.equal(await evaluate(select+'.value'), 'aquarium');
   await evaluate("document.querySelector('[data-desktop-tab=profile]').click()");
   console.log('Aquarium textures, shared gamma, per-environment drafts, discard and save verified.');
 }

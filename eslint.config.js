@@ -41,7 +41,7 @@ module.exports = [
     languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.node } },
   },
   {
-    files: ['src/renderer/**/*.mjs', 'src/editor/**/*.mjs'],
+    files: ['src/renderer/**/*.mjs', 'src/editor/**/*.mjs', 'scripts/habitat-shadow-probe.mjs'],
     languageOptions: { sourceType: 'module', globals: globals.browser },
   },
   {

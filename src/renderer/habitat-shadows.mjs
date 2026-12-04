@@ -5,14 +5,17 @@ import * as THREE from '../../node_modules/three/build/three.module.js';
 export function habitatShadows(renderer, scene, sun, resources, quality, movingRoots) {
   const skins = new Map(), moving = [];
   for (const root of movingRoots) root.traverse(node => {
-    if (node.isMesh && node.material?.isMeshStandardMaterial && node.material.depthWrite) moving.push(node);
+    if (node.isMesh && node.material?.isMeshStandardMaterial) {
+      node.receiveShadow = true;
+      if (node.material.depthWrite || node.material.userData.castsTranslucentShadow) moving.push(node);
+    }
   });
   const pointLights = scene.children.filter(node => node.isPointLight);
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
-  sun.shadow.mapSize.setScalar(quality === 'high' ? 2048 : quality === 'eco' ? 512 : 1024);
+  sun.shadow.mapSize.setScalar(quality === 'high' ? 4096 : quality === 'eco' ? 1024 : 2048);
   for (const light of pointLights) {
-    light.shadow.mapSize.setScalar(quality === 'high' ? 512 : 256);
+    light.shadow.mapSize.setScalar(quality === 'eco' ? 128 : quality === 'high' ? 512 : 256);
     light.shadow.bias = -.001;
     light.shadow.normalBias = .018;
   }
@@ -42,14 +45,25 @@ export function habitatShadows(renderer, scene, sun, resources, quality, movingR
     mode = next;
     renderer.shadowMap.enabled = sun.castShadow = mode !== 'off';
     for (const mesh of moving) mesh.castShadow = mode === 'dynamic';
-    for (const light of pointLights) light.castShadow = mode === 'dynamic';
-    if (mode === 'dynamic') scene.traverse(node => {
+    for (const light of pointLights) light.castShadow = mode === 'dynamic' || (mode === 'static' && light.userData.stationaryGlow);
+    if (mode !== 'off') scene.traverse(node => {
       if (node.isMesh && node.castShadow && node.material.isMeshStandardMaterial) silhouette(node);
     });
     renderer.shadowMap.needsUpdate = true;
     age = Infinity;
   }
+  const lastPositions = new Map();
   function update(dt) {
+    if (mode === 'static') {
+      // A hidden glow has no shadow map until it is first lit, and a dragged colony can move.
+      for (const light of pointLights) {
+        if (!light.castShadow || !light.visible) { lastPositions.delete(light); continue; }
+        if (!lastPositions.get(light)?.equals(light.position)) {
+          lastPositions.set(light, light.position.clone());
+          renderer.shadowMap.needsUpdate = true;
+        }
+      }
+    }
     if (mode !== 'dynamic') return;
     age += dt;
     const interval = quality === 'high' ? 1/60 : quality === 'eco' ? 1/20 : 1/30;
