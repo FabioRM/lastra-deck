@@ -309,7 +309,7 @@ function fishMaterial(resources, species, uniforms, stroke) {
       float swing = pow(1.-smoothstep(-1.13,.52,position.x),1.8);
       transformed.z += swing*mix(.042,.225,swimStroke.y)*sin(swimStroke.x - position.x*5.7);
       float bendArm = position.x-.08;
-      transformed.z += swimStroke.z*bendArm*bendArm*.36;
+      transformed.z += swimStroke.z*bendArm*bendArm*.46;
       fishWorld = (modelMatrix*vec4(transformed,1.)).xyz;
       if (fishPart>1.5 && fishPart<2.5) transformed.y -= mix(.026,.046,swimStroke.y)*sin(swimStroke.x + position.x*3.)*abs(position.z)*3.;
     `);

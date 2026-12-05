@@ -149,9 +149,10 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const emitters=[];
   const idle = () => {};
   const animateFish = settings.plantsOnly ? idle : makeFish(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 82717),width,habitat,food,
-    { visibleWidth, waterline:depth.waterline, obstacles, smart, visitors, swimmingContacts, emitters });
+    { visibleWidth, waterline:depth.waterline, obstacles, smart, visitors, swimmingContacts, emitters, edgeExits:true });
   const animateTurtles = settings.plantsOnly ? idle : makeTurtles(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 8139),visibleWidth,
-    { visitors, swimmingContacts, obstacles, smart, waterline:depth.waterline });
+    { visitors, swimmingContacts, obstacles, smart, waterline:depth.waterline,
+      scare:(x,y,z,radius)=>animateFish.startle?.(x,y,z,radius,.5) });
   animateTurtles(0,1);
   const swimmers=scene.children.slice(firstSwimmer);
   const animateInhabitants = settings.plantsOnly ? idle : makeInhabitants(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 52773),width,habitat,food,

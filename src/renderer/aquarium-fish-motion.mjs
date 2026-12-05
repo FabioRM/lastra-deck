@@ -4,6 +4,7 @@ import { fishContact, fishContactsOverlap, poseFishContact } from './aquarium-fi
 
 const TAU = Math.PI * 2;
 const UP = new THREE.Vector3(0,1,0);
+const STILL = new THREE.Vector3();
 const LANES = [
   [.87, 4.8], [.76,-10], [.18,-18], [-.82,-13], [-.89,2],
   [-.29,7.0], [.36,-3], [-.53,-15], [.81,-2], [-.03,5.0],
@@ -20,9 +21,20 @@ const PASSING = [[1,0,0],[1,2,.4],[1,-2,.4],[1,.8,1.84],[1,-.8,1.84],[1,.8,-1.84
 const PASS_SECONDS = .53;
 const ESCAPE_LEVELS = [.02,-.37,.43,-.84,.92,-1.45,1.45];
 const ESCAPE_LENGTHS = [5.3,3.1,1.35,.46];
-const LOOK_AHEAD = 1.65;
+// Predictive avoidance: how far ahead other swimmers are projected, and the course samples around the wish.
+const AVOID_HORIZON = 1.6;
+const AVOID_YAWS = [0,.2,-.2,.42,-.42,.7,-.7,1.1,-1.1];
+const AVOID_PITCHES = [0,.14,-.14,.3,-.3];
 // The steepest climb or dive a swimming fish holds, in radians (about 34°).
 const MAX_PITCH = .6;
+// How quickly a fish can build up or ease off its rate of turn, in radians per second squared.
+const TURN_ACCELERATION = 7.5;
+// Swimming out of view at the sides: how often a fish heading for a side leaves the view, how often it
+// comes back from the opposite side instead of turning around unseen, and how far past the edge it may go.
+const EXIT_CHANCE = .5;
+const WRAP_CHANCE = .4;
+// How firmly a school follower closes the gap to its place, per second.
+const FORMATION_GAIN = 1.4;
 const angleBetween = (from,to) => Math.atan2(Math.sin(to-from),Math.cos(to-from));
 
 const BEHAVIOUR = {
@@ -59,9 +71,10 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   const target = new THREE.Vector3(), probe = new THREE.Vector3(), step = new THREE.Vector3();
   const steer = new THREE.Vector3(), offset = new THREE.Vector3(), mouth = new THREE.Vector3();
   const axis = new THREE.Vector3(), lateral = new THREE.Vector3();
-  const avoidance = new THREE.Vector3(), dodge = new THREE.Vector3(), angles = new THREE.Euler(0,0,0,'YZX');
+  const dodge = new THREE.Vector3(), angles = new THREE.Euler(0,0,0,'YZX');
   const translated = new THREE.Vector3(), tangent = new THREE.Vector3(), relative = new THREE.Vector3();
-  const approach = new THREE.Vector3();
+  const steerCandidate = new THREE.Vector3();
+  const nearby = [];
   const travel = new THREE.Vector3();
   const facing = new THREE.Vector3();
   const beforeMove = new THREE.Vector3();
@@ -80,9 +93,13 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     return true;
   }
 
+  // A fish leaving the view, following a leader that does, or still out of view may swim past the sides.
+  const roaming = fish => fish.exit || fish.wrapFrom || fish.outside || fish.leader?.exit;
+  const beyond = fish => fish.radius*2+3;
+
   function within(out, fish) {
     out.z = THREE.MathUtils.clamp(out.z,-20.5,8.0);
-    const edge = Math.max(.35,visibleWidth(out.z) * .99 - fish.radius*.46);
+    const edge = Math.max(.35,visibleWidth(out.z) * .99 - fish.radius*.46) + (roaming(fish) ? beyond(fish) : 0);
     out.x = THREE.MathUtils.clamp(out.x,-edge,edge);
     out.y = THREE.MathUtils.clamp(out.y,floorAt(out.x,out.z)+fish.height,waterline-fish.height*.79);
     return out;
@@ -136,6 +153,23 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   }
 
   function nextGoal(fish) {
+    // A new goal ends a trip out of view; the fish swims back in.
+    if (fish.exit) fish.exit.returning=true;
+    chooseGoal(fish);
+    if (!options.edgeExits || fish.leader || fish.exit || fish.behaviour.patrol || fish.behaviour.bed!==undefined
+      || !fish.mesh.visible || fish.piece) return;
+    // Heading for a side, a fish often carries on out of view instead of turning at the edge,
+    // leaving roughly straight out at its own depth.
+    const goal=fish.goal;
+    if (Math.abs(goal.x)<visibleWidth(goal.z)*.55 || fish.random()>EXIT_CHANCE) return;
+    const side=Math.sign(goal.x);
+    fish.exit={side,wrap:fish.random()<WRAP_CHANCE,returning:false,since:time};
+    goal.z=THREE.MathUtils.lerp(fish.mesh.position.z,goal.z,.25);
+    goal.x=side*(visibleWidth(goal.z)+fish.radius*2+2.4);
+    within(goal,fish);
+  }
+
+  function chooseGoal(fish) {
     const deciding=options.smart?.() && fish.mesh.visible;
     let score=-Infinity;
     for (let attempt=0; attempt<LANES.length; attempt++) {
@@ -255,7 +289,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
         contact:fishContact(body.contact,scale), trial:fishContact(body.contact,scale),
         heading:new THREE.Vector3(1,0,0), pace:0,
         avoidance:new THREE.Vector3(), previousCenter:new THREE.Vector3(), velocity:new THREE.Vector3(),
-        passing:null, passSide:1, passLift:1, passClimb:false, passingRisk:0, lastPass:new THREE.Vector3(), lastPassAt:-10,
+        passing:null, passSide:1, passingRisk:0, turnSpeed:0, formationSpeed:-1, lastPass:new THREE.Vector3(), lastPassAt:-10,
         passCourse:new THREE.Vector3(), passUntil:0,
         goal:new THREE.Vector3(), detour:new THREE.Vector3(), checkpoint:new THREE.Vector3(),
         escapeOrigin:new THREE.Vector3(), escapeGoal:new THREE.Vector3(), escapeUntil:0, planAfter:0, escapeReady:false,
@@ -268,6 +302,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
         seek:random()*.22, pause:0, bite:0, piece:null, pursueUntil:0, tasteAfter:0,
         missedPiece:null, missedAt:new THREE.Vector3(), returnFrom:new THREE.Vector3(), returnUntil:0,
         startleFrom:new THREE.Vector3(), startleUntil:0, startleStrength:0,
+        random, exit:null, wrapFrom:0, wrapSince:0, outside:false, hiddenSince:-1,
       };
       spawn(fish);
       if (fish.leader) fish.leader.followers.push(fish);
@@ -416,12 +451,28 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       if (distance>fish.nose+.12) target.addScaledVector(offset,-fish.nose*.68/distance);
       return within(target,fish);
     }
+    if (fish.leader?.mesh.visible && fish.wrapFrom) {
+      // The leader came back in from the other side: carry on out of view to follow it round.
+      fish.formationSpeed=fish.cruise*1.15;
+      offset.set(fish.wrapFrom,0,fish.heading.z*.4).normalize();
+      return within(target.copy(position).addScaledVector(offset,3),fish);
+    }
     if (fish.leader?.mesh.visible) {
       formation(target,fish);
       if (!openPosition(target,fish)) lane(target,fish,fish.lane);
       if (time<fish.returnUntil) target.lerp(fish.returnFrom,THREE.MathUtils.smoothstep((fish.returnUntil-time)/.85,0,1));
-      return within(target,fish);
+      within(target,fish);
+      // Formation keeping: a follower matches its leader's velocity and closes the gap to its place
+      // gently, so it neither overshoots the slot nor has to turn around and circle back to it.
+      const leader=fish.leader;
+      offset.subVectors(target,position);
+      relative.copy(leader.velocity).addScaledVector(offset,FORMATION_GAIN);
+      const speed=Math.min(relative.length(),fish.cruise*1.75);
+      fish.formationSpeed=speed;
+      if (speed<.05) relative.copy(leader.heading);
+      return within(target.copy(position).addScaledVector(relative.normalize(),1.3+speed*.6),fish);
     }
+    fish.formationSpeed=-1;
     // A bottom dweller follows the substrate. A waypoint raised above a rock
     // can be reached in the horizontal plane without reaching its stored height.
     // Height counts for less than distance: a fish reaching a waypoint's column on an incline
@@ -443,110 +494,92 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     return within(target,fish);
   }
 
-  function passRisk(fish, other, speed) {
-    const {contact,velocity}=other;
-    const center=other.previousCenter ?? contact.center;
-    offset.subVectors(center,fish.previousCenter);
-    const reach=fish.contact.radius+contact.radius;
-    const ahead=offset.dot(approach);
-    if (ahead < -reach*.48) return 0;
-    const horizon=reach+(speed+velocity.length())*LOOK_AHEAD+.85;
-    if (offset.lengthSq()>horizon*horizon) return 0;
-    relative.copy(velocity).addScaledVector(approach,-speed);
-    const closing=-offset.dot(relative);
-    // Parallel members of the same shoal need just enough room to hold formation.
-    const shoal=(fish.leader ?? fish)===(other.leader ?? other) && fish.heading.dot(other.heading)>.55;
-    const encounter=THREE.MathUtils.clamp(closing/Math.max(.001,relative.lengthSq()),0,LOOK_AHEAD);
-    const silhouette=shoal || fish.piece ? 0 : silhouetteRisk(fish.contact,contact);
-    if (closing<=0 && (shoal || ahead>reach*.66)) return silhouette;
-    offset.addScaledVector(relative,encounter);
-    const spacing=fish.contact.half[2]+contact.half[2]+(shoal ? .22 : .77);
-    const height=fish.contact.bounds.y+contact.bounds.y+(shoal ? .14 : .63);
-    const separation=Math.hypot(offset.dot(lateral)/spacing,offset.y/height,offset.dot(approach)/(reach+.50));
-    const collision=Math.max(0,1-separation)*(1-encounter*.24)*(shoal ? .62 : 1);
-    return Math.max(collision,silhouette);
-  }
-
-  function silhouetteRisk(contact, other) {
-    // Fish in clearly separate depth layers simply pass in front of or behind each other.
-    // Only near-identical layers ease apart in depth so the bodies do not merge in the front view.
-    if (Math.abs(offset.z)>1.25+Math.abs(relative.z)*LOOK_AHEAD*.5) return 0;
-    const distance=17.5-contact.center.z;
-    const side=(contact.center.x-.22)/distance, level=(contact.center.y-waterline*.56)/distance;
-    const dx=offset.x+offset.z*side, dy=offset.y+offset.z*level;
-    const vx=relative.x+relative.z*side, vy=relative.y+relative.z*level;
-    const closing=-(dx*vx+dy*vy);
-    const encounter=THREE.MathUtils.clamp(closing/Math.max(.001,vx*vx+vy*vy),0,LOOK_AHEAD);
-    const width=contact.bounds.x+other.bounds.x+.19;
-    const height=contact.bounds.y+other.bounds.y+.27;
-    const separation=Math.hypot((dx+vx*encounter)/width,(dy+vy*encounter)/height,(offset.z+relative.z*encounter)/1.25);
-    return Math.max(0,1-separation)*.55*(1-encounter*.21);
-  }
-
-  function passingRoom(fish,course,speed,side,lift) {
-    const position=fish.mesh.position;
-    dodge.copy(course).addScaledVector(lateral,side*.85);
-    dodge.y+=lift*(fish.behaviour.bed===undefined ? .85 : .27);
-    dodge.normalize();
-    within(probe.copy(position).addScaledVector(dodge,fish.contact.radius+speed),fish);
-    return Math.min(forwardClearance(fish,probe),probe.distanceTo(position));
+  // Predictive avoidance in three dimensions. Each fish samples directions around the one it wants,
+  // a little to either side and a little up or down, predicts the closest approach to every nearby
+  // swimmer over the next moments at its present speed, and keeps the most direct clear course.
+  // Continuity with its heading and its last choice keeps the path smooth; depth and sideways
+  // changes are preferred to climbing, and everyone sharing the work gives reciprocal passes.
+  // How far an oriented body extends from its centre along a unit direction.
+  function reach(contact, direction) {
+    const {axes,half}=contact;
+    return Math.abs(axes[0].dot(direction))*half[0]+Math.abs(axes[1].dot(direction))*half[1]+Math.abs(axes[2].dot(direction))*half[2];
   }
 
   function yieldToFish(fish, course, delta) {
-    approach.copy(fish.heading).lerp(course,.28).normalize();
-    lateral.set(-approach.z,0,approach.x).normalize();
-    const speed=Math.max(fish.pace,fish.cruise*.44);
-    let threat=null, priority=.045, risk=0;
+    const speed=Math.max(fish.pace,fish.cruise*.5);
+    const centre=fish.contact.center;
+    const horizon=fish.contact.radius*2+speed*AVOID_HORIZON+1.2;
+    nearby.length=0;
     for (let i=0; i<actors.length+visitors.length; i++) {
       const other=i<actors.length ? actors[i] : visitors[i-actors.length];
-      if (other===fish || !(other.mesh ?? other.node).visible) continue;
-      const candidate=passRisk(fish,other,speed);
-      const score=candidate*(other===fish.passing ? 1.28 : 1);
-      if (score<=priority) continue;
-      threat=other;
-      risk=candidate;
-      priority=score;
+      if (other===fish || !(other.mesh ?? other.node).visible || !other.contact) continue;
+      const limit=horizon+other.contact.radius+(other.velocity?.length() ?? 0)*AVOID_HORIZON;
+      if (other.contact.center.distanceToSquared(centre)<limit*limit) nearby.push(other);
     }
-    avoidance.set(0,0,0);
-    if (threat) {
-      const {center}=threat.contact;
-      const position=fish.mesh.position;
-      if (fish.passing!==threat) {
-        offset.subVectors(threat.previousCenter ?? center,fish.previousCenter);
-        const across=offset.dot(lateral);
-        // Keep the chosen side until the pass clears so a near head-on course cannot oscillate.
-        fish.passSide=across>.28 ? -1 : 1;
-        const otherId=(threat.mesh ?? threat.node).id;
-        const viewHeight=offset.y+offset.z*(fish.previousCenter.y-waterline*.56)/(17.5-fish.previousCenter.z);
-        fish.passLift=Math.abs(viewHeight)>.14 ? -Math.sign(viewHeight) : fish.mesh.id<otherId ? 1 : -1;
-        const roomUp=waterline-position.y-fish.height*.79;
-        const roomDown=position.y-floorAt(position.x,position.z)-fish.height;
-        if (fish.passLift>0 ? roomUp<.54 : roomDown<.54) fish.passLift*=-1;
-        // Choose the open flank before banking. Check the glass, bed and reef
-        // once per encounter, then hold the side so the pair does not oscillate.
-        const side=fish.passSide, lift=fish.passLift, reach=fish.contact.radius+speed;
-        // Prefer easing sideways, which in the tank means shifting depth; climb or dive
-        // only when both flanks are closed by the glass, the reef or another fish.
-        let room=passingRoom(fish,course,speed,side,0);
-        if (room<reach*.85) {
-          const other=passingRoom(fish,course,speed,-side,0);
-          if (other>room+.12) { fish.passSide=-side; room=other; }
+    if (!nearby.length) {
+      fish.passing=null;
+      fish.passingRisk=THREE.MathUtils.damp(fish.passingRisk,0,5,delta);
+      fish.avoidance.lerp(course,1-Math.exp(-(fish.leader ? 11 : 6)*delta));
+      course.copy(fish.avoidance).normalize();
+      return;
+    }
+    const baseYaw=Math.atan2(course.z,course.x);
+    const basePitch=Math.asin(THREE.MathUtils.clamp(course.y,-1,1));
+    let best=-Infinity, bestRisk=0, threat=null;
+    for (const yawOffset of AVOID_YAWS) {
+      for (const pitchOffset of AVOID_PITCHES) {
+        const yaw=baseYaw+yawOffset*fish.passSide;
+        const pitch=THREE.MathUtils.clamp(basePitch+pitchOffset,-MAX_PITCH,MAX_PITCH);
+        dodge.set(Math.cos(pitch)*Math.cos(yaw),Math.sin(pitch),Math.cos(pitch)*Math.sin(yaw));
+        let risk=0, worst=null, worstRisk=0;
+        for (const other of nearby) {
+          // Relative motion of the two bodies if this fish took the candidate course.
+          offset.subVectors(other.contact.center,centre);
+          relative.copy(dodge).multiplyScalar(speed).sub(other.velocity ?? STILL);
+          const closing=relative.lengthSq();
+          const t=closing>1e-6 ? THREE.MathUtils.clamp(offset.dot(relative)/closing,0,AVOID_HORIZON) : 0;
+          const shoal=(fish.leader ?? fish)===(other.leader ?? other);
+          offset.addScaledVector(relative,-t);
+          const gap=offset.length();
+          // The room two bodies need depends on how they lie along the line between them: thin fish
+          // passing one in front of the other need only their thickness, nose to tail their length.
+          // School-mates keep a tight spacing; strangers a wider berth, and a turtle or another large
+          // visitor, which cannot swerve as quickly, a wider one still.
+          const visitor=!other.mesh;
+          if (gap>1e-4) offset.multiplyScalar(1/gap);
+          const fitted=reach(fish.contact,offset)+reach(other.contact,offset);
+          const round=(fish.contact.half[2]+fish.contact.half[1]+other.contact.half[2]+other.contact.half[1])*.9;
+          const safe=shoal ? fish.contact.half[2]+other.contact.half[2]+.32 : visitor ? round+Math.min(fish.contact.half[0],.6)*.5+1.17
+            : fitted*.6+round*.4+.5+Math.min(fish.contact.half[0],.6)*.35;
+          if (gap>=safe) continue;
+          const danger=((safe-gap)/safe)**2*(1.35-t/AVOID_HORIZON)*(shoal ? .35 : visitor ? 1.6 : 1);
+          risk+=danger;
+          if (danger>worstRisk) { worstRisk=danger; worst=other; }
         }
-        fish.passClimb=room<reach*.7;
-        if (fish.passClimb) {
-          for (const nextLift of [lift,-lift]) {
-            if (passingRoom(fish,course,speed,fish.passSide,nextLift)>room+.12) { fish.passLift=nextLift; break; }
-          }
+        const score=dodge.dot(course)*1.25+dodge.dot(fish.heading)*.6+dodge.dot(fish.avoidance)*.45
+          -risk*4.2-Math.abs(pitchOffset)*.55-Math.abs(yawOffset)*.06;
+        if (score<=best) continue;
+        // Only a course that also clears the scenery and stays inside the tank can be taken.
+        if (yawOffset!==0 || pitchOffset!==0) {
+          within(probe.copy(fish.mesh.position).addScaledVector(dodge,fish.contact.radius+.6),fish);
+          if (!free(fish.mesh.position,probe,fish) || probe.distanceTo(fish.mesh.position)<fish.contact.radius+.35) continue;
         }
+        best=score;
+        bestRisk=risk;
+        threat=worst;
+        steerCandidate.copy(dodge);
       }
-      avoidance.copy(lateral).multiplyScalar(fish.passSide*risk*1.62);
-      const climb=fish.passClimb ? (fish.behaviour.bed===undefined ? 1.35 : .45) : .22;
-      avoidance.y=fish.passLift*risk*climb;
+    }
+    if (best===-Infinity) steerCandidate.copy(course);
+    // Pass the same neighbour on the same side until it is behind.
+    if (threat && threat!==fish.passing) {
+      offset.subVectors(threat.contact.center,centre);
+      fish.passSide=offset.x*course.z-offset.z*course.x>0 ? 1 : -1;
     }
     fish.passing=threat;
-    fish.passingRisk=THREE.MathUtils.damp(fish.passingRisk,risk,7,delta);
-    fish.avoidance.lerp(avoidance,1-Math.exp(-(threat ? 6.5 : 3.5)*delta));
-    course.add(fish.avoidance).normalize();
+    fish.passingRisk=THREE.MathUtils.damp(fish.passingRisk,Math.min(1,bestRisk),6,delta);
+    fish.avoidance.lerp(steerCandidate,1-Math.exp(-(fish.leader ? 9 : 5.5)*delta)).normalize();
+    course.copy(fish.avoidance);
   }
 
   function direction(fish, delta) {
@@ -554,7 +587,9 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     const escaping=time<fish.escapeUntil && fish.escapeReady;
     const ahead=fish.contact.radius+1.15+fish.pace*(.85+1/fish.behaviour.turn);
     within(probe.copy(position).addScaledVector(fish.heading,ahead),fish);
-    fish.clearance=forwardClearance(fish,probe);
+    // The glass, the bed and the surface count as obstacles ahead, so a fish brakes before them.
+    const boundary=probe.distanceTo(position);
+    fish.clearance=Math.min(forwardClearance(fish,probe),boundary<ahead-.05 ? boundary : Infinity);
     fish.reroute-=delta;
     const detouring=!escaping && fish.reroute>0 && fish.detour.distanceToSquared(position)>.27 && free(position,fish.detour,fish);
     axis.subVectors(detouring ? fish.detour : target,position);
@@ -709,9 +744,18 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     tangent.copy(heading);
     const startled=time<fish.startleUntil;
     const burst=startled ? fish.startleStrength*Math.min(1,(fish.startleUntil-time)*1.6+.25) : 0;
-    const response=1-Math.exp(-delta*(behaviour.turn*(1+burst*.9) + (piece ? 1.6 : 0)));
-    if (heading.dot(turn)<-.94) heading.applyAxisAngle(UP,delta*(fish.index%2 ? -1 : 1)*behaviour.turn);
-    heading.lerp(turn,response).normalize();
+    // The heading turns towards the wish at a limited, species-specific rate, and that rate itself
+    // builds up and eases off, so turns start and finish smoothly instead of snapping.
+    const angle=heading.angleTo(turn);
+    // Followers react faster than a leader so that the school keeps its shape through a turn.
+    const maxRate=behaviour.turn*(fish.leader ? .85 : .62)*(1+burst*1.4)+(piece ? .6 : 0);
+    const wanted=Math.min(maxRate,angle*3.2);
+    fish.turnSpeed=THREE.MathUtils.clamp(wanted,fish.turnSpeed-delta*TURN_ACCELERATION,fish.turnSpeed+delta*TURN_ACCELERATION*(1+burst));
+    if (angle>1e-4) {
+      axis.crossVectors(heading,turn);
+      if (axis.lengthSq()<1e-8) axis.copy(UP).multiplyScalar(fish.index%2 ? -1 : 1);
+      heading.applyAxisAngle(axis.normalize(),Math.min(angle,fish.turnSpeed*delta)).normalize();
+    }
     tangent.add(heading).normalize();
     const surge=1+behaviour.surge*Math.sin(time*(.8+fish.species.speed*.59)+fish.phase)*.60;
     const escaping=time<fish.escapeUntil && fish.escapeReady;
@@ -719,7 +763,9 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     if (piece) pace*=1.38;
     // Smart fish settle into a slow hover near home through the night.
     else if (!startled && day<.3 && options.smart?.()) pace*=.6+day*1.33;
-    if (fish.leader && !piece && !escaping) pace *= THREE.MathUtils.clamp(.76 + distance*.39,.26,1.73);
+    // A follower swims at the speed that keeps it in formation, set by its leader's own speed.
+    const keeping=fish.formationSpeed>=0 && !piece && !escaping;
+    if (keeping) pace=Math.max(fish.formationSpeed,fish.cruise*.12)*(1+1.3*burst);
     if (!piece && !escaping && fish.followers.length) {
       let lag=0;
       for (const member of fish.followers) {
@@ -727,10 +773,12 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       }
       pace*=THREE.MathUtils.clamp(1.25-Math.sqrt(lag)*.087,.53,1);
     }
-    if (fish.reroute<=0 || fish.pause) pace *= Math.min(1,distance*(piece ? 2.8 : 1.1));
+    if (!keeping && (fish.reroute<=0 || fish.pause)) pace *= Math.min(1,distance*(piece ? 2.8 : 1.1));
     if (fish.pause) pace*=.29;
     if (!escaping) {
-      pace*=.64+.36*Math.max(0,heading.dot(turn));
+      // A fish slows right down to turn around and swims on at speed only once it faces its way.
+      // Followers keep more speed through a turn so that they stay with the school.
+      pace*=.42+.58*Math.max(0,heading.dot(turn));
       const braking=Math.sqrt(fish.cruise*4.4*Math.max(.022,fish.clearance-.10));
       pace=Math.min(pace,Math.max(pace*.42,braking));
     }
@@ -738,7 +786,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     fish.pace=THREE.MathUtils.damp(fish.pace,pace,pace<fish.pace ? 4.8 : 3.4,delta);
 
     const yawDelta=angleBetween(yawNow,-Math.atan2(tangent.z,tangent.x));
-    const turnStep=yawDelta*(1-Math.exp(-delta*(behaviour.turn+4+burst*5)));
+    const turnStep=yawDelta*(1-Math.exp(-delta*(9+burst*5)));
     const bite=Math.sin(fish.bite*24)*.13*fish.bite/.36;
     // The body points along its path, nose up on a climb and down on a dive.
     const pitch=THREE.MathUtils.damp(pitchNow,THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(tangent.y,-1,1)),-MAX_PITCH,MAX_PITCH)+bite,7,delta);
@@ -783,16 +831,20 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       beforeMove.copy(fish.mesh.position);
       const yawBefore=fish.mesh.rotation.y;
       advance(fish,delta,day);
+      if (options.edgeExits) crossEdge(fish);
       const { mesh, piece }=fish;
       const stroke=mesh.userData.swimStroke;
       if (stroke) {
-        const effort=Math.min(1,mesh.position.distanceTo(beforeMove)/(fish.cruise*delta));
+        const yawRate=angleBetween(yawBefore,mesh.rotation.y)/delta;
+        // A fish beats its tail harder to drive a turn, even while it slows down for it.
+        const effort=Math.max(Math.min(1,mesh.position.distanceTo(beforeMove)/(fish.cruise*delta)),Math.min(.8,Math.abs(yawRate)*.3));
         const burst=time<fish.startleUntil ? fish.startleStrength : 0;
         stroke.y=THREE.MathUtils.damp(stroke.y,effort,4+burst*4,delta);
         stroke.x=(stroke.x+delta*fish.species.speed*(3.9+day*2.2)*(.48+.64*stroke.y)*(1+.55*burst))%TAU;
-        // The whole body curves into a turn: head and tail both lead towards the inside.
+        // The flexible body curves into a turn, head and tail both towards the inside, and
+        // straightens again as the turn eases off.
         if (stroke.isVector3) stroke.z=THREE.MathUtils.damp(stroke.z,
-          THREE.MathUtils.clamp(-angleBetween(yawBefore,mesh.rotation.y)/delta*.085,-.3,.3),7,delta);
+          THREE.MathUtils.clamp(-yawRate*.16,-.42,.42),6,delta);
       }
       if (piece || (food.particles?.length && !fish.pause && time>=fish.tasteAfter && time>=fish.escapeUntil)) {
         const {nose}=fish;
@@ -822,6 +874,105 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     }
   }
 
+  // Out of view at a side, a fish turns around unseen or comes back in from the opposite side with the
+  // same heading; a school follows its leader round. In view it never jumps.
+  function crossEdge(fish) {
+    const position=fish.mesh.position, width=visibleWidth(position.z), side=Math.sign(position.x) || 1;
+    fish.outside=Math.abs(position.x)>Math.max(.35,width*.99-fish.radius*.46)+.01;
+    const exit=fish.exit;
+    if (exit?.returning && !fish.outside) fish.exit=null;
+    else if (exit && !exit.returning && time-exit.since>20) exit.returning=true;
+    if (fish.wrapFrom && time-fish.wrapSince>8) fish.wrapFrom=0;
+    if (Math.abs(position.x)-fish.contact.radius-.3<=width) {
+      fish.hiddenSince=-1;
+      return;
+    }
+    if (fish.hiddenSince<0) fish.hiddenSince=time;
+    else if (time-fish.hiddenSince>(fish.heading.x*side<-.5 ? 3.5 : 1.5)) {
+      // Never linger out of view: turn straight back in.
+      recall(fish,side);
+      return;
+    }
+    if (fish.heading.x*side<=0) {
+      // Already turning back in out of view.
+      if (exit && !exit.returning) nextGoal(fish);
+      return;
+    }
+    if (exit && !exit.returning && exit.wrap && wrapAcross(fish)) {
+      exit.since=time;
+      for (const member of fish.followers) {
+        if (!member.mesh.visible) continue;
+        member.wrapFrom=side;
+        member.wrapSince=time;
+      }
+      nextGoal(fish);
+      return;
+    }
+    if (fish.wrapFrom===side && wrapAcross(fish)) {
+      fish.wrapFrom=0;
+      return;
+    }
+    if (!reverse(fish)) return;
+    if (fish.wrapFrom===side) fish.wrapFrom=0;
+    if (exit && !exit.returning) {
+      exit.since=time;
+      nextGoal(fish);
+    }
+  }
+
+  function recall(fish, side) {
+    const {heading}=fish;
+    probe.set(-side,0,heading.z*.4).normalize();
+    if (!move(fish,probe,0,-Math.atan2(probe.z,probe.x),0,0)) return;
+    heading.copy(probe);
+    fish.avoidance.copy(probe);
+    fish.turnSpeed=0;
+    fish.wrapFrom=0;
+    fish.pause=0;
+    fish.escapeUntil=Math.min(fish.escapeUntil,time);
+    fish.hiddenSince=time;
+    if (!fish.leader) nextGoal(fish);
+  }
+
+  function reverse(fish) {
+    const {mesh,heading}=fish;
+    probe.set(-heading.x,0,heading.z);
+    if (probe.lengthSq()<1e-6) probe.set(-Math.sign(mesh.position.x),0,0);
+    probe.normalize();
+    if (!move(fish,probe,0,-Math.atan2(probe.z,probe.x),0,0)) return false;
+    heading.copy(probe);
+    fish.avoidance.copy(probe);
+    fish.turnSpeed=0;
+    fish.passing=null;
+    fish.pace*=.7;
+    if (mesh.userData.swimStroke?.isVector3) mesh.userData.swimStroke.z=0;
+    return true;
+  }
+
+  function wrapAcross(fish) {
+    const {mesh}=fish, position=mesh.position;
+    for (const lift of [0,.5,-.5,1,-1]) {
+      step.set(-position.x,position.y+lift,position.z);
+      step.y=THREE.MathUtils.clamp(step.y,floorAt(step.x,step.z)+fish.height,waterline-fish.height*.79);
+      poseFishContact(fish.trial,step,mesh.rotation);
+      if (!free(step,step,fish) || !clearContact(fish.trial,fish.trial.center) || !contactClear(fish,fish.trial)) continue;
+      offset.subVectors(step,position);
+      position.copy(step);
+      const previous=fish.contact;
+      fish.contact=fish.trial;
+      fish.trial=previous;
+      fish.previousCenter.add(offset);
+      fish.checkpoint.add(offset);
+      beforeMove.add(offset);
+      fish.reroute=0;
+      fish.passUntil=0;
+      fish.passing=null;
+      fish.escapeUntil=Math.min(fish.escapeUntil,time);
+      return true;
+    }
+    return false;
+  }
+
   let revision=obstacles?.revision;
   function draw(delta, day) {
     if(revision!==obstacles?.revision) {
@@ -840,13 +991,14 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     for (let i=0; i<steps; i++) tick(seconds/steps,day);
   }
 
-  // A splash at the surface scares the nearest fish for a moment.
-  function startle(x, y, z, radius = 3.4) {
+  // A splash at the surface scares the nearest fish for a moment; a turtle pushing past
+  // makes the fish in its way dart aside more gently.
+  function startle(x, y, z, radius = 3.4, force = 1) {
     for (const fish of actors) {
       if (!fish.mesh.visible) continue;
       const distance=fish.mesh.position.distanceTo(probe.set(x,y,z));
       if (distance>radius) continue;
-      const strength=1-distance/radius;
+      const strength=(1-distance/radius)*force;
       fish.startleFrom.copy(probe);
       fish.startleUntil=time+.5+strength*.9;
       fish.startleStrength=Math.max(fish.startleStrength,.35+.65*strength);

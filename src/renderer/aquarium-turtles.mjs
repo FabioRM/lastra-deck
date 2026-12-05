@@ -121,7 +121,7 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
       });
       // Include the front flippers throughout their stroke.
       const shape={center:.045,half:[1.43,.82,1.76]};
-      const turtle={node,head,fins,phase:random()*6.28,clock:0,blocked:0,lift:0,retry:0,detour:null,velocity:new THREE.Vector3(),
+      const turtle={node,head,fins,phase:random()*6.28,clock:0,blocked:0,lift:0,retry:0,detour:null,blocker:null,nudgeAt:0,waited:0,velocity:new THREE.Vector3(),
         contact:fishContact(shape,node.scale.x),trial:fishContact(shape,node.scale.x)};
       turtles.push(turtle);
       visitors?.push(turtle);
@@ -141,28 +141,40 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
   }
   const probe=new THREE.Vector3(), travel=new THREE.Vector3(), trialStart=new THREE.Vector3();
   const turns=[[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1,0]];
-  function openLeg(turtle,from,to,angles) {
+  // A leg is open when it clears the scenery and, unless the route is planned around the scenery
+  // alone, the swimmers. Fish usually move on or are nudged aside before the turtle gets there.
+  function openLeg(turtle,from,to,angles,planning=false) {
     poseFishContact(turtle.trial,to,angles);
     const {center,bounds}=turtle.trial;
     travel.subVectors(from,to);
     trialStart.copy(center).add(travel);
+    turtle.blocker=null;
     return (!options.obstacles || options.obstacles.clear(trialStart,center,bounds.x,bounds.y,bounds.z)) &&
-      turtleRoom(turtle,travel);
+      (planning || turtleRoom(turtle,travel));
   }
 
   // Search from the actual shell position, including steps away from the tour.
   // Each leg must fit both the shell and extended flippers before we commit to it.
-  function findDetour(turtle,pass,index,resident,ceiling) {
-    const origin=turtle.node.position, angles=turtle.node.rotation;
+  function findDetour(turtle,pass,index,resident,ceiling,withFish=false) {
     const period=resident ? 37+index*3 : settings.turtleVisits==='frequent' ? 19 : 24;
+    // Rejoin the tour a little further on; only when that is closed, further still, past a long reef.
+    return searchDetour(turtle,pass,index,resident,ceiling,!withFish,period,[2.4,4.8,7.2,10.8])
+      ?? searchDetour(turtle,pass,index,resident,ceiling,!withFish,period,[14.4,19.2]);
+  }
+
+  function searchDetour(turtle,pass,index,resident,ceiling,planning,period,times) {
+    const origin=turtle.node.position, angles=turtle.node.rotation;
     const goals=[];
-    for(const seconds of [2.4,4.8,7.2,10.8]) {
+    for(const seconds of times) {
       const advance=resident ? seconds : Math.min(seconds,(.999-pass.progress)*period);
       if(advance<=0) break;
-      const goal=new THREE.Vector3();
-      route(goal,pass.progress+advance/period,pass.direction,index,resident);
-      goal.y=THREE.MathUtils.clamp(goal.y,.95,ceiling);
-      if(openLeg(turtle,goal,goal,angles)) goals.push({goal,clock:turtle.clock+advance});
+      // At the tour's own height or, when a reef stands across it, above the reef.
+      for(const rise of [0,1.2,2.4]) {
+        const goal=new THREE.Vector3();
+        route(goal,pass.progress+advance/period,pass.direction,index,resident);
+        goal.y=THREE.MathUtils.clamp(goal.y+rise,.95,ceiling);
+        if(openLeg(turtle,goal,goal,angles,true)) { goals.push({goal,clock:turtle.clock+advance}); break; }
+      }
       if(!resident && advance<seconds) break;
     }
     if(!goals.length) return null;
@@ -170,7 +182,7 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
     for(let i=0;i<queue.length && i<700;i++) {
       const step=queue[i];
       for(const {goal,clock} of goals) {
-        if(!openLeg(turtle,step.p,goal,angles)) continue;
+        if(!openLeg(turtle,step.p,goal,angles,planning)) continue;
         const path=[goal];
         for(let link=step;link.parent;link=link.parent) path.unshift(link.p);
         return {path,clock};
@@ -180,7 +192,7 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
         if(visited.has(key)) continue;
         probe.set(origin.x+x*1.65,origin.y+y*1.22,origin.z+z*1.65);
         if(probe.z< -17 || probe.z>8.5 || probe.y<.95 || probe.y>ceiling ||
-          Math.abs(probe.x)>visibleWidth(probe.z)*1.46 || !openLeg(turtle,step.p,probe,angles)) continue;
+          Math.abs(probe.x)>visibleWidth(probe.z)*1.46 || !openLeg(turtle,step.p,probe,angles,planning)) continue;
         visited.add(key);
         queue.push({p:probe.clone(),parent:step,x,y,z});
       }
@@ -226,7 +238,9 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
         // Look along the next body length. Rise early over a rock or another swimmer.
         const probe=ahead.normalize().multiplyScalar(1.6).add(point);
         poseFishContact(turtle.trial,probe,rotation);
-        if((smart && !turtleRoom(turtle)) || !clearWater(turtle)) lift=Math.min(2.6,turtle.lift+delta*.84);
+        const room=!smart || turtleRoom(turtle);
+        if(!room) nudge(turtle,time);
+        if(!room || !clearWater(turtle)) lift=Math.min(2.6,turtle.lift+delta*.84);
       }
       point.y=THREE.MathUtils.clamp(point.y+lift,.95,bound-1);
       if(node.visible) {
@@ -239,12 +253,29 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
         rotation.z+=turtle.pitch;
       }
       poseFishContact(turtle.trial,point,rotation);
-      let clear=turtleRoom(turtle) && clearWater(turtle);
+      let room=turtleRoom(turtle), share=1;
+      if(!room && node.visible && !turtle.detour) {
+        // A fish beside the flippers: keep the present heading and attitude and take a shorter
+        // stroke, so the turtle glides on while the fish moves aside instead of stopping dead.
+        nudge(turtle,time);
+        for (const part of [1,.55,.25]) {
+          probe.copy(node.position).lerp(point,part);
+          poseFishContact(turtle.trial,probe,node.rotation);
+          if (!turtleRoom(turtle) || !clearWater(turtle)) continue;
+          point.copy(probe); rotation.copy(node.rotation); room=true; share=part;
+          break;
+        }
+        if(!room) poseFishContact(turtle.trial,point,rotation);
+      }
+      let clear=room && clearWater(turtle);
       turtle.retry=Math.max(0,turtle.retry-delta);
       if(!turtle.detour && !clear && node.visible) {
         turtle.blocked+=delta;
         if(turtle.blocked>.24 && !turtle.retry) {
-          turtle.detour=findDetour(turtle,pass,i,resident,bound-1);
+          // Plan around the scenery; once a fish has held the turtle up, around the swimmers as well.
+          const crowded=turtle.waited>=.5;
+          turtle.detour=findDetour(turtle,pass,i,resident,bound-1,crowded) ?? (crowded ? findDetour(turtle,pass,i,resident,bound-1) : null);
+          if(turtle.detour) turtle.waited=0;
           turtle.retry=.65;
         }
       }
@@ -257,18 +288,26 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
         rotation.copy(node.rotation);
         rotation.y+=THREE.MathUtils.clamp(turn,-delta*1.25,delta*1.25);
         clear=openLeg(turtle,node.position,point,rotation);
+        if(clear) turtle.waited=0;
         if(!clear) {
           rotation.copy(node.rotation);
           clear=openLeg(turtle,node.position,point,rotation);
         }
-        if(!clear) {
+        if(!clear && turtle.blocker && turtle.waited<.5) {
+          // A fish is in the way: hold the detour briefly, glide on more slowly and let it move aside.
+          nudge(turtle,time);
+          turtle.waited+=delta;
+          probe.copy(node.position).lerp(point,.35);
+          clear=openLeg(turtle,node.position,probe,rotation);
+          if(clear) point.copy(probe);
+        } else if(!clear) {
           turtle.detour=null;
         } else if(step>=distance) {
           path.shift();
           if(!path.length) { turtle.clock=rejoin; turtle.detour=null; turtle.lift=turtle.blocked=0; }
         }
       } else if(clear || !node.visible) {
-        turtle.clock=clock; turtle.lift=lift; turtle.blocked=0;
+        turtle.clock+=(clock-turtle.clock)*(node.visible ? share : 1); turtle.lift=lift; turtle.blocked=0;
       }
       if (clear) {
         if (node.visible && delta>0) turtle.velocity.subVectors(point,node.position).multiplyScalar(1/delta);
@@ -296,13 +335,26 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
       center,bounds.x,bounds.y,bounds.z);
   }
   function turtleRoom(turtle,sweep) {
+    turtle.blocker=null;
     if (swimmingContacts) for (const [node,other] of swimmingContacts) {
-      if (node!==turtle.node && node.visible && fishContactsOverlap(turtle.trial,other.contact,sweep)) return false;
+      if (node!==turtle.node && node.visible && fishContactsOverlap(turtle.trial,other.contact,sweep)) { turtle.blocker=other; return false; }
     }
     if (visitors) for (const other of visitors) {
       if (!swimmingContacts?.has(other.node) && other!==turtle && other.node.visible
-        && fishContactsOverlap(turtle.trial,other.contact,sweep)) return false;
+        && fishContactsOverlap(turtle.trial,other.contact,sweep)) { turtle.blocker=other; return false; }
     }
     return true;
+  }
+
+  // A turtle nosing through a school makes the fish in its way dart aside, out of its path,
+  // instead of stopping and waiting for them to swim on.
+  function nudge(turtle,time) {
+    const other=turtle.blocker;
+    if (!options.scare || !other?.contact || time<turtle.nudgeAt) return;
+    turtle.nudgeAt=time+.8;
+    const {position,rotation}=turtle.node;
+    const dx=Math.cos(rotation.y), dz=-Math.sin(rotation.y), {center}=other.contact;
+    const along=Math.max(0,(center.x-position.x)*dx+(center.z-position.z)*dz);
+    options.scare(position.x+dx*along,center.y,position.z+dz*along,turtle.contact.half[2]+1.5);
   }
 }

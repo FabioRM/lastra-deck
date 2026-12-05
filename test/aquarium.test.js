@@ -562,6 +562,55 @@ test('picking and moving a decoration keeps its footprint aligned in front and r
   }
 });
 
+test('fish swim out of view at the sides and come back, turning unseen or entering from the other side', async () => {
+  const [THREE,{makeFish},{createFoodSimulation},{aquariumResources,seededRandom},{floorAt},{fishContactsOverlap}] = await Promise.all([
+    import('../node_modules/three/build/three.module.js'),
+    import('../src/renderer/aquarium-fish.mjs'),
+    import('../src/renderer/aquarium-feeding.mjs'),
+    import('../src/renderer/aquarium-materials.mjs'),
+    import('../src/renderer/aquarium-habitat.mjs'),
+    import('../src/renderer/aquarium-fish-contact.mjs'),
+  ]);
+  const scene=new THREE.Scene(), resources=aquariumResources();
+  try {
+    const settings=normalizeAquarium({ stock:{anthias:9,tang:3,goldfish:4,clown:2}, quality:'eco' });
+    const random=seededRandom(8397);
+    const visibleWidth=z=>12*(1-z/17.5);
+    const swimmingContacts=new Map();
+    const motion=makeFish(scene,resources,{},settings,random,12,[],createFoodSimulation({random,floor:floorAt}),
+      { visibleWidth, waterline:6.8, swimmingContacts, edgeExits:true });
+    const fish=[...swimmingContacts.values()];
+    const hidden=f=>Math.abs(f.mesh.position.x)-f.contact.radius-.3>visibleWidth(f.mesh.position.z);
+    const state=new Map(fish.map(f=>[f,{x:f.mesh.position.x,hidden:hidden(f),since:0,heading:Math.sign(f.heading.x)}]));
+    let exits=0, wraps=0, turns=0, longest=0;
+    for (let tick=1; tick<=60*30; tick++) {
+      motion(1/30,.8);
+      for (const f of fish) {
+        const last=state.get(f), out=hidden(f), x=f.mesh.position.x;
+        const jumped=Math.abs(x-last.x)>1;
+        // A fish only ever moves across the tank in one step out of view, never in sight.
+        assert.ok(!jumped || out,`fish jumped in view at tick ${tick}`);
+        if (jumped) wraps++;
+        if (out && !last.hidden) { exits++; last.since=tick; }
+        if (out && !jumped && Math.sign(f.heading.x)!==last.heading) turns++;
+        if (out) longest=Math.max(longest,tick-last.since);
+        // Clownfish stay with their anemone.
+        if (f.behaviour.patrol) assert.equal(out,false);
+        state.set(f,{x,hidden:out,since:last.since,heading:Math.sign(f.heading.x)});
+      }
+      if (tick%15===0) for (let i=0; i<fish.length; i++) for (let j=i+1; j<fish.length; j++) {
+        assert.equal(fishContactsOverlap(fish[i].contact,fish[j].contact),false);
+      }
+    }
+    assert.ok(exits>=8,`only ${exits} exits`);
+    assert.ok(wraps>=2,`only ${wraps} returns from the opposite side`);
+    assert.ok(turns>=2,`only ${turns} turns out of view`);
+    assert.ok(longest<8*30,`a fish stayed out of view for ${(longest/30).toFixed(1)} s`);
+  } finally {
+    resources.dispose();
+  }
+});
+
 test('a shoal crosses the tank and regroups while staying clear of rocks and placed coral', async () => {
   const [THREE,{makeFish},{createFoodSimulation},{aquariumResources,seededRandom,placeInstances},
     {floorAt},{makeDecorations},{aquariumObstacles}] = await Promise.all([
