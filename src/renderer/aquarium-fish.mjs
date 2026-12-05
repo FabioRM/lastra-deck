@@ -4,8 +4,10 @@ import { makeRays } from './aquarium-inhabitants.mjs';
 import { placeMesh } from './aquarium-materials.mjs';
 
 const FISH = {
-  clown: { shape:[.33,.205,.45,.27,.31], palette:['#ef7925','#ffeac2','#1d1820'], size:.72, speed:1.32, pattern:0 },
-  tang: { shape:[.48,.155,.42,.38,.43], palette:['#2875dc','#f6d743','#142648'], size:1.08, speed:.82, pattern:1 },
+  clown: { shape:[.45,.22,.42,.25,.37], palette:['#ef7925','#ffeac2','#1d1820'], size:.72, speed:1.32, pattern:0,
+    head:.85, tail:'round', crest:'notched', pectoral:'round', edge:.95 },
+  tang: { shape:[.55,.16,.40,.17,.47], palette:['#2875dc','#f6d743','#142648'], size:1.08, speed:.82, pattern:1,
+    head:.7, tail:'lunate', crest:'long', edge:.85 },
   anthias: { shape:[.26,.11,.44,.19,.34], palette:['#df792a','#ffcb7f','#a6456b'], size:.49, speed:1.05, pattern:2 },
   cardinal: { shape:[.35,.125,.42,.35,.40], palette:['#b2a48a','#e1dac2','#272234'], size:.59, speed:.79, pattern:3 },
   sardine: { shape:[.20,.11,.4,.14,.30], palette:['#75958d','#deebe6','#213e46'], size:.58, speed:1.24, pattern:4 },
@@ -13,8 +15,10 @@ const FISH = {
   tetra: { shape:[.22,.104,.35,.15,.27], palette:['#183e53','#5ce7ff','#d74753'], size:.50, speed:1.17, pattern:6 },
   discus: { shape:[.59,.145,.28,.42,.42], palette:['#ce5634','#e99f58','#4f292d'], size:1.11, speed:.66, pattern:7 },
   cory: { shape:[.27,.154,.42,.23,.29], palette:['#aa8f56','#ddd5aa','#364b42'], size:.57, speed:.62, pattern:8 },
-  blackClown: { shape:[.36,.21,.42,.28,.34], palette:['#251d21','#fff4da','#08070e'], size:.72, speed:1.22, pattern:0 },
-  yellowTang: { shape:[.49,.12,.32,.44,.36], palette:['#f7cd29','#fff197','#b6861a'], size:1.01, speed:.91, pattern:9 },
+  blackClown: { shape:[.46,.225,.40,.26,.38], palette:['#251d21','#fff4da','#08070e'], size:.72, speed:1.22, pattern:0,
+    head:.85, tail:'round', crest:'notched', pectoral:'round', edge:.6 },
+  yellowTang: { shape:[.55,.12,.32,.22,.40], palette:['#f7cd29','#fff197','#b6861a'], size:1.01, speed:.91, pattern:9,
+    head:.55, tail:'lunate', crest:'long' },
   regal: { shape:[.37,.14,.31,.39,.32], palette:['#daa236','#b8dded','#353b79'], size:1.08, speed:.83, pattern:10 },
   mandarin: { shape:[.26,.18,.35,.37,.35], palette:['#1b9a9c','#dfa636','#343b91'], size:.62, speed:.63, pattern:11 },
   gramma: { shape:[.26,.128,.40,.27,.26], palette:['#aa379a','#f6be33','#3d195e'], size:.60, speed:.96, pattern:12 },
@@ -25,9 +29,13 @@ const FISH = {
   betta: { shape:[.28,.13,.55,.35,.72], palette:['#4252c7','#d96093','#29306a'], size:.71, speed:.52, pattern:17, fins:'veil' },
   rummy: { shape:[.19,.099,.39,.17,.25], palette:['#9bbab0','#db4b4a','#39454b'], size:.48, speed:1.21, pattern:18 },
   goldfish: { shape:[.37,.20,.54,.33,.63], palette:['#ea6a29','#ffd3a2','#ae3828'], size:.91, speed:.72, pattern:19, fins:'veil' },
-  angel: { shape:[.58,.101,.33,.53,.40], palette:['#c9c9b1','#f2e0a6','#3b4140'], size:.86, speed:.64, pattern:20, fins:'filaments' },
+  angel: { shape:[.62,.101,.36,.55,.46], palette:['#d2d1bd','#f2e0a6','#1f2322'], size:.86, speed:.64, pattern:20, fins:'filaments',
+    head:.25, sail:.8 },
   koi: { shape:[.28,.19,.46,.215,.34], palette:['#eee1cd','#e95335','#5e5456'], size:1.27, speed:.71, pattern:21 },
 };
+
+// Paired fins (pectorals, and an angelfish's pelvic filaments) row on their own; other fins are part 2.
+const PAIRED = 2.3;
 
 function fishGeometry(species, detailed) {
   const [height, thickness, tailLength, dorsal, tailWidth] = species.shape;
@@ -40,9 +48,17 @@ function fishGeometry(species, detailed) {
     return index;
   };
   const ringCount = detailed ? 30 : 21, sideCount = detailed ? 26 : 18;
+  const outline = (x, below) => {
+    const t = THREE.MathUtils.clamp((x+.74)/1.68,0,1);
+    const taper = t>.5 ? .72*(1-(species.head ?? 0)*.55) : .72;
+    const envelope = Math.pow(Math.max(.004, Math.sin(Math.PI*t)), taper)*(.63+t*.47);
+    return height*envelope*(below ? .88 : 1)+.065*(1-Math.min(t/.22,1));
+  };
   for (let ring=0; ring<=ringCount; ring++) {
     const t=ring/ringCount, x=-.74+1.68*t + (species.fins === 'beak' ? .19*t**7 : 0);
-    const envelope = Math.pow(Math.max(.004, Math.sin(Math.PI*t)), .72)*(.63+t*.47);
+    // The head rounds off for blunt-headed reef fish instead of tapering to a point.
+    const taper = t>.5 ? .72*(1-(species.head ?? 0)*.55) : .72;
+    const envelope = Math.pow(Math.max(.004, Math.sin(Math.PI*t)), taper)*(.63+t*.47);
     const peduncle = .065 * (1 - Math.min(t/.22,1));
     for (let i=0; i<=sideCount; i++) {
       const a=i/sideCount*Math.PI*2;
@@ -71,6 +87,15 @@ function fishGeometry(species, detailed) {
         Math.sin(index * .76) * .065 * Math.cos(angle)];
     });
     membrane([-.65,0,0], [[-.73,-.07,0],...fringe,[-.73,.07,0]], 1);
+  } else if (species.tail === 'round') {
+    const fan = Array.from({ length: 15 }, (_, index) => {
+      const angle = (index / 14 - .5) * Math.PI * .92;
+      return [-.77 - Math.cos(angle) * tailLength * .92, Math.sin(angle) * tailWidth, Math.sin(index * .9) * .012];
+    });
+    membrane([-.65,0,0], [[-.74,-.068,0],...fan,[-.74,.069,0]], 1);
+  } else if (species.tail === 'lunate') {
+    membrane([-.65,0,0], [[-.74,.069,0],[end+.05,tailWidth*.96,0],[end-.03,tailWidth*1.04,0],[end+tailLength*.2,tailWidth*.42,.012],
+      [end+tailLength*.27,0,.016],[end+tailLength*.2,-tailWidth*.42,.012],[end-.03,-tailWidth*1.04,0],[end+.05,-tailWidth*.96,0],[-.74,-.068,0]],1);
   } else membrane([-.65,0,0], [[-.74,.069,0],[end+.12,tailWidth*.85,0],[end,tailWidth,0],
     [end+.082,tailWidth*.49,.016],[end+tailLength*.51,0,.019],[end+.05,-tailWidth*.59,0],
     [end,-tailWidth*.84,0],[end+.13,-tailWidth*.72,0],[-.74,-.068,0]],1);
@@ -79,20 +104,37 @@ function fishGeometry(species, detailed) {
   const upper=[], lower=[];
   for (let i=0;i<=dorsalCount;i++) {
     const t=i/dorsalCount, x=.61-t*1.28;
-    const shape=Math.pow(Math.max(0,Math.sin(Math.PI*t)),.75)*(1-.41*t);
+    const lobe=(from,to,power)=>Math.pow(Math.max(0,Math.sin(Math.PI*THREE.MathUtils.clamp((t-from)/(to-from),0,1))),power);
+    // A clownfish's spiny and soft dorsal fins form two rounded lobes; a tang's runs long and low.
+    const shape=species.crest === 'notched' ? Math.max(lobe(0,.46,.7)*.66,lobe(.36,1,.55))
+      : species.crest === 'long' ? Math.pow(Math.max(0,Math.sin(Math.PI*t)),.3)*(1-.2*t)
+      : Math.pow(Math.max(0,Math.sin(Math.PI*t)),.75)*(1-.41*t);
     const serration=species.pattern===5 ? (i%2 ? .72 : 1.18) : (i%2 ? .93 : 1);
-    const sail = species.fins === 'streamer' || species.fins === 'filaments' ? Math.exp(-((t - .36)**2) / .031) * .59 : 0;
-    upper.push([x - sail * .42,height*(.36+shape*.65)+dorsal*shape*serration+sail,.013*Math.sin(t*8)]);
-    lower.push([x-.21,-.17-shape*(height*.49+dorsal*.34)-(species.fins === 'veil' ? shape*.29 : 0),.012*Math.cos(t*7)]);
+    const angel = species.fins === 'filaments';
+    // An angelfish's dorsal and anal fins are broad sails swept back towards the tail.
+    // Rising steadily from the head to a high point behind the middle, then falling away to the tail.
+    const triangle = (peak, end) => t<peak ? THREE.MathUtils.smoothstep(t,.03,peak) : 1-THREE.MathUtils.smoothstep(t,peak,end);
+    const sail = species.fins === 'streamer' ? Math.exp(-((t - .36)**2) / .031) * .59
+      : angel ? triangle(.5,.86) * (species.sail ?? .59) : 0;
+    const keel = angel ? triangle(.56,.9) * (species.sail ?? .59) * .95 : 0;
+    // A tang's dorsal and anal fins run long and low, close along the back and belly.
+    const rise = species.crest === 'long' ? .045*THREE.MathUtils.clamp((x+.74)/1.68,0,1)+outline(x,false)*.94+(height*.16+dorsal)*shape
+      : height*(.36+shape*.65)+dorsal*shape*serration;
+    const drop = species.crest === 'long' ? outline(x-.21,true)*.94-.045*THREE.MathUtils.clamp((x-.21+.74)/1.68,0,1)-.17+(height*.14+dorsal*.8)*shape
+      : shape*(height*.49+dorsal*.34);
+    upper.push([x - sail * (angel ? .95 : .42),rise+sail,.013*Math.sin(t*8)]);
+    lower.push([x-.21-keel*.9,-.17-drop-(species.fins === 'veil' ? shape*.29 : 0)-keel,.012*Math.cos(t*7)]);
   }
   membrane([.18,height*.48,0],upper,2);
   membrane([-.16,-height*.51,0],lower,2);
   for (const side of [-1,1]) {
     const base=thickness*.85*side;
-    membrane([.37,-height*.33,base], [[.40,-height*.27,base],[.16,-height*.34,base*1.47],[-.05,-height*.86,base*2.03],
-      [.07,-height*1.01,base*1.97],[.29,-height*.66,base*1.38],[.40,-height*.48,base]],2);
+    if (species.pectoral === 'round') membrane([.37,-height*.33,base], [[.40,-height*.27,base],[.2,-height*.27,base*1.42],
+      [.03,-height*.45,base*1.88],[-.03,-height*.7,base*2.05],[.06,-height*.9,base*1.98],[.24,-height*.86,base*1.6],[.40,-height*.5,base]],PAIRED);
+    else membrane([.37,-height*.33,base], [[.40,-height*.27,base],[.16,-height*.34,base*1.47],[-.05,-height*.86,base*2.03],
+      [.07,-height*1.01,base*1.97],[.29,-height*.66,base*1.38],[.40,-height*.48,base]],PAIRED);
     if (species.fins === 'filaments') membrane([.43,-.31,base], [[.44,-.34,base],[.40,-.64,base*.89],
-      [.13,-1.14,base*.8],[.15,-.76,base],[.30,-.39,base]], 2);
+      [.13,-1.14,base*.8],[.15,-.76,base],[.30,-.39,base]], PAIRED);
     // Cornea, iris and pupil use the same draw call and follow the body deformation.
     const eyeRadius = species.pattern===3 ? .103 : species.pattern===4 ? .079 : .075;
     const centerZ = thickness*.64*side;
@@ -179,7 +221,10 @@ const pigmentShader = /* glsl */`
     #elif FISH_PATTERN == 9
       pigment=mix(baseColor,paleColor,.48*belly);
       pigment=mix(pigment,darkColor,smoothstep(.32,.49,y)*.58);
-    #elif FISH_PATTERN == 10 || FISH_PATTERN == 13 || FISH_PATTERN == 14 || FISH_PATTERN == 20
+    #elif FISH_PATTERN == 20
+      float bars=smoothstep(.56,.7,.5+.5*cos(x*14.5+y*2.2+sin(6.*y)*.35));
+      pigment=mix(mix(baseColor,paleColor,(1.-smoothstep(.25,.7,x))*.0+smoothstep(.45,.85,x)*.45),darkColor,bars*.94);
+    #elif FISH_PATTERN == 10 || FISH_PATTERN == 13 || FISH_PATTERN == 14
       float bands=pow(.5+.5*cos(x*(FISH_PATTERN == 10 ? 27. : 18.) + y*3. + sin(7.*y)*.65),5.);
       pigment=mix(baseColor,FISH_PATTERN == 14 ? paleColor : darkColor,bands*.86);
       #if FISH_PATTERN == 10
@@ -217,11 +262,11 @@ const pigmentShader = /* glsl */`
       float rays=pow(abs(sin(y*66.+2.*sin(x*13.))),6.);
       vec3 fin=mix(pigment,paleColor,.17)*(.67+.33*rays);
       #if FISH_PATTERN == 1
-        if (region < 1.5) fin = paleColor*(.76+.19*rays);
+        fin = region < 1.5 ? paleColor*(.76+.19*rays) : mix(darkColor,baseColor,.28+.18*rays);
       #elif FISH_PATTERN == 3
         fin = mix(darkColor,paleColor,pow(abs(sin(y*55.+x*23.)*cos(x*36.)),11.));
       #elif FISH_PATTERN == 0
-        fin = mix(baseColor,darkColor,smoothstep(.04,.21,abs(y))*.65 + .09);
+        fin = baseColor*(.86+.14*rays);
       #elif FISH_PATTERN == 16 || FISH_PATTERN == 17
         fin=mix(mix(baseColor,paleColor,.6),darkColor,pow(abs(sin(y*29.+x*7.)),8.)*.63);
       #endif
@@ -236,7 +281,7 @@ const pigmentShader = /* glsl */`
 const nightFishShader = /* glsl */`
   uniform float tankNight;
   uniform vec2 bodySize;
-  uniform vec3 swimStroke;
+  uniform vec4 swimStroke;
   varying vec2 finCoord;
   vec3 nightMarkings(vec3 body, float region) {
     if (tankNight<=0.) return vec3(0.);
@@ -287,9 +332,9 @@ const nightFishShader = /* glsl */`
 function fishMaterial(resources, species, uniforms, stroke) {
   const material=resources.keep(new THREE.MeshStandardMaterial({ color:'#fff', roughness:.43, metalness:.085, side:THREE.DoubleSide }));
   const [baseColor,paleColor,darkColor]=species.palette.map(color=>({ value:new THREE.Color(color) }));
-  material.defines={ FISH_PATTERN:species.pattern };
+  material.defines={ FISH_PATTERN:species.pattern, FISH_EDGE:Math.round((species.edge ?? 0)*100) };
   material.userData.habitatFinish='fish';
-  material.customProgramCacheKey=()=>`aquarium-fish-${species.pattern}-${species.speed}`;
+  material.customProgramCacheKey=()=>`aquarium-fish-${species.pattern}-${species.speed}-${species.edge ?? 0}`;
   material.onBeforeCompile=(shader)=>{
     Object.assign(shader.uniforms,uniforms,{ baseColor,paleColor,darkColor, swimStroke:{value:stroke},
       bodySize:{value:new THREE.Vector2(...species.shape.slice(0,2))} });
@@ -300,7 +345,7 @@ function fishMaterial(resources, species, uniforms, stroke) {
       varying float fishRegion;
       varying vec3 fishBody;
       varying vec3 fishWorld;
-      uniform vec3 swimStroke;
+      uniform vec4 swimStroke;
     ` + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */`
       #include <begin_vertex>
       fishBody = position;
@@ -310,6 +355,23 @@ function fishMaterial(resources, species, uniforms, stroke) {
       transformed.z += swing*mix(.042,.225,swimStroke.y)*sin(swimStroke.x - position.x*5.7);
       float bendArm = position.x-.08;
       transformed.z += swimStroke.z*bendArm*bendArm*.46;
+      // The head leads into a turn: it swings towards the new course before the body follows.
+      float lead = max(0., position.x+.12);
+      transformed.z += swimStroke.w*lead*lead*.62;
+      // Paired fins row with the stroke and fan faster when the fish hovers; on the inside of a turn
+      // the fin flares out to brake and pivot the body.
+      if (fishPart>2.15 && fishPart<2.5) {
+        float side = sign(position.z);
+        float reach = finUv.y;
+        float beat = swimStroke.x*.55 + side*.5;
+        float fan = .045 + .085*(1.-swimStroke.y);
+        transformed.z += side*reach*(fan*(.55+.45*sin(beat)) + max(0.,side*swimStroke.z)*.34);
+        transformed.x -= reach*fan*.9*cos(beat);
+      }
+      // Dorsal and anal fins ripple along their length with each stroke.
+      if (fishPart>1.5 && fishPart<2.15) transformed.z += finUv.y*(.028+.045*swimStroke.y)*sin(swimStroke.x*1.15 - position.x*6.);
+      // The trailing edge of the tail lags a little behind the body wave.
+      if (fishPart>.5 && fishPart<1.5) transformed.z += finUv.y*(.025+.05*swimStroke.y)*sin(swimStroke.x - position.x*5.7 - 1.1);
       fishWorld = (modelMatrix*vec4(transformed,1.)).xyz;
       if (fishPart>1.5 && fishPart<2.5) transformed.y -= mix(.026,.046,swimStroke.y)*sin(swimStroke.x + position.x*3.)*abs(position.z)*3.;
     `);
@@ -328,6 +390,10 @@ function fishMaterial(resources, species, uniforms, stroke) {
     ` + shader.fragmentShader.replace('#include <color_fragment>', /* glsl */`
       #include <color_fragment>
       diffuseColor.rgb *= paintFish(fishBody.x,fishBody.y,fishBody.z,fishRegion);
+      #if FISH_EDGE > 0
+        // A dark margin rims the fins and tail.
+        if (fishRegion>.5 && fishRegion<2.5) diffuseColor.rgb=mix(diffuseColor.rgb,darkColor,smoothstep(.7,.84,finCoord.y)*float(FISH_EDGE)/100.);
+      #endif
       float skyward=clamp(dot(normalize(vNormal),normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz)),0.,1.);
       diffuseColor.rgb *= 1.+fishCaustic(fishWorld)*skyward*tankLight*.55;
     `).replace('#include <emissivemap_fragment>', /* glsl */`
@@ -367,7 +433,7 @@ export function makeFish(scene, resources, uniforms, settings, random, width, la
     if (!count) continue;
     const geometry=resources.keep(fishGeometry(species,settings.quality!=='eco'));
     const meshes=Array.from({length:count},()=>{
-      const stroke=new THREE.Vector3();
+      const stroke=new THREE.Vector4();
       const material=fishMaterial(resources,species,uniforms,stroke);
       const mesh=placeMesh(scene,geometry,material,0,0,0,tankScale*species.size*(.78+random()*.42));
       mesh.userData.swimStroke=stroke;

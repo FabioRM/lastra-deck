@@ -116,14 +116,15 @@ test('a follower eats an accessible flake, leaves embedded food and returns to i
   }
 });
 
-test('the stroke keeps its phase and follows actual displacement through a stop, restart and bite',async()=>{
+test('the stroke keeps its phase and follows actual displacement out of a tight box, through a restart and a bite',async()=>{
   const {fish:[fish],place,wall,flake,step}=await tank();
   place(fish,0,0);
   const stroke=fish.mesh.userData.swimStroke;
   wall(0,0,2,2);
   const initial=fish.mesh.position.clone();
-  for(let i=0;i<60;i++) step();
-  assert.ok(stroke.y<.02 && initial.distanceTo(fish.mesh.position)<.01);
+  // Walled in too tightly even to turn, the fish does not stay stuck: it swims on out of the box.
+  for(let i=0;i<30;i++) step();
+  assert.ok(initial.distanceTo(fish.mesh.position)>.05);
   place(fish,4,0);
   const meal=flake(6,0);
   let peak=0,afterBite=0,previous=stroke.clone();

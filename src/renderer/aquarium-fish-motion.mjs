@@ -31,8 +31,20 @@ const MAX_PITCH = .6;
 const TURN_ACCELERATION = 7.5;
 // Swimming out of view at the sides: how often a fish heading for a side leaves the view, how often it
 // comes back from the opposite side instead of turning around unseen, and how far past the edge it may go.
-const EXIT_CHANCE = .5;
+const EXIT_CHANCE = .4;
+// How often per second a fish nearing a side turns back towards the middle, at the very edge.
+const EDGE_TURN = 2.4;
 const WRAP_CHANCE = .4;
+// Schooling and wander, after the boids school of vibe-aquarium-sim (MIT, Lars Steinhardt): a fish keeps
+// personal space from the fish closest to it, lines up with its nearest school-mates, and drifts on
+// a slowly wandering heading between waypoints instead of swimming lane to lane.
+const PERSONAL_LENGTHS = 1.3;
+const MATES_SEEN = 9;
+const MATE_ALIGNMENT = .12;
+const WANDER_YAW = .42;
+const WANDER_PITCH = .1;
+// A blocked fish slides past what is in its way along one of these turns (yaw, pitch) instead of stopping.
+const SLIDES = [[.32,0],[-.32,0],[0,.2],[0,-.2],[.62,0],[-.62,0],[.32,.18],[-.32,-.18]];
 // How firmly a school follower closes the gap to its place, per second.
 const FORMATION_GAIN = 1.4;
 const angleBetween = (from,to) => Math.atan2(Math.sin(to-from),Math.cos(to-from));
@@ -164,7 +176,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     if (Math.abs(goal.x)<visibleWidth(goal.z)*.55 || fish.random()>EXIT_CHANCE) return;
     const side=Math.sign(goal.x);
     fish.exit={side,wrap:fish.random()<WRAP_CHANCE,returning:false,since:time};
-    goal.z=THREE.MathUtils.lerp(fish.mesh.position.z,goal.z,.25);
+    // Not through the narrow front corners, where a school would crowd against the front glass.
+    goal.z=Math.min(THREE.MathUtils.lerp(fish.mesh.position.z,goal.z,.25),5);
     goal.x=side*(visibleWidth(goal.z)+fish.radius*2+2.4);
     within(goal,fish);
   }
@@ -282,7 +295,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       if (index%capacity===0) squad.length=0;
       const scale=mesh.scale.x;
       const phase=random()*TAU;
-      mesh.userData.swimStroke?.set(phase,0);
+      mesh.userData.swimStroke?.setX(phase).setY(0);
       const home=homes[(species.pattern + Math.floor(index/capacity)*3)%homes.length] ?? { x:0,z:-3,size:0 };
       const fish={
         mesh, species, behaviour, phase, index, home, slot:squad.length, leader:squad[0], followers:[],
@@ -293,7 +306,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
         passCourse:new THREE.Vector3(), passUntil:0,
         goal:new THREE.Vector3(), detour:new THREE.Vector3(), checkpoint:new THREE.Vector3(),
         escapeOrigin:new THREE.Vector3(), escapeGoal:new THREE.Vector3(), escapeUntil:0, planAfter:0, escapeReady:false,
-        reroute:0, checkpointAge:0, waiting:0, yielding:0, clearance:Infinity,
+        reroute:0, checkpointAge:0, waiting:0, yielding:0, clearance:Infinity, wall:Infinity, slide:0, sliding:0, touching:-1, ghostUntil:-1, pivoting:0,
         visits:behaviour.patrol ? 2+index%behaviour.patrol : 0,
         lane:((behaviour.lane ?? species.pattern) + Math.floor(index/capacity)*4)%LANES.length,
         depthOffset:(random()-.5)*1.7,
@@ -467,6 +480,17 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       const leader=fish.leader;
       offset.subVectors(target,position);
       relative.copy(leader.velocity).addScaledVector(offset,FORMATION_GAIN);
+      // Line up with the nearest school-mates as well as the leader, so the school turns as a body.
+      let mates=0;
+      step.set(0,0,0);
+      const sight=fish.contact.half[0]*12;
+      for (const member of leader.followers) {
+        if (member===fish || !member.mesh.visible || mates>=MATES_SEEN) continue;
+        if (member.mesh.position.distanceToSquared(position)>sight*sight) continue;
+        step.add(member.velocity);
+        mates++;
+      }
+      if (mates) relative.multiplyScalar(1-MATE_ALIGNMENT).addScaledVector(step,MATE_ALIGNMENT/mates);
       const speed=Math.min(relative.length(),fish.cruise*1.75);
       fish.formationSpeed=speed;
       if (speed<.05) relative.copy(leader.heading);
@@ -499,6 +523,36 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   // swimmer over the next moments at its present speed, and keeps the most direct clear course.
   // Continuity with its heading and its last choice keeps the path smooth; depth and sideways
   // changes are preferred to climbing, and everyone sharing the work gives reciprocal passes.
+  // How far a fish can swim along its heading before the glass, the bed or the surface stops it.
+  function boundaryAhead(fish, ahead) {
+    const position=fish.mesh.position;
+    const open=s=>within(step.copy(position).addScaledVector(fish.heading,s),fish).distanceToSquared(
+      lateral.copy(position).addScaledVector(fish.heading,s))<1e-6;
+    if (open(ahead)) return Infinity;
+    let low=0, high=ahead;
+    for (let i=0; i<7; i++) {
+      const middle=(low+high)*.5;
+      if (open(middle)) low=middle;
+      else high=middle;
+    }
+    return low;
+  }
+
+  // On its way to a waypoint a fish meanders on a smooth, slowly drifting heading, a little to the
+  // sides and up and down, and settles onto the waypoint as it gets close.
+  function wander(fish, course, distance) {
+    if (fish.leader || fish.piece || time<fish.startleUntil || fish.behaviour.bed!==undefined) return;
+    // Meandering fades near the glass, the bed, the surface or the scenery ahead.
+    const reach=THREE.MathUtils.smoothstep(distance,1.2,5.5)*THREE.MathUtils.smoothstep(fish.wall,1.4,3.6);
+    if (reach<=0) return;
+    const t=time*(.23+fish.behaviour.surge*.3)+fish.phase*3.7;
+    const yaw=(Math.sin(t)*.62+Math.sin(t*2.37+1.3)*.38)*WANDER_YAW*reach;
+    const pitch=(Math.sin(t*.71+2.1)*.7+Math.sin(t*1.93)*.3)*WANDER_PITCH*reach;
+    course.applyAxisAngle(UP,yaw);
+    course.y+=pitch;
+    course.normalize();
+  }
+
   // How far an oriented body extends from its centre along a unit direction.
   function reach(contact, direction) {
     const {axes,half}=contact;
@@ -516,6 +570,39 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       const limit=horizon+other.contact.radius+(other.velocity?.length() ?? 0)*AVOID_HORIZON;
       if (other.contact.center.distanceToSquared(centre)<limit*limit) nearby.push(other);
     }
+    // Personal space: a gentle push away from fish already closer than about a body length and a
+    // third, so spacing is kept continuously and the predictive pass below rarely has to act.
+    const length=fish.contact.half[0]*2;
+    steerCandidate.set(0,0,0);
+    for (const other of nearby) {
+      offset.subVectors(centre,other.contact.center);
+      // School-mates hold the formation's own, closer spacing.
+      const shoal=(fish.leader ?? fish)===(other.leader ?? other);
+      const space=(length+other.contact.half[0]*2)*PERSONAL_LENGTHS*(shoal ? .26 : .5);
+      const gap=offset.length();
+      // Bodies that do touch, having brushed past each other, part firmly instead of staying merged.
+      // A fish on the bed, or one moving along with the other, moves off to one side.
+      if (fishContactsOverlap(fish.contact,other.contact)) {
+        if (fish.behaviour.bed!==undefined) offset.y=0;
+        // Pursued by a body swimming the same way, racing ahead never parts them: step aside.
+        const drift=other.velocity;
+        if (drift && drift.lengthSq()>.09) {
+          const along=offset.dot(drift)/drift.lengthSq();
+          if (along>0) offset.addScaledVector(drift,-along);
+        }
+        if (offset.lengthSq()<.04) {
+          const drift=other.velocity ?? fish.heading;
+          offset.set(-drift.z,0,drift.x).multiplyScalar(fish.passSide);
+          if (offset.lengthSq()<1e-6) offset.set(fish.passSide,0,0);
+        }
+        steerCandidate.addScaledVector(offset.normalize(),2.2);
+        fish.touching=time;
+        continue;
+      }
+      if (gap>=space || gap<1e-4) continue;
+      steerCandidate.addScaledVector(offset,(space-gap)/(space*gap));
+    }
+    if (steerCandidate.lengthSq()>0) course.addScaledVector(steerCandidate,.9).normalize();
     if (!nearby.length) {
       fish.passing=null;
       fish.passingRisk=THREE.MathUtils.damp(fish.passingRisk,0,5,delta);
@@ -590,12 +677,16 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     // The glass, the bed and the surface count as obstacles ahead, so a fish brakes before them.
     const boundary=probe.distanceTo(position);
     fish.clearance=Math.min(forwardClearance(fish,probe),boundary<ahead-.05 ? boundary : Infinity);
+    // A fish also measures how far it can swim before the glass when it meets it at a slant, to
+    // ease off and turn in time.
+    fish.wall=Math.min(fish.clearance,boundaryAhead(fish,ahead));
     fish.reroute-=delta;
     const detouring=!escaping && fish.reroute>0 && fish.detour.distanceToSquared(position)>.27 && free(position,fish.detour,fish);
     axis.subVectors(detouring ? fish.detour : target,position);
     const distance=axis.length();
     if (distance<.015) axis.copy(fish.heading);
     else axis.multiplyScalar(1/distance);
+    if (!escaping && !detouring) wander(fish,axis,distance);
     steer.copy(axis);
     yieldToFish(fish,axis,delta);
     const look=Math.min(distance,ahead);
@@ -642,12 +733,15 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     const {mesh}=fish;
     const position=mesh.position;
     within(step.copy(position).addScaledVector(course,length),fish);
+    // Where the glass converges, clipping can turn a step into a backward slip along it: turn instead.
+    if (length>0 && (step.x-position.x)*course.x+(step.y-position.y)*course.y+(step.z-position.z)*course.z<0) return false;
     // Keep the scenery margin on escape routes too. A body already inside the margin can still back out.
     if (!free(position,step,fish) && free(position,position,fish)) return false;
     angles.set(roll,yaw,pitch);
     poseFishContact(fish.trial,step,angles);
+    // Only the scenery is solid. Other swimmers steer a fish aside, but when two still meet they
+    // brush past each other instead of stopping.
     if (!clearTranslation(fish,step) || !clearContact(fish.trial,fish.trial.center)) return false;
-    if (!contactClear(fish,fish.trial)) return false;
     position.copy(step);
     mesh.rotation.copy(angles);
     const previous=fish.contact;
@@ -779,39 +873,93 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       // A fish slows right down to turn around and swims on at speed only once it faces its way.
       // Followers keep more speed through a turn so that they stay with the school.
       pace*=.42+.58*Math.max(0,heading.dot(turn));
-      const braking=Math.sqrt(fish.cruise*4.4*Math.max(.022,fish.clearance-.10));
+      const braking=Math.sqrt(fish.cruise*4.4*Math.max(.022,Math.min(fish.clearance,fish.wall)-.10));
       pace=Math.min(pace,Math.max(pace*.42,braking));
     }
     pace*=1-(piece ? .27 : .46)*fish.passingRisk;
+    // A swimming fish never quite stops: it keeps steerage way and slides past what is in its way.
+    if (!fish.pause && !piece && !escaping) pace=Math.max(pace,fish.cruise*.26*(.55+day*.45));
+    // Brushing against another body, a fish swims on briskly until it is clear; one closing on a
+    // flake keeps its approach.
+    if (time-fish.touching<.25 && !escaping && !piece) pace=Math.max(pace,fish.cruise*.7);
     fish.pace=THREE.MathUtils.damp(fish.pace,pace,pace<fish.pace ? 4.8 : 3.4,delta);
 
     const yawDelta=angleBetween(yawNow,-Math.atan2(tangent.z,tangent.x));
+    fish.lead=THREE.MathUtils.clamp(-angleBetween(yawNow,-Math.atan2(turn.z,turn.x))*.42,-.38,.38);
     const turnStep=yawDelta*(1-Math.exp(-delta*(9+burst*5)));
     const bite=Math.sin(fish.bite*24)*.13*fish.bite/.36;
     // The body points along its path, nose up on a climb and down on a dive.
     const pitch=THREE.MathUtils.damp(pitchNow,THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(tangent.y,-1,1)),-MAX_PITCH,MAX_PITCH)+bite,7,delta);
+    // The body banks into a turn in proportion to how fast it is turning.
     const roll=THREE.MathUtils.damp(rollNow,
-      THREE.MathUtils.clamp(yawDelta*.63,-.32,.32)+.044*Math.sin(time*2.5+fish.phase),7,delta);
+      THREE.MathUtils.clamp(turnStep/Math.max(delta,1e-4)*.2,-.42,.42)+.044*Math.sin(time*2.5+fish.phase),5,delta);
     const stride=Math.min(distance+.04,fish.pace*delta);
     if (move(fish,tangent,stride,yawNow+turnStep,pitch,roll)) {
       fish.yielding=Math.max(0,fish.yielding-delta*.62);
+      fish.sliding=0;
+      fish.pivoting=0;
       return;
     }
+    // Slide past whatever is in the way rather than stopping in front
+    // of it, keeping to the way that worked last time so the slide never zigzags. A feeding fish
+    // queues for its bite instead, and a fish still wedged after a second of sliding yields and
+    // finds another way round.
+    if (!escaping && !piece && stride>1e-4 && fish.sliding<1.1) {
+      for (let i=-1; i<SLIDES.length; i++) {
+        if (i===fish.slide) continue;
+        const [yawOffset,pitchOffset]=SLIDES[i<0 ? fish.slide : i] ?? SLIDES[0];
+        dodge.copy(tangent).applyAxisAngle(UP,yawOffset*fish.passSide);
+        dodge.y+=pitchOffset;
+        dodge.normalize();
+        // The glass, the bed or the surface may clip the slide: it must still carry the fish on its way.
+        within(probe.copy(position).addScaledVector(dodge,stride),fish);
+        offset.subVectors(probe,position);
+        if (offset.dot(tangent)<offset.length()*.35) continue;
+        if (!move(fish,dodge,stride,yawNow+turnStep,pitch,roll)) continue;
+        fish.slide=i<0 ? fish.slide : i;
+        fish.sliding+=delta;
+        fish.pivoting=0;
+        heading.lerp(dodge,1-Math.exp(-delta*3)).normalize();
+        fish.yielding=Math.max(0,fish.yielding-delta*.3);
+        return;
+      }
+    }
 
-    // Yield at close quarters, keeping the current orientation if a turn would overlap.
+    // Close up against the scenery a fish turns on the spot towards its way out, which keeps it
+    // moving. One that cannot turn, or has been turning for half a second, swims on through
+    // whatever holds it and keeps going for a moment until it is clear: it never stops.
     fish.yielding+=delta;
+    fish.pivoting+=delta;
     if (piece && fish.yielding>.62) {
       releaseFood(fish,true);
       fish.seek=1+(fish.index%4)*.17;
     }
-    fish.pace=THREE.MathUtils.damp(fish.pace,fish.pace*.47,6.2,delta);
-    choosePass(fish,turn);
-    if (escaping && time>=fish.passUntil && fish.yielding>.38) {
-      fish.escapeReady=false;
-      fish.planAfter=time+.12;
+    if (time>=fish.ghostUntil && fish.pivoting<.55 && move(fish,tangent,0,yawNow+turnStep,pitch,roll)) {
+      fish.pace=THREE.MathUtils.damp(fish.pace,fish.pace*.47,6.2,delta);
+      choosePass(fish,turn);
+      if (escaping && time>=fish.passUntil && fish.yielding>.38) {
+        fish.escapeReady=false;
+        fish.planAfter=time+.12;
+      }
+      return;
     }
-    // At close quarters the body may have room to pivot before it can swim forward.
-    move(fish,tangent,0,yawNow+turnStep,pitch,roll);
+    if (time>=fish.ghostUntil) fish.ghostUntil=time+.8;
+    force(fish,tangent,Math.max(stride,fish.cruise*.3*delta),yawNow+turnStep,pitch,roll);
+    fish.pace=Math.max(fish.pace,fish.cruise*.3);
+    fish.yielding=0;
+  }
+
+  function force(fish, course, length, yaw, pitch, roll) {
+    const {mesh}=fish;
+    within(step.copy(mesh.position).addScaledVector(course,length),fish);
+    if ((step.x-mesh.position.x)*course.x+(step.y-mesh.position.y)*course.y+(step.z-mesh.position.z)*course.z<0) step.copy(mesh.position);
+    angles.set(roll,yaw,pitch);
+    poseFishContact(fish.trial,step,angles);
+    mesh.position.copy(step);
+    mesh.rotation.copy(angles);
+    const previous=fish.contact;
+    fish.contact=fish.trial;
+    fish.trial=previous;
   }
 
   function tick(delta, day) {
@@ -827,6 +975,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
         if (!fish.mesh.visible) continue;
       }
       watchProgress(fish,delta);
+      if (options.edgeExits) turnFromEdge(fish,delta);
       setTarget(fish,feeding,delta,day);
       beforeMove.copy(fish.mesh.position);
       const yawBefore=fish.mesh.rotation.y;
@@ -836,15 +985,22 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       const stroke=mesh.userData.swimStroke;
       if (stroke) {
         const yawRate=angleBetween(yawBefore,mesh.rotation.y)/delta;
-        // A fish beats its tail harder to drive a turn, even while it slows down for it.
-        const effort=Math.max(Math.min(1,mesh.position.distanceTo(beforeMove)/(fish.cruise*delta)),Math.min(.8,Math.abs(yawRate)*.3));
+        const speed=mesh.position.distanceTo(beforeMove)/delta;
+        const accel=Math.abs(speed-(fish.lastSpeed ?? speed))/delta;
+        fish.lastSpeed=speed;
+        // A fish beats its tail harder to speed up and to drive a turn, even while it slows down for it.
+        const effort=Math.max(Math.min(1,speed/fish.cruise*.8+accel/(fish.cruise*3)),Math.min(.8,Math.abs(yawRate)*.3));
         const burst=time<fish.startleUntil ? fish.startleStrength : 0;
         stroke.y=THREE.MathUtils.damp(stroke.y,effort,4+burst*4,delta);
-        stroke.x=(stroke.x+delta*fish.species.speed*(3.9+day*2.2)*(.48+.64*stroke.y)*(1+.55*burst))%TAU;
+        // The tail beats faster the faster the fish swims, from a slow hover beat to a full stroke.
+        const pacing=THREE.MathUtils.clamp(.48+.34*Math.min(1.2,speed/fish.cruise)+.3*stroke.y,.48,1.12);
+        stroke.x=(stroke.x+delta*fish.species.speed*(3.9+day*2.2)*pacing*(1+.55*burst))%TAU;
         // The flexible body curves into a turn, head and tail both towards the inside, and
         // straightens again as the turn eases off.
-        if (stroke.isVector3) stroke.z=THREE.MathUtils.damp(stroke.z,
+        if (stroke.isVector3 || stroke.isVector4) stroke.z=THREE.MathUtils.damp(stroke.z,
           THREE.MathUtils.clamp(-yawRate*.16,-.42,.42),6,delta);
+        // The head swings towards where the fish means to go before the body has turned.
+        if (stroke.isVector4) stroke.w=THREE.MathUtils.damp(stroke.w,fish.lead ?? 0,5,delta);
       }
       if (piece || (food.particles?.length && !fish.pause && time>=fish.tasteAfter && time>=fish.escapeUntil)) {
         const {nose}=fish;
@@ -872,6 +1028,22 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       if (fish.mesh.visible) fish.velocity.lerp(offset.subVectors(fish.contact.center,fish.previousCenter)
         .multiplyScalar(1/delta),velocityResponse);
     }
+  }
+
+  // The nearer a fish swims to a side of the view, the likelier it is to turn back towards the middle,
+  // so fish do not collect along the edges. A fish already set on leaving the view carries on.
+  function turnFromEdge(fish, delta) {
+    if (fish.leader || fish.piece || fish.behaviour.patrol || (fish.exit && !fish.exit.returning) || time<fish.escapeUntil) return;
+    const position=fish.mesh.position, width=visibleWidth(position.z);
+    const side=Math.sign(position.x) || 1, near=Math.abs(position.x)/width;
+    if (near<.45 || fish.outside || fish.heading.x*side<.1) return;
+    if (fish.random()>=EDGE_TURN*THREE.MathUtils.smoothstep(near,.45,.92)*delta) return;
+    for (let attempt=0; attempt<LANES.length; attempt++) {
+      chooseGoal(fish);
+      if (fish.goal.x*side<visibleWidth(fish.goal.z)*.15) return;
+    }
+    fish.goal.x=-side*Math.abs(fish.goal.x)*.5;
+    within(fish.goal,fish);
   }
 
   // Out of view at a side, a fish turns around unseen or comes back in from the opposite side with the
@@ -922,8 +1094,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
 
   function recall(fish, side) {
     const {heading}=fish;
-    probe.set(-side,0,heading.z*.4).normalize();
-    if (!move(fish,probe,0,-Math.atan2(probe.z,probe.x),0,0)) return;
+    probe.set(-side,0,fish.mesh.position.z>5.5 ? -.7 : heading.z*.4).normalize();
+    if (!move(fish,probe,0,-Math.atan2(probe.z,probe.x),0,0)) force(fish,probe,fish.cruise*.05,-Math.atan2(probe.z,probe.x),0,0);
     heading.copy(probe);
     fish.avoidance.copy(probe);
     fish.turnSpeed=0;
@@ -945,7 +1117,9 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     fish.turnSpeed=0;
     fish.passing=null;
     fish.pace*=.7;
-    if (mesh.userData.swimStroke?.isVector3) mesh.userData.swimStroke.z=0;
+    const stroke=mesh.userData.swimStroke;
+    if (stroke?.isVector3 || stroke?.isVector4) stroke.z=0;
+    if (stroke?.isVector4) stroke.w=0;
     return true;
   }
 
@@ -955,7 +1129,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       step.set(-position.x,position.y+lift,position.z);
       step.y=THREE.MathUtils.clamp(step.y,floorAt(step.x,step.z)+fish.height,waterline-fish.height*.79);
       poseFishContact(fish.trial,step,mesh.rotation);
-      if (!free(step,step,fish) || !clearContact(fish.trial,fish.trial.center) || !contactClear(fish,fish.trial)) continue;
+      if (!free(step,step,fish) || !clearContact(fish.trial,fish.trial.center)) continue;
       offset.subVectors(step,position);
       position.copy(step);
       const previous=fish.contact;

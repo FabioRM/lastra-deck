@@ -583,7 +583,9 @@ test('fish swim out of view at the sides and come back, turning unseen or enteri
     const hidden=f=>Math.abs(f.mesh.position.x)-f.contact.radius-.3>visibleWidth(f.mesh.position.z);
     const state=new Map(fish.map(f=>[f,{x:f.mesh.position.x,hidden:hidden(f),since:0,heading:Math.sign(f.heading.x)}]));
     let exits=0, wraps=0, turns=0, longest=0;
-    for (let tick=1; tick<=60*30; tick++) {
+    const contact=brushes();
+    // Fish mostly turn back before the sides, so fewer leave the view: watch for two minutes.
+    for (let tick=1; tick<=120*30; tick++) {
       motion(1/30,.8);
       for (const f of fish) {
         const last=state.get(f), out=hidden(f), x=f.mesh.position.x;
@@ -598,13 +600,15 @@ test('fish swim out of view at the sides and come back, turning unseen or enteri
         if (f.behaviour.patrol) assert.equal(out,false);
         state.set(f,{x,hidden:out,since:last.since,heading:Math.sign(f.heading.x)});
       }
-      if (tick%15===0) for (let i=0; i<fish.length; i++) for (let j=i+1; j<fish.length; j++) {
-        assert.equal(fishContactsOverlap(fish[i].contact,fish[j].contact),false);
+      // Fish touching out of view do not show; only contact in view counts.
+      if (tick%3===0) for (let i=0; i<fish.length; i++) for (let j=i+1; j<fish.length; j++) {
+        contact.check(i,j,fishContactsOverlap(fish[i].contact,fish[j].contact) && !(hidden(fish[i]) && hidden(fish[j])),3/30);
       }
     }
+    assert.ok(contact.longest<3.5 && contact.share<.01,contact.report());
     assert.ok(exits>=8,`only ${exits} exits`);
-    assert.ok(wraps>=2,`only ${wraps} returns from the opposite side`);
-    assert.ok(turns>=2,`only ${turns} turns out of view`);
+    assert.ok(wraps>=1,`only ${wraps} returns from the opposite side`);
+    assert.ok(turns>=1,`only ${turns} turns out of view`);
     assert.ok(longest<8*30,`a fish stayed out of view for ${(longest/30).toFixed(1)} s`);
   } finally {
     resources.dispose();
@@ -676,6 +680,27 @@ test('a shoal crosses the tank and regroups while staying clear of rocks and pla
   }
 });
 
+// Swimmers steer clear of each other but no longer block one another: when two still meet they
+// brush past. Record how often pairs touch and for how long, in seconds.
+function brushes() {
+  const streaks=new Map();
+  let checks=0, touching=0, longest=0;
+  return {
+    check(a, b, overlapping, seconds) {
+      checks++;
+      const key=a+'|'+b;
+      if (!overlapping) { streaks.delete(key); return; }
+      touching++;
+      const streak=(streaks.get(key) ?? 0)+seconds;
+      streaks.set(key,streak);
+      longest=Math.max(longest,streak);
+    },
+    get share() { return touching/Math.max(1,checks); },
+    get longest() { return longest; },
+    report() { return `touching ${(100*this.share).toFixed(2)}% of checks, longest ${longest.toFixed(2)} s`; },
+  };
+}
+
 async function mixedReef(seed) {
   const [THREE, { makeFish }, { createFoodSimulation }, { aquariumResources, seededRandom },
     { floorAt }, { makeDecorations }, { aquariumObstacles }] = await Promise.all([
@@ -699,7 +724,7 @@ async function mixedReef(seed) {
   return { THREE, fish:[...contacts.values()], food, obstacles, update, dispose };
 }
 
-test('mixed schools leave room for each other and keep moving when feeding by a reef', async () => {
+test('mixed schools keep clear of each other and keep moving when feeding by a reef', async () => {
   const { fishContact, fishContactsOverlap, poseFishContact } = await import('../src/renderer/aquarium-fish-contact.mjs');
   const { THREE, fish, food, obstacles, update, dispose } = await mixedReef(8397);
   try {
@@ -720,6 +745,7 @@ test('mixed schools leave room for each other and keep moving when feeding by a 
     const delta=.044;
     let swimmingFrames=0, sidewaysFrames=0;
     const displacement=new THREE.Vector3(), facing=new THREE.Vector3();
+    const contact=brushes();
     for (let frame=0; frame<1480; frame++) {
       if (frame%310===20) assert.ok(food.drop(5,-1.6,6.8,'flakes',3));
       food.step(delta);
@@ -742,9 +768,10 @@ test('mixed schools leave room for each other and keep moving when feeding by a 
         assert.ok((frame-swimmer.since)*delta<11, 'A fish failed to leave its previous area');
       }
       for (let i=0; i<swimmers.length; i++) {
-        for (let j=0; j<i; j++) assert.equal(fishContactsOverlap(swimmers[i].volume,swimmers[j].volume),false);
+        for (let j=0; j<i; j++) contact.check(i,j,fishContactsOverlap(swimmers[i].volume,swimmers[j].volume),delta);
       }
     }
+    assert.ok(contact.longest<2.5 && contact.share<.01,contact.report());
     assert.ok(meals>=15, `Only ${meals} food pieces were eaten`);
     assert.ok(sidewaysFrames/swimmingFrames<.14, `${sidewaysFrames} / ${swimmingFrames} swimming frames showed sideways motion`);
   } finally {
@@ -918,7 +945,7 @@ test('fish meeting head-on at the same depth ease apart in depth instead of stop
   assert.ok(slowest>.25, `a fish nearly stopped (${slowest} units per second) during the pass`);
 });
 
-test('fish, resident turtles and mobile invertebrates leave room for one another', async () => {
+test('fish, resident turtles and mobile invertebrates steer clear of one another and brush past instead of stopping', async () => {
   const [THREE,{makeFish},{makeTurtles},{makeInhabitants},{createFoodSimulation},
     {aquariumResources,seededRandom},{floorAt},{fishContactsOverlap}] = await Promise.all([
     import('../node_modules/three/build/three.module.js'),
@@ -948,7 +975,7 @@ test('fish, resident turtles and mobile invertebrates leave room for one another
     const [turtle]=visitors;
     assert.ok(fish.every(({mesh})=>mesh.visible) && visitors.every(({node})=>node.visible));
     let left=Infinity,right=-Infinity,encounters=0;
-    const delta=1/40;
+    const delta=1/40, before=turtle.node.position.clone(), touch=brushes();
     for (let tick=0; tick<2000; tick++) {
       const time=tick*delta;
       uniforms.tankTime.value=time;
@@ -957,15 +984,63 @@ test('fish, resident turtles and mobile invertebrates leave room for one another
       tour(time,1);
       swim(delta,1);
       roam(time,delta,1);
+      // The turtle swims round the fish in its way and back to its tour; it never jumps.
+      assert.ok(turtle.node.position.distanceTo(before)<.1,`turtle jumped ${turtle.node.position.distanceTo(before).toFixed(2)} at tick ${tick}`);
+      before.copy(turtle.node.position);
       left=Math.min(left,turtle.node.position.x);
       right=Math.max(right,turtle.node.position.x);
-      for (const swimmer of fish) for (const {node,contact} of visitors) {
-        if (!node.visible || swimmer.contact.center.distanceToSquared(contact.center)>9) continue;
-        encounters++;
-        assert.equal(fishContactsOverlap(swimmer.contact,contact),false);
+      for (const [i,swimmer] of fish.entries()) for (const [j,{node,contact}] of visitors.entries()) {
+        if (!node.visible) continue;
+        if (swimmer.contact.center.distanceToSquared(contact.center)<=9) encounters++;
+        touch.check(i,j,fishContactsOverlap(swimmer.contact,contact),delta);
       }
     }
+    // The turtle and the invertebrates no longer stop for fish, which dart or steer aside instead.
+    // A turtle three body lengths long takes a few seconds to swim over a fish resting below it.
+    assert.ok(touch.longest<4 && touch.share<.01,touch.report());
     assert.ok(encounters>50 && left<-5 && right>5);
+  } finally {
+    resources.dispose();
+  }
+});
+
+test('a resident turtle threading a reef among fish never jumps back along its tour', async () => {
+  const [THREE,{makeFish},{makeTurtles},{createFoodSimulation},{aquariumResources,seededRandom},{floorAt},
+    {makeDecorations},{aquariumObstacles}] = await Promise.all([
+    import('../node_modules/three/build/three.module.js'),
+    import('../src/renderer/aquarium-fish.mjs'),
+    import('../src/renderer/aquarium-turtles.mjs'),
+    import('../src/renderer/aquarium-feeding.mjs'),
+    import('../src/renderer/aquarium-materials.mjs'),
+    import('../src/renderer/aquarium-habitat.mjs'),
+    import('../src/renderer/aquarium-decorations.mjs'),
+    import('../src/renderer/aquarium-obstacles.mjs'),
+  ]);
+  const scene=new THREE.Scene(), resources=aquariumResources(), obstacles=aquariumObstacles();
+  try {
+    const settings=normalizeAquarium({ stock:{anthias:10,clown:4,tang:4,goldfish:7,angel:2,greenTurtle:1}, quality:'eco', turtleVisits:'resident',
+      decorations:[{type:'coralThicket',x:52,depth:61,size:195},{type:'ruins',x:68,depth:48,size:150},{type:'arch',x:-40,depth:55,size:130}] });
+    makeDecorations(scene,resources,{},floorAt,12,settings.decorations,seededRandom(131),'eco',obstacles);
+    const food=createFoodSimulation({random:seededRandom(51),floor:floorAt});
+    const visitors=[], swimmingContacts=new Map();
+    const swim=makeFish(scene,resources,{},settings,seededRandom(22),12,[],food,
+      {waterline:6.8,obstacles,swimmingContacts,visitors,edgeExits:true});
+    const tour=makeTurtles(scene,resources,{},settings,seededRandom(22^9),z=>12*(1-z/17.5),
+      {visitors,swimmingContacts,obstacles,waterline:6.8,smart:()=>true,scare:(x,y,z,radius)=>swim.startle(x,y,z,radius,.5)});
+    const [turtle]=visitors, before=new THREE.Vector3();
+    let time=0, seen=false;
+    for (let step=0; step<20*60; step++) {
+      time+=1/60;
+      food.step(1/60);
+      tour(time,.67);
+      swim(1/60,.67);
+      if (seen && turtle.node.visible) {
+        const jump=turtle.node.position.distanceTo(before);
+        assert.ok(jump<.1,`turtle jumped ${jump.toFixed(2)} at ${time.toFixed(2)} s`);
+      }
+      seen=turtle.node.visible;
+      before.copy(turtle.node.position);
+    }
   } finally {
     resources.dispose();
   }

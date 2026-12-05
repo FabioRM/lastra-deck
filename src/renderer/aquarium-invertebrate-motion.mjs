@@ -1,6 +1,6 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { floorAt } from './aquarium-habitat.mjs';
-import { fishContact, fishContactsOverlap, poseFishContact } from './aquarium-fish-contact.mjs';
+import { fishContact, poseFishContact } from './aquarium-fish-contact.mjs';
 
 const TAU=Math.PI*2;
 const GROUND=.034;
@@ -83,13 +83,8 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     for (const {node} of others) {
       if (node.visible && !leavesRoom(position,from,node.position,animal.radius+node.scale.x*.36)) return false;
     }
+    // Fish and turtles brush past instead of holding an invertebrate up.
     if (swimmingContacts) poseBody(animal,animal.trial,position);
-    for (const node of swimmers) {
-      if (!node.visible) continue;
-      const other=swimmingContacts?.get(node);
-      if (other && fishContactsOverlap(animal.trial,other.contact)) return false;
-      if (!leavesRoom(position,from,node.position,animal.radius+node.scale.x*.44)) return false;
-    }
     return true;
   }
 
@@ -420,6 +415,14 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
         break;
       }
     }
+    if (!moved && travel>1e-5) {
+      // Never stuck: with no clean step it moves on through, and keeps going for a moment.
+      if (animal.time>=(animal.ghostUntil ?? -1)) animal.ghostUntil=animal.time+1.2;
+      const length=Math.max(travel,animal.speed*.3*delta);
+      const x=position.x+Math.cos(tangent)*length, z=position.z+Math.sin(tangent)*length;
+      fit(step,animal,x,z,profile.swim ? Math.max(.08,position.y-floorAt(x,z)-GROUND) : 0);
+      moved=position.distanceToSquared(step)>1e-7;
+    }
     if (!moved) {
       animal.stalled+=delta;
       animal.pace=THREE.MathUtils.damp(animal.pace,0,6.4,delta);
@@ -445,8 +448,8 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
       lift=.62*Math.sin(Math.PI*progress);
     }
     fit(step,animal,x,z,lift);
-    return position.distanceToSquared(step)>1e-7 && clear(animal,position,step) && clear(animal,step,step) &&
-      room(animal,step,others,position);
+    // Other animals never hold a step up: they only steer where an animal heads next.
+    return position.distanceToSquared(step)>1e-7 && clear(animal,position,step) && clear(animal,step,step);
   }
 
   let revision=obstacles?.revision;

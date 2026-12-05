@@ -11,7 +11,7 @@ const browserScript = {
 };
 
 module.exports = [
-  { ignores: ['node_modules/**', 'dist/**', 'out/**', 'rsc/**'] },
+  { ignores: ['node_modules/**', 'dist/**', 'out/**', 'rsc/**', 'reference/**'] },
   js.configs.recommended,
   {
     languageOptions: { ecmaVersion: 2024, sourceType: 'commonjs', globals: { ...globals.node } },

@@ -9,3 +9,6 @@ out/
 # Local research memos stay on disk and are never committed.
 docs/memorandum-scorciatoie-windows.md
 docs/memoria-progetti-deck-touchscreen.md
+
+# Third-party projects cloned for study. Read-only, never committed or published.
+/reference/
