@@ -553,6 +553,14 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     course.normalize();
   }
 
+  // Precedence by size: the larger animal holds its course and the smaller one gives way. A fish
+  // ignores one much smaller than itself, shares the dodge with one of its own size, and gives way
+  // fully to a larger one. School-mates keep their own spacing.
+  function deference(fish, other) {
+    if ((fish.leader ?? fish)===(other.leader ?? other)) return 1;
+    return THREE.MathUtils.smoothstep(other.contact.radius/fish.contact.radius,.72,1.12);
+  }
+
   // How far an oriented body extends from its centre along a unit direction.
   function reach(contact, direction) {
     const {axes,half}=contact;
@@ -575,6 +583,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     const length=fish.contact.half[0]*2;
     steerCandidate.set(0,0,0);
     for (const other of nearby) {
+      const yields=deference(fish,other);
+      if (yields<=0) continue;
       offset.subVectors(centre,other.contact.center);
       // School-mates hold the formation's own, closer spacing.
       const shoal=(fish.leader ?? fish)===(other.leader ?? other);
@@ -595,12 +605,12 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
           offset.set(-drift.z,0,drift.x).multiplyScalar(fish.passSide);
           if (offset.lengthSq()<1e-6) offset.set(fish.passSide,0,0);
         }
-        steerCandidate.addScaledVector(offset.normalize(),2.2);
+        steerCandidate.addScaledVector(offset.normalize(),2.2*yields);
         fish.touching=time;
         continue;
       }
       if (gap>=space || gap<1e-4) continue;
-      steerCandidate.addScaledVector(offset,(space-gap)/(space*gap));
+      steerCandidate.addScaledVector(offset,(space-gap)/(space*gap)*yields);
     }
     if (steerCandidate.lengthSq()>0) course.addScaledVector(steerCandidate,.9).normalize();
     if (!nearby.length) {
@@ -639,7 +649,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
           const safe=shoal ? fish.contact.half[2]+other.contact.half[2]+.32 : visitor ? round+Math.min(fish.contact.half[0],.6)*.5+1.17
             : fitted*.6+round*.4+.5+Math.min(fish.contact.half[0],.6)*.35;
           if (gap>=safe) continue;
-          const danger=((safe-gap)/safe)**2*(1.35-t/AVOID_HORIZON)*(shoal ? .35 : visitor ? 1.6 : 1);
+          const danger=((safe-gap)/safe)**2*(1.35-t/AVOID_HORIZON)*(shoal ? .35 : visitor ? 1.6 : 1)*deference(fish,other);
           risk+=danger;
           if (danger>worstRisk) { worstRisk=danger; worst=other; }
         }
@@ -934,7 +944,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       releaseFood(fish,true);
       fish.seek=1+(fish.index%4)*.17;
     }
-    if (time>=fish.ghostUntil && fish.pivoting<.55 && move(fish,tangent,0,yawNow+turnStep,pitch,roll)) {
+    if (time>=fish.ghostUntil && fish.pivoting<.3 && move(fish,tangent,0,yawNow+turnStep,pitch,roll)) {
       fish.pace=THREE.MathUtils.damp(fish.pace,fish.pace*.47,6.2,delta);
       choosePass(fish,turn);
       if (escaping && time>=fish.passUntil && fish.yielding>.38) {
