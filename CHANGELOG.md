@@ -4,6 +4,11 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 2.5.1
+
+- Every habitat now follows the aquarium's rules, for animals that walk, crawl, slither, hop, swim, wade or fly. Larger animals take precedence: an animal steers round residents of its own size or larger and never makes a larger one change course. Animals brush past each other instead of holding each other up, and one that has bumped into another moves off it, getting up from a rest if it must.
+- An animal held up by the scenery heads straight for where it was going and passes on through for a moment instead of freezing or backing off, and braking for what lies ahead never brings it to a standstill. Water and the habitat's edges still hold: a frog never walks into the water. Branch climbers pass each other on the branch and turn back at once at furniture.
+
 ## 2.5.0
 
 - Nothing in the aquarium stops or hesitates any more. Larger animals take precedence: when two meet, the smaller one gives way while the larger holds its course, and animals of a size share the dodge. When two still meet they brush past each other instead of holding each other up, and an animal that cannot find a clean way past the scenery swims on through rather than stand still.

@@ -131,7 +131,7 @@ test('a submerged solid redirects a fish along its bank without tunneling, and a
   }
 });
 
-test('coincident starting positions spread into distinct, visible, moving residents in each habitat', async () => {
+test('coincident starting positions spread into visible, moving residents that brush past but never stay merged', async () => {
   const { habitatLocomotion }=await import('../src/renderer/habitat-locomotion.mjs');
   const { seededRandom }=await import('../src/renderer/aquarium-materials.mjs');
   const { habitatChannelZ }=await import('../src/renderer/habitat-scenery.mjs');
@@ -145,7 +145,8 @@ test('coincident starting positions spread into distinct, visible, moving reside
       const info=SPECIES[habitat][species[i%species.length]];
       sim.start({info,x:0,z:0,scale:info.size,heading:Math.PI*.5,bank:i%2?1:-1},body);
     }
-    const distances=actors.map(()=>0);
+    const distances=actors.map(()=>0), together=new Map();
+    let checks=0, touching=0, longest=0;
     for(let i=0;i<360;i++) {
       if(i===90 || i===225) sim.attract(i===90?2.3:-2.3,-1.4);
       sim.update(1/30,.65);
@@ -156,13 +157,22 @@ test('coincident starting positions spread into distinct, visible, moving reside
         assert.ok(advance<.11,habitat);
         distances[j]+=advance;
         if(i%8) continue;
+        // Residents no longer hold one another up: they may brush past, but never stay merged.
         for(let k=0;k<j;k++) {
-          const b=actors[k],size=a.scale+b.scale;
-          if(Math.abs((a.y+.22*a.scale)-(b.y+.22*b.scale))<.13*size)
-            assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>.23*size,habitat);
+          const b=actors[k],size=a.scale+b.scale,key=j*64+k;
+          checks++;
+          const merged=Math.abs((a.y+.22*a.scale)-(b.y+.22*b.scale))<.13*size && Math.hypot(a.x-b.x,a.z-b.z)<=.23*size;
+          if(!merged) { together.delete(key); continue; }
+          touching++;
+          const span=(together.get(key) ?? 0)+8/30;
+          together.set(key,span);
+          longest=Math.max(longest,span);
         }
       }
     }
+    if(process.env.BRUSH_REPORT) console.log(habitat,'merged',(100*touching/checks).toFixed(2)+'%','longest',longest.toFixed(2));
+    // A slow egret wading past a crab on the same narrow strip of bank takes a few seconds to step over it.
+    assert.ok(longest<5 && touching/checks<.02,`${habitat}: merged ${(100*touching/checks).toFixed(2)}% of checks, longest ${longest.toFixed(2)} s`);
     assert.ok(distances.filter(n=>n>.40).length>actors.length*.60,habitat);
   }
 });
