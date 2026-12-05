@@ -114,7 +114,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
   let daylight=1;
   const socialForms=new Set(['bird','parrot','fish','ant','grazer','orb','petal']);
   const supportPoint=new THREE.Vector3(),tangent=new THREE.Vector3();
-  let largest=0,clock=0,remainder=0,calling=0;
+  let largest=0,clock=0,remainder=0,calling=0,rain=0;
   scenery.refresh();
   const food=wet && foodRandom ? createFoodSimulation({random:foodRandom,floor:floorAt,flow:.20,obstacles:scenery}) : null;
   const mouth=new THREE.Vector3();
@@ -252,7 +252,9 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     };
     for(const node of decorations) inspect(node.position);
     for(const path of supports) inspect(path.center);
-    const active=a.nightActive ? 1-daylight : daylight;
+    let active=a.nightActive ? 1-daylight : daylight;
+    // In a shower most animals look for cover near the furniture, while amphibians come out.
+    if(rain>.2) active=a.info.group==='amphibians' ? Math.max(active,.6+.4*rain) : Math.min(active,.9-.75*rain);
     let best=-Infinity;
     for(let i=0;i<14;i++) {
       const angle=a.heading+i*GOLDEN_ANGLE+a.phase*.23;
@@ -1073,5 +1075,6 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     }
     return clamp(remainder/TICK,0,1);
   }
-  return {start,update,attract,food,isAttracted:()=>calling>0 || Boolean(food?.active())};
+  function setWeather(level) { rain=clamp(level,0,1); }
+  return {start,update,attract,food,setWeather,isAttracted:()=>calling>0 || Boolean(food?.active())};
 }

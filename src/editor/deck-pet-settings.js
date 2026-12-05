@@ -6,7 +6,7 @@
   const { SPECIES, HABITATS, NAME_LIMIT } = window.LastraPet;
   const byId = (id) => document.getElementById(id);
   const form = byId('pet-preferences');
-  const { petName, motion, textures, glow } = form.elements;
+  const { petName, motion, textures, glow, occlusion, shadows, reflections } = form.elements;
   const species = { get value() { return form.elements.species?.value ?? ''; } };
   const habitat = { get value() { return form.elements.habitat?.value ?? ''; } };
   const characterPreview = byId('pet-character-preview');
@@ -101,6 +101,9 @@
       motion.checked = preferences.motion;
       textures.checked = preferences.textures;
       glow.checked = preferences.glow !== false;
+      occlusion.checked = preferences.occlusion !== false;
+      shadows.checked = preferences.shadows !== false;
+      reflections.checked = preferences.reflections !== false;
     }
     renderPreviews();
     status.textContent = t(petMessage);
@@ -131,7 +134,8 @@
     petMessage = status.textContent = '';
     try {
       preferences = await api.setDeckPet({ species: form.elements.species.value, habitat: form.elements.habitat.value,
-        name: petName.value, motion: motion.checked, textures: textures.checked, glow: glow.checked });
+        name: petName.value, motion: motion.checked, textures: textures.checked, glow: glow.checked,
+        occlusion: occlusion.checked, shadows: shadows.checked, reflections: reflections.checked });
       petMessage = 'Pet settings saved.';
       status.classList.remove('error');
       document.dispatchEvent(new Event('lastra-pet-settings'));

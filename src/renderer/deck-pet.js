@@ -211,6 +211,7 @@
       }
       scene.setTextures(settings.textures);
       scene.setGlow?.(settings.glow !== false);
+      scene.setRendering?.(settings);
       showCanvas(true);
       requestPaint();
     }

@@ -78,18 +78,43 @@ export const CLIPS = {
   tonic: { effect: 'medicine', frames: [[0], [.34, { pitch: .18, paw: .85 }], [.80, { pitch: -.31, open: .57, paws: .81 }], [1.19, { eyes: .63, squash: .11 }], [1.56, { lift: .22, wag: .71 }], [2.15]] },
   remedy: { effect: 'medicine', frames: [[0], [.37, { tilt: -.25, paw: -.80 }], [.81, { pitch: .24, chew: .89, eyes: .52 }], [1.29, { tilt: .31, eyes: .57, wag: .48 }], [1.70, { paw: 1.1, pitch: -.10 }], [2.13]] },
   recover: { effect: 'medicine', frames: [[0], [.32, { tilt: .22, paws: .58, pitch: .22 }], [.76, { open: .48, pitch: -.24 }], [1.08, { eyes: .77, squash: .22 }], [1.46, { lift: .39, arms: .86, wag: .63 }], [2.16]] },
+  // Everyday gestures. `scratch` shakes the raised paw quickly, `roll` turns the body over around its middle,
+  // `pant` quickens the breath and `dizzy` wobbles the head after a spin.
+  scratch: { effect: 'fluff', frames: [[0], [.30, { tilt: .30, squash: .10, paw: 1.18, eyes: .50 }], [.52, { tilt: .37, paw: 1.26, scratch: 1, eyes: .82 }],
+    [1.52, { tilt: .37, paw: 1.22, scratch: 1, eyes: .86, wag: .34 }], [1.78, { tilt: .19, paw: .42, eyes: .30 }], [2.22]] },
+  roll: { effect: 'debris', frames: [[0], [.28, { squash: .25, eyes: .40, pitch: .12 }], [.56, { roll: 1.45, squash: .16, arms: .62, eyes: .72 }],
+    [.96, { roll: Math.PI, arms: .92, wag: .74, open: .52, eyes: .62 }], [1.36, { roll: 4.62, arms: .60, open: .30 }],
+    [1.70, { roll: fullTurn, squash: .22 }], [2.08, { roll: fullTurn, shake: .9, eyes: .70 }], [2.48, { roll: fullTurn }]] },
+  chase: { effect: 'dizzy', frames: [[0], [.22, { squash: .18, yaw: .52, pitch: .16 }], [.60, { turn: 2.4, lift: .12, wag: .82, lean: .16 }],
+    [1.00, { turn: 5.3, lift: .10, wag: .92, lean: .18 }], [1.40, { turn: 8.6, wag: .90, lean: .16 }],
+    [1.76, { turn: fullTurn * 2, squash: .15, dizzy: 1 }], [2.42, { turn: fullTurn * 2, dizzy: .70, tilt: .20 }], [2.92, { turn: fullTurn * 2 }]] },
+  sneeze: { effect: 'puff', frames: [[0], [.34, { pitch: -.30, eyes: .66, open: .32 }], [.70, { pitch: -.43, eyes: .94, open: .56, squash: -.08 }],
+    [.82, { pitch: .40, eyes: 1, open: .22, squash: .24, shift: -.08 }], [1.05, { pitch: .10, eyes: .58, shift: -.12, tilt: -.16 }],
+    [1.60, { tilt: .12, eyes: .30 }], [2.02]] },
+  lookout: { effect: 'none', frames: [[0], [.36, { lift: .07, squash: -.11, pitch: -.13, arms: .16 }], [.92, { lift: .07, squash: -.11, yaw: .56, pitch: -.16 }],
+    [1.62, { lift: .07, squash: -.11, yaw: -.56, pitch: -.10 }], [2.22, { lift: .07, squash: -.11, tilt: .21 }], [2.72]] },
+  sunbathe: { effect: 'none', frames: [[0], [.42, { lean: .48, squash: .20, eyes: .50 }], [.92, { lean: .94, squash: .34, eyes: .92, arms: .50, shift: .12 }],
+    [3.62, { lean: .95, squash: .36, eyes: .95, arms: .56, shift: .12, wag: .22 }], [4.30, { lean: .30, eyes: .40 }], [4.82]] },
+  shiver: { effect: 'breath', frames: [[0], [.26, { squash: .20, eyes: .40, shake: .32, paws: .40 }], [1.62, { squash: .23, shake: .40, eyes: .52, paws: .52 }],
+    [2.02, { squash: .10, shake: .10 }], [2.32]] },
+  catch: { effect: 'catch', frames: [[0], [.30, { pitch: -.46, open: .10 }], [.76, { pitch: -.52, yaw: .20 }], [1.00, { squash: .22, pitch: -.40 }],
+    [1.28, { lift: .55, pitch: -.56, open: .82, arms: .72 }], [1.50, { lift: .44, open: .10, chew: .42 }], [1.76, { squash: .20, chew: .82 }],
+    [2.10, { chew: .60, wag: .62, eyes: .40 }], [2.52]] },
+  howl: { effect: 'howl', frames: [[0], [.36, { lift: .04, squash: -.08, pitch: -.22 }], [.76, { pitch: -.62, open: .66, eyes: .70, arms: .10 }],
+    [2.12, { pitch: -.66, open: .82, eyes: .76 }], [2.52, { pitch: -.30, open: .20 }], [2.92]] },
+  pant: { effect: 'none', frames: [[0], [.30, { open: .48, pant: 1, eyes: .20 }], [1.62, { open: .55, pant: 1, wag: .72 }], [2.02]] },
 };
 
 const BUTTONS = {
-  pet: ['nuzzle', 'wave', 'twirl', 'flop', 'boing'],
-  play: ['fetch', 'dribble', 'volley', 'leapfrog', 'sing', 'pounce', 'dance', 'boing'],
+  pet: ['nuzzle', 'wave', 'twirl', 'flop', 'boing', 'roll'],
+  play: ['fetch', 'dribble', 'volley', 'leapfrog', 'sing', 'pounce', 'dance', 'boing', 'chase', 'catch'],
   feed: ['nibble', 'toss', 'sniff'],
   wash: ['rinse', 'shake', 'scrub', 'splash'],
   medicine: ['tonic', 'remedy', 'recover'],
   sleep: ['curl', 'loaf'],
   wake: ['stretch', 'wakeHop', 'wave'],
-  sky: ['gaze', 'shade', 'skyHop'],
-  wildlife: ['wonder', 'startled', 'listen'],
+  sky: ['gaze', 'shade', 'skyHop', 'lookout'],
+  wildlife: ['wonder', 'startled', 'listen', 'lookout'],
 };
 
 export const FEATURE_CLIPS = {
@@ -97,9 +122,9 @@ export const FEATURE_CLIPS = {
   spark: ['inspect', 'pawTap', 'listen'],
   water: ['sip', 'splash', 'pawTap'],
   scan: ['inspect', 'wave', 'dance'],
-  flower: ['sniff', 'listen', 'inspect'],
-  shell: ['listen', 'pawTap', 'inspect'],
-  snow: ['dig', 'boing', 'inspect'],
+  flower: ['sniff', 'listen', 'inspect', 'sneeze'],
+  shell: ['listen', 'pawTap', 'inspect', 'dig'],
+  snow: ['dig', 'boing', 'inspect', 'roll'],
   rest: ['rest', 'yawn', 'stretch'],
   food: ['nibble', 'sniff'],
   bath: ['scrub', 'shake'],
@@ -129,6 +154,8 @@ const CLIP_EMOTIONS = {
   wonder: 'curious', listen: 'curious', inspect: 'curious', gaze: 'curious', shade: 'curious', skyHop: 'curious',
   startled: 'surprised', droop: 'lonely', grumble: 'hungry', yawn: 'sleepy',
   tonic: 'relaxed', remedy: 'relaxed', recover: 'joyful',
+  scratch: 'relaxed', roll: 'joyful', chase: 'joyful', sneeze: 'surprised', lookout: 'curious', sunbathe: 'relaxed',
+  shiver: 'uncomfortable', catch: 'joyful', howl: 'curious', pant: 'joyful',
 };
 
 export function emotionPose(emotion, clip, age, time) {
@@ -189,16 +216,29 @@ const NEED_ACTIVITIES = {
   health: ['rest', 'sigh'],
 };
 
-export function chooseActivity(needs, previous, random = Math.random) {
+// The surroundings shape what a contented pet does: rain sends it to shelter, cold makes it shiver, a clear day
+// invites a sunbathe, the night a howl or a look at the stars, and falling petals, snow or bubbles something to catch.
+export function chooseActivity(needs, previous, random = Math.random, context = {}) {
   const urgent = Object.keys(NEED_ACTIVITIES)
     .filter((key) => needs?.[key] < 49)
     .sort((a, b) => needs[a] - needs[b]);
   const highest = urgent[0];
   const closeNeeds = highest ? urgent.filter((key) => needs[key] <= needs[highest] + 9) : [];
-  const candidates = highest
-    ? [...NEED_ACTIVITIES[highest], ...closeNeeds.flatMap((key) => NEED_ACTIVITIES[key]), 'visit', 'wander',
-      ...(highest === 'joy' ? ['droop'] : highest === 'fullness' ? ['grumble'] : [])]
-    : ['visit', 'visit', 'wander', 'pace', 'listen', 'stretch', 'boing', 'glee', 'sigh'];
+  let candidates;
+  if (highest) {
+    candidates = [...NEED_ACTIVITIES[highest], ...closeNeeds.flatMap((key) => NEED_ACTIVITIES[key]), 'visit', 'wander',
+      ...(highest === 'joy' ? ['droop'] : highest === 'fullness' ? ['grumble'] : []), ...(context.cold ? ['shiver'] : [])];
+  } else if (context.wet) {
+    candidates = ['shelter', 'shelter', 'shake', 'listen', 'lookout'];
+  } else {
+    candidates = ['visit', 'visit', 'wander', 'pace', 'listen', 'stretch', 'boing', 'glee', 'sigh', 'scratch', 'lookout', 'roll', 'chase'];
+    if ((needs?.play ?? 80) >= 70 && (needs?.energy ?? 80) >= 62) candidates.push('zoomies', 'zoomies');
+    if (context.air) candidates.push('catch');
+    if (context.sunny) candidates.push('sunbathe', 'sunbathe');
+    if (context.night) candidates.push('howl', 'stargaze');
+    if (context.cold) candidates.push('shiver', 'shiver');
+    if (context.critter) candidates.push('stalk');
+  }
   const fresh = candidates.filter((value) => value !== previous);
   return fresh[Math.floor(random() * fresh.length)];
 }

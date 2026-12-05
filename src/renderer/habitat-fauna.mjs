@@ -4,6 +4,8 @@ import { shadeAnimalSurface } from './habitat-animal-surface.mjs';
 import { bodyFootprint, habitatLocomotion } from './habitat-locomotion.mjs';
 import { habitatSupports } from './habitat-supports.mjs';
 import { makeContactShadows } from './habitat-contact-shadows.mjs';
+import { fannedFold, GESTURE_GLSL, GESTURE_KINDS, stepGesture } from './habitat-gestures.mjs';
+import { makeHabitatTraces } from './habitat-traces.mjs';
 
 const animationStyles={crab:1,turtle:2,newt:3,fish:4,catfish:4,shrimp:5,orb:6,petal:7,hummingbird:8,firefly:10};
 
@@ -141,12 +143,13 @@ function animalMaterial(resources, habitat) {
         }
         return q+origin;
       }
+      ${GESTURE_GLSL}
     `).replace('#include <beginnormal_vertex>', /* glsl */`
       #include <beginnormal_vertex>
-      objectNormal=poseAnimal(objectNormal,vec3(0.),true);
+      objectNormal=idleGesture(poseAnimal(objectNormal,vec3(0.),true),true);
     `).replace('#include <begin_vertex>', /* glsl */`
       #include <begin_vertex>
-      transformed=poseAnimal(transformed,habitatJoint.yzw,false);
+      transformed=idleGesture(poseAnimal(transformed,habitatJoint.yzw,false),false);
       animalGlowMask=habitatDetail.y*(.90+.10*sin(habitatBeat.x*.42+position.x*2.7));
       if(habitatAction.x==10. || habitatAction.x==6.) animalGlowMask*=habitatAction.y;
     `);
@@ -198,6 +201,10 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
     const actions=new THREE.InstancedBufferAttribute(new Float32Array(n*4),4);
     actions.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('habitatAction',actions);
+    // Gesture of a resting animal: kind, amount and its own clock.
+    const idle=new THREE.InstancedBufferAttribute(new Float32Array(n*4),4);
+    idle.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('habitatIdle',idle);
     beats.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('habitatBeat',beats);
     const mesh=new THREE.InstancedMesh(geometry,material,n);
@@ -205,13 +212,13 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
     mesh.receiveShadow=true;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled=false;
-    scene.add(mesh); batches.push({mesh,beats,actions});
+    scene.add(mesh); batches.push({mesh,beats,actions,idle});
     for(let i=0;i<n;i++) {
       const z=THREE.MathUtils.lerp(-8.3,6.0,random());
       const x=(territories[actors.length]*2-1)*visibleWidth(z)*.89;
       const bank=random()<.51?1:-1, heading=random()*Math.PI*2, scale=info.size*(.90+.18*random());
       const style=animationStyles[info.form] ?? 0;
-      movement.start({mesh,beats,actions,style,index:i,info,movement:info.movement,x,z,bank,heading,scale},shape);
+      movement.start({mesh,beats,actions,idle,style,index:i,info,movement:info.movement,x,z,bank,heading,scale},shape);
     }
   }
   const receivers=actors.map(actor=>(actor.renderPosition=new THREE.Vector3()));
@@ -240,6 +247,8 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
   }
   const {lerp,clamp}=THREE.MathUtils;
   const contact=makeContactShadows(scene,resources,actors.length);
+  const traces=makeHabitatTraces(scene,resources,{habitat,floorAt,quality});
+  let rain=0;
 
   function update(time,delta,day,glow) {
     contact.setStrength(.2+.36*day);
@@ -275,13 +284,25 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
         const flash=Math.max(0,Math.cos(time*(2.5+.23*Math.sin(a.flashPhase))+a.flashPhase));
         actionLevel=a.lightSource.pulse=.035+.965*flash**5;
       }
-      a.actions.setXYZW(a.index,a.sidewinding?9:a.style,actionLevel,lerp(a.oldFold,a.fold,blend),lerp(a.oldWingPower,a.wingPower,blend));
+      // Resting animals bob, call, sit up, sway, preen or fan their wings; the gesture fades as soon as they move.
+      const [gesture,amount,age]=stepGesture(a,time,delta,{night:1-day,rain});
+      let fold=lerp(a.oldFold,a.fold,blend);
+      if(gesture===GESTURE_KINDS.fan) fold=fannedFold(fold,amount,age);
+      a.idle.setXYZW(a.index,gesture,amount,age,0);
+      a.actions.setXYZW(a.index,a.sidewinding?9:a.style,actionLevel,fold,lerp(a.oldWingPower,a.wingPower,blend));
     }
-    for(const {mesh,beats,actions} of batches) {
-      mesh.instanceMatrix.needsUpdate=true; beats.needsUpdate=true; actions.needsUpdate=true;
+    for(const {mesh,beats,actions,idle} of batches) {
+      mesh.instanceMatrix.needsUpdate=true; beats.needsUpdate=true; actions.needsUpdate=true; idle.needsUpdate=true;
     }
     contact.commit();
+    traces.update(actors,time);
+  }
+  // Showers send most animals to cover and bring the frogs out to call.
+  function setWeather(level) {
+    rain=clamp(level,0,1);
+    movement.setWeather(rain);
   }
   update(0,0,1,0);
-  return {update,actors,emitters,receivers,contactShadows:contact,food:movement.food,meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract};
+  return {update,setWeather,setPixelScale:traces.setScale,actors,emitters,receivers,contactShadows:contact,food:movement.food,
+    meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract};
 }

@@ -11,20 +11,53 @@ import * as THREE from '../../node_modules/three/build/three.module.js';
 //
 // At night, luminous parts glow in their own colour: cheeks and inner ears, crystals, mushrooms,
 // blossoms, accent shrubs, corals and the seams of metal floors. Additive halos brighten with them.
+//
+// Ambient occlusion dims the sky light where something crowds it: a baked map of the scenery's
+// footprints darkens the ground beside trunks, rocks and shelves and the foot of each object, and
+// spheres standing in for the pet's body and head and for the critters shade what lies under and
+// beside them, so the chin shades the chest and the paws sit in a soft contact shadow. Leaves and
+// grass sway in the wind and part around the pet as it brushes past, and rain leaves the ground
+// darker and glossier so that it mirrors the sky.
 
 const FINISHES = {
   grain: 0, coat: 1, feather: 2, skin: 3, brushed: 4, leaf: 10, canopy: 10, wood: 6, crystal: 7, stone: 8,
   sediment: 12, eye: 9, grass: 11, sand: 12, snow: 13, moss: 14, plate: 15, planks: 16, soil: 17, snowrock: 18,
 };
 const COMPANION = new Set([1, 2, 3, 4, 9]);
+// Leaves and grass blades bend; trunks, rock and the island's ground stay put.
+const BENDY = new Set([10]);
+const SPHERES = 6;
 // Luminous parts at night by default; tagged materials add their own strength.
 const LUMINOUS = { 7: .9, 15: .55 };
 
 const SURFACE_GLSL = /* glsl */`
   varying vec3 petPoint;
+  varying vec3 petWorld;
   uniform float petTextured;
   uniform float petGlow;
   uniform vec3 petGlowColor;
+  uniform float petOcclusion;
+  uniform vec4 petSpheres[${SPHERES}];
+  uniform sampler2D petField;
+  uniform vec4 petFieldBounds;
+  uniform float petWet;
+  // Sky hidden by a sphere, seen from a point with this normal (zero behind or beside it).
+  float petSphereShade(vec3 p, vec3 n, vec4 sphere) {
+    if (sphere.w <= 0.) return 0.;
+    vec3 toward = sphere.xyz - p;
+    float distanceToCentre = length(toward);
+    float facing = clamp(dot(n, toward / max(distanceToCentre, 1e-4)), 0., 1.);
+    float ratio = sphere.w / max(distanceToCentre, sphere.w);
+    return facing * ratio * ratio;
+  }
+  float petAmbientOcclusion(vec3 p, vec3 n) {
+    vec2 uv = clamp((p.xz - petFieldBounds.xy) * petFieldBounds.zw, 0., 1.);
+    float crowd = texture2D(petField, uv).r;
+    float reach = .22 + .40 * crowd;
+    float open = 1. - .82 * crowd * (1. - smoothstep(0., reach, p.y)) * (.60 + .40 * max(n.y, 0.));
+    for (int i = 0; i < ${SPHERES}; i++) open *= 1. - .9 * petSphereShade(p, n, petSpheres[i]);
+    return clamp(open, 0., 1.);
+  }
   float petHash(vec3 p) {
     p = fract(p * .3183099 + .1);
     p *= 17.;
@@ -87,13 +120,13 @@ const SURFACE_GLSL = /* glsl */`
       return tone * .6;
     }
     if (finish < 4.5) {
-      // Panelled metal: machining streaks and seams between plates.
-      float streaks = petNoise(p * vec3(3., 64., 3.)) - .5;
-      float seam = petLine(abs(fract(p.y * 2.3 + .5) - .5), p.y * 2.3, .025);
-      albedo *= (1. + streaks * .07 * petDetail(64.)) * (1. - seam * .34);
-      roughness = clamp(roughness + streaks * .12, .05, 1.);
+      // Brushed metal: fine lathe streaks and two thin panel seams per part, instead of repeating bands.
+      float streaks = petNoise(vec3(length(p.xz) * 3., p.y * 70., 1.7)) - .5;
+      float seam = max(petLine(abs(p.y - .42), p.y, .011), petLine(abs(p.y + .38), p.y, .011));
+      albedo *= (1. + streaks * .06 * petDetail(70.) + tone * .05) * (1. - seam * .22);
+      roughness = clamp(roughness + streaks * .10 * petDetail(70.), .05, 1.);
       pattern = seam;
-      return -seam * .4;
+      return -seam * .3;
     }
     if (finish < 6.5) {
       // Bark: long furrows broken into plates.
@@ -196,6 +229,13 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
   const textured = { value: 0 };
   const glow = { value: 0 };
   const color = { value: new THREE.Color(glowColor) };
+  const occlusion = { value: 0 };
+  const spheres = { value: Array.from({ length: SPHERES }, () => new THREE.Vector4()) };
+  const field = { value: null };
+  const fieldBounds = { value: new THREE.Vector4(0, 0, 0, 0) };
+  const wet = { value: 0 };
+  const push = { value: new THREE.Vector3() };
+  const sway = { value: new THREE.Vector2() };
   const patched = new Set();
   const halos = [];
   scene.traverse((node) => {
@@ -215,26 +255,46 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
   function patch(material) {
     const finish = FINISHES[material.userData.habitatFinish] ?? 0;
     const companion = COMPANION.has(finish);
+    const bendy = !companion && BENDY.has(finish) && material.userData.bend !== false;
     const luminous = material.userData.nightGlow ?? LUMINOUS[finish] ?? 0;
     // Companions keep a faint silhouette at night; scenery glows only where it is luminous.
     const rim = companion && finish !== 9 ? .16 : 0;
     const original = material.onBeforeCompile;
     const key = material.customProgramCacheKey;
     const originalKey = key === THREE.Material.prototype.customProgramCacheKey ? () => original.toString() : () => key.call(material);
-    material.customProgramCacheKey = () => `${originalKey()}|pet-surface-2:${finish}:${luminous}:${companion}`;
+    material.customProgramCacheKey = () => `${originalKey()}|pet-surface-3:${finish}:${luminous}:${companion}:${bendy}`;
     material.onBeforeCompile = function (shader, renderer) {
       original.call(this, shader, renderer);
       if (!shader.fragmentShader) return;
-      Object.assign(shader.uniforms, { petTextured: textured, petGlow: glow, petGlowColor: color });
-      const position = companion ? 'petPoint = position;' : /* glsl */`
+      Object.assign(shader.uniforms, { petTextured: textured, petGlow: glow, petGlowColor: color, petOcclusion: occlusion,
+        petSpheres: spheres, petField: field, petFieldBounds: fieldBounds, petWet: wet, petPush: push, petSway: sway });
+      const position = /* glsl */`
         vec4 petPlace = vec4(transformed, 1.);
         #ifdef USE_INSTANCING
           petPlace = instanceMatrix * petPlace;
         #endif
-        petPoint = (modelMatrix * petPlace).xyz;`;
+        petWorld = (modelMatrix * petPlace).xyz;
+        petPoint = ${companion ? 'position' : 'petWorld'};`;
+      // Low leaves are anchored at the root: they bend away from the pet and sway with the wind,
+      // more towards the tip. Only the drawn position moves; lighting keeps the resting shape.
+      const bend = /* glsl */`
+        vec4 petBent = vec4(petWorld, 1.);
+        float petRise = clamp(petBent.y, 0., 1.6);
+        float petFlex = smoothstep(0., .45, petRise);
+        vec2 petAway = petBent.xz - petPush.xy;
+        float petNear = length(petAway);
+        float petShove = (1. - smoothstep(.18, .74, petNear)) * petPush.z * (1. - smoothstep(.55, 1.1, petRise));
+        petBent.xz += petAway / max(petNear, .001) * petShove * .13 * petFlex;
+        petBent.y -= petShove * .05 * petFlex;
+        float petGust = sin(petSway.x * 2.1 + petBent.x * 1.7 + petBent.z * 1.3) + .5 * sin(petSway.x * 3.7 + petBent.x * 3.1);
+        petBent.x += petGust * petSway.y * .035 * petFlex;
+        petBent.z += petGust * petSway.y * .012 * petFlex;
+        vec4 mvPosition = viewMatrix * petBent;
+        gl_Position = projectionMatrix * mvPosition;`;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 petPoint;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 petPoint;\nvarying vec3 petWorld;\nuniform vec3 petPush;\nuniform vec2 petSway;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${position}`);
+      if (bendy) shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', bend);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${SURFACE_GLSL}`)
         .replace('#include <color_fragment>', /* glsl */`
@@ -263,6 +323,22 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
             normal = normalize(normal * max(abs(petDet), .0000001)
               - sign(petDet) * (dFdx(petHeight) * petRx + dFdy(petHeight) * petRy) * .045);
           }
+          ${companion ? '' : /* glsl */`
+          if (petWet > 0.) {
+            // Rain darkens the scenery and leaves level surfaces glossy enough to mirror the sky.
+            float petLevel = smoothstep(.25, .92, inverseTransformDirection(normal, viewMatrix).y);
+            diffuseColor.rgb *= 1. - .24 * petWet * (.45 + .55 * petLevel);
+            roughnessFactor = mix(roughnessFactor, max(.08, roughnessFactor * .32), petWet * petLevel);
+          }`}
+        `)
+        .replace('#include <aomap_fragment>', /* glsl */`
+          #include <aomap_fragment>
+          if (petOcclusion > 0.) {
+            float petShade = mix(1., petAmbientOcclusion(petWorld, inverseTransformDirection(normal, viewMatrix)), petOcclusion);
+            reflectedLight.indirectDiffuse *= petShade;
+            reflectedLight.indirectSpecular *= mix(1., petShade, .85);
+            reflectedLight.directDiffuse *= mix(1., petShade, .28);
+          }
         `)
         .replace('#include <emissivemap_fragment>', /* glsl */`
           #include <emissivemap_fragment>
@@ -282,7 +358,19 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
   }
 
   return {
+    spheres: spheres.value,
     setTextures(enabled) { textured.value = enabled ? 1 : 0; },
+    setOcclusion(value) { occlusion.value = Math.max(0, Math.min(1, value)); },
+    setOcclusionField(texture, { minX, maxX, minZ, maxZ }) {
+      field.value = texture;
+      fieldBounds.value.set(minX, minZ, 1 / (maxX - minX), 1 / (maxZ - minZ));
+    },
+    setWet(value) { wet.value = Math.max(0, Math.min(1, value)); },
+    // Where the pet brushes the plants (strength 0 leaves them alone) and the wind that sways them.
+    setPlants(x, z, strength, time, wind) {
+      push.value.set(x, z, strength);
+      sway.value.set(time, wind);
+    },
     setGlow(value) {
       glow.value = Math.max(0, Math.min(1, value));
       for (const halo of halos) halo.material.opacity = Math.min(1, halo.opacity * (1 + glow.value * 1.25));

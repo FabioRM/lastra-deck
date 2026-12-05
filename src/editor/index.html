@@ -247,9 +247,13 @@
             <div class="pet-switches">
               <label class="check"><input type="checkbox" name="motion">Animate the habitat</label>
               <label class="check"><input type="checkbox" name="textures">Surface textures</label>
+              <label class="check"><input type="checkbox" name="occlusion">Ambient occlusion</label>
+              <label class="check"><input type="checkbox" name="shadows">Cast shadows</label>
+              <label class="check"><input type="checkbox" name="reflections">Environment reflections</label>
               <label class="check"><input type="checkbox" name="glow">Glow at night</label>
             </div>
             <p class="muted">Textures add fur, feathers, skin and relief to the pet and to every surface of its habitat. At night the pet, crystals and leaves glow softly.</p>
+            <p class="muted">Ambient occlusion darkens the creases where the pet, trees and furniture meet the ground. Shadows follow the sun and the moon through the day, and reflections give eyes, wet skin, metal and water a mirror of the sky.</p>
             <p id="pet-settings-status" class="settings-status" role="status"></p>
           </section>
         </form>
@@ -487,6 +491,8 @@
               <div id="habitat-gray-scale" role="img" aria-label="Grayscale reference"></div>
                 <label class="field">Cast shadows<select name="shadows"></select></label>
                 <label class="check"><input name="ambientOcclusion" type="checkbox">Ambient occlusion</label>
+                <label class="field" data-rain>Rain and misting<select name="rain" aria-describedby="habitat-rain-help"></select></label>
+                <p id="habitat-rain-help" class="muted" data-rain>Showers wet the leaves and the ground, ripple the paludarium water and send most animals to shelter while frogs come out to call. The vivarium is misted, the paludarium and the rainforest get rain.</p>
               </section>
             </div>
           </form>

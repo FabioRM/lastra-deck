@@ -157,7 +157,7 @@ function makeAnimal(model, scene, species) {
     }
   }
   const tail = makeTail(model, body, species, palette);
-  return { root, body, head, eyes, brows, ears, limbs, feet, tail, mouth, blush, species };
+  return { root, body, head, eyes, brows, ears, limbs, feet, tail, mouth, blush, species, center: .54 };
 }
 
 export function makeCompanion(model, scene, species) {
@@ -189,18 +189,20 @@ function motorOf(pet, time) {
     let seed = 0x9e3779b9 ^ (pet.species?.length ?? 3) * 2654435761;
     const random = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32);
     pet.motor = { random, time, blinkAt: -10, nextBlink: time + 1.4, lookAt: time + 2, lookYaw: 0, lookPitch: 0,
-      headYaw: 0, headPitch: 0, earVelocity: 0, earLag: 0, tailVelocity: 0, tailLag: 0 };
+      headYaw: 0, headPitch: 0, earVelocity: 0, earLag: 0, tailVelocity: 0, tailLag: 0,
+      gait: 0, travelled: undefined, twitchAt: -10, nextTwitch: time + 3, twitchSide: 1 };
   }
   return pet.motor;
 }
 
 export function poseCompanion(pet, time, motion, clip, age, movement, needs, emotion) {
-  const { sleeping, walking, turn, gaze, x, z, elevation = 0, yawRate = 0, stride: travelled } = movement;
+  const { sleeping, walking, turn, gaze, x, z, elevation = 0, yawRate = 0, stride: travelled, running = 0, wind = 0 } = movement;
   const motor = motorOf(pet, time);
   const dt = Math.min(.1, Math.max(0, time - motor.time));
   motor.time = time;
   const { lift = 0, shift = 0, lean = 0, turn: spin = 0, squash = 0, pitch = 0, yaw = 0, tilt = 0,
-    chew = 0, open = 0, eyes = 0, wag = 0, paw = 0, paws = 0, arms = 0, shake = 0 } = sampleClip(clip, age);
+    chew = 0, open = 0, eyes = 0, wag = 0, paw = 0, paws = 0, arms = 0, shake = 0,
+    roll = 0, scratch = 0, pant = 0, dizzy = 0 } = sampleClip(clip, age);
   const { wag: feelingWag = 0, cheeks = 0, lid = 0, smile = 0, perk = 0, droop = 0, bounce = 0,
     brow = 0, pitch: feelingPitch = 0, tilt: feelingTilt = 0, open: feelingOpen = 0 } = emotionPose(emotion, clip, age, time);
   const tired = Math.max(clamp((59 - (needs?.energy ?? 80)) / 45), clamp((53 - (needs?.health ?? 100)) / 53));
@@ -216,14 +218,27 @@ export function poseCompanion(pet, time, motion, clip, age, movement, needs, emo
     motor.nextBlink = time + (motor.random() < .18 ? .3 : 1.9 + motor.random() * (3.6 - tired * 1.2));
   } else if (!motion) motor.nextBlink = time + 1;
   const blink = motion ? pulse(time - motor.blinkAt, 0, .07, .17 + tired * .2) : 0;
-  // The gait follows the ground covered, so the paws no longer slide.
-  const strideLength = pet.species === 'rabbit' ? .62 : .36;
-  const gaitPhase = Number.isFinite(travelled) && !pet.hover ? travelled / strideLength * Math.PI * 2
-    : time * (pet.hover ? 9 : pet.species === 'rabbit' ? 12 : 15) * relaxed;
+  // The gait follows the ground covered, so the paws no longer slide. A run lengthens the stride, so the
+  // phase is accumulated rather than derived from the distance and never jumps when the pace changes.
+  const strideLength = (pet.species === 'rabbit' ? .62 : .36) * (1 + running * .55);
+  if (Number.isFinite(travelled) && !pet.hover) {
+    const covered = motor.travelled === undefined ? 0 : Math.max(0, travelled - motor.travelled);
+    motor.gait += Math.min(covered, .5) / strideLength * Math.PI * 2;
+    motor.travelled = travelled;
+  } else motor.gait += dt * (pet.hover ? 9 : pet.species === 'rabbit' ? 12 : 15) * relaxed;
+  const gaitPhase = motor.gait;
   const step = motion ? Math.sin(gaitPhase) * walking : 0;
-  const bob = pet.hover ? .038 : pet.species === 'rabbit' ? .17 : .098;
+  const bob = (pet.hover ? .038 : pet.species === 'rabbit' ? .17 : pet.species === 'penguin' ? .045 : .098) * (1 + running * .7);
   const hover = pet.hover ? pet.hover + idle * .041 : 0;
   const vibration = motion ? Math.sin(age * 29) * shake : 0;
+  // A single ear flicks now and then, as if at a fly or a faraway sound.
+  if (motion && !sleeping && time >= motor.nextTwitch) {
+    motor.twitchAt = time;
+    motor.twitchSide = motor.random() < .5 ? -1 : 1;
+    motor.nextTwitch = time + 3.4 + motor.random() * 5.2;
+  }
+  const flick = motion ? pulse(time - motor.twitchAt, 0, .06, .24) : 0;
+  const breeze = motion ? wind * (.6 + .4 * Math.sin(time * 1.7)) : 0;
   const sniff = motion && !clip ? Math.sin(time * 9) * pulse(time % 4.5, 1.93, 2.23, 2.55) * hungry : 0;
   const mouth = Math.max(open, feelingOpen, chew * (.56 + Math.sin(age * 23) * .44));
   const direction = turn ?? 0;
@@ -241,7 +256,7 @@ export function poseCompanion(pet, time, motion, clip, age, movement, needs, emo
     gazePitch = THREE.MathUtils.clamp(-angle - (gaze.sky ? .31 : 0), -.60, .39) * gaze.weight;
   }
 
-  pet.root.position.set(x + shift * .67, elevation + lift + hover + Math.abs(step) * bob + Math.abs(lean) * .11
+  pet.root.position.set(x + shift * .67 + vibration * .012, elevation + lift + hover + Math.abs(step) * bob + Math.abs(lean) * .11
     + Math.max(0, idle) * bounce * (1 - walking), z - Math.abs(shift) * .12);
   // Idle glances: small head turns that change every few seconds when nothing holds the pet's attention.
   const resting = motion && !gaze && !clip && walking < .05 && !sleeping;
@@ -262,13 +277,32 @@ export function poseCompanion(pet, time, motion, clip, age, movement, needs, emo
   };
   [motor.earLag, motor.earVelocity] = spring(motor.earLag, motor.earVelocity, -yawRate * .07 + step * .05, 90, 9);
   [motor.tailLag, motor.tailVelocity] = spring(motor.tailLag, motor.tailVelocity, -yawRate * .16, 60, 7);
-  pet.root.rotation.set(0, faceAngle + spin, lean + step * .047);
-  pet.body.scale.set(1 + squash * .29 - lift * .08, 1 + idle * .028 - squash + lift * .13 - tired * .075, 1 + squash * .22);
-  pet.head.rotation.set(pitch + gazePitch + feelingPitch + (tired * .10 + lowMood * .06) + step * .053 + sniff * .13 + motor.headPitch,
-    yaw + gazeYaw + vibration * .24 + motor.headYaw - yawRate * .05, tilt + feelingTilt + .032 * tailWag + vibration * .16 - motor.headYaw * .18);
-  pet.tail.rotation.set(tailWag * .055 - lowMood * .16, tailWag * (.14 + (wag + feelingWag) * .42) * relaxed + lift * .42 + motor.tailLag,
+  // Species gaits: the penguin waddles from foot to foot, the axolotl swings its body and tail,
+  // the drone pitches into its flight and banks through turns, and every pet leans into a run.
+  const waddle = pet.species === 'penguin' ? Math.sin(gaitPhase) * .17 * walking : step * .047;
+  const bank = pet.hover ? THREE.MathUtils.clamp(-yawRate * .05, -.22, .22) * walking : 0;
+  pet.root.rotation.set(0, faceAngle + spin, lean + waddle + bank);
+  const wiggle = pet.species === 'axolotl' && motion ? Math.sin(gaitPhase) * .14 * walking : 0;
+  const center = pet.center ?? .54;
+  pet.body.rotation.set(pet.hover ? walking * .22 + running * .08 : running * .11, wiggle, roll);
+  pet.body.position.set(center * Math.sin(roll), center * (1 - Math.cos(roll)), 0);
+  const panting = motion ? Math.sin(time * 17) * .034 * pant : 0;
+  pet.body.scale.set(1 + squash * .29 - lift * .08, 1 + idle * .028 - squash + lift * .13 - tired * .075 + panting, 1 + squash * .22);
+  const itch = motion ? Math.sin(age * 31) * scratch : 0;
+  const wobble = motion ? dizzy : 0;
+  pet.head.rotation.set(pitch + gazePitch + feelingPitch + (tired * .10 + lowMood * .06) + step * .053 + sniff * .13 + motor.headPitch
+    + Math.cos(time * 7) * .10 * wobble - running * .08,
+  yaw + gazeYaw + vibration * .24 + motor.headYaw - yawRate * .05 - wiggle * .6,
+  tilt + feelingTilt + .032 * tailWag + vibration * .16 - motor.headYaw * .18 + itch * .035 + Math.sin(time * 7) * .22 * wobble);
+  pet.tail.rotation.set(tailWag * .055 - lowMood * .16 + running * .24,
+    tailWag * (.14 + (wag + feelingWag) * .42) * relaxed + lift * .42 + motor.tailLag
+      + (pet.species === 'axolotl' ? Math.sin(gaitPhase - 1.2) * .42 * walking : 0) + Math.sin(time * 2.7) * breeze * .12,
     lean * .27 + lift * .20);
   // Paws step in turn while walking (a rabbit hops with both together).
+  // The rover's tread cleats run backwards along the top of the track as it drives.
+  for (const cleat of pet.treads ?? []) {
+    cleat.mesh.position.z = cleat.start + THREE.MathUtils.euclideanModulo(cleat.base - cleat.start - (travelled ?? 0) * 1.1, cleat.span);
+  }
   for (const foot of pet.feet ?? []) {
     const offset = pet.species === 'rabbit' ? 0 : foot.side < 0 ? 0 : Math.PI;
     const cycle = gaitPhase + offset;
@@ -292,13 +326,17 @@ export function poseCompanion(pet, time, motion, clip, age, movement, needs, emo
   pet.faceLight?.color.set(ROBOT_EMOTION_INK[emotion] ?? pet.faceColor);
   for (const cheek of pet.blush) cheek.scale.set(.087 + (wag + cheeks) * .033, .045 + (wag + cheeks) * .023, .025);
   for (const ear of pet.ears) {
-    ear.rig.rotation.x = .12 * step + squash * .41 - lift * .43 + tired * .16 + droop * .39 - perk * .34 + vibration * .28 + motor.earLag * .6;
-    ear.rig.rotation.z = ear.tilt + ear.side * (.039 * idle + lift * .23 + tired * .125 + droop * .35 - perk * .29) + motor.earLag;
+    const twitch = ear.side === motor.twitchSide ? flick : 0;
+    const flutter = Math.sin(time * 13 + ear.side * 1.7) * breeze * .05;
+    ear.rig.rotation.x = .12 * step + squash * .41 - lift * .43 + tired * .16 + droop * .39 - perk * .34 + vibration * .28 + motor.earLag * .6
+      - running * .36 - twitch * .26 + flutter;
+    ear.rig.rotation.z = ear.tilt + ear.side * (.039 * idle + lift * .23 + tired * .125 + droop * .35 - perk * .29 + twitch * .34 + running * .16)
+      + motor.earLag + flutter * .6;
   }
   for (const { rig, side } of pet.limbs) {
     const wave = Math.max(0, paw * side);
     rig.rotation.z = side * (.23 + (lift * (pet.species === 'penguin' ? 1.4 : 1.1)) + arms * .83 + wave * .53);
-    rig.rotation.x = side * step * .56 - wave * .95 - paws * .57 - arms * .44;
+    rig.rotation.x = side * step * .56 * (1 + running * .5) - wave * .95 - paws * .57 - arms * .44 - (wave > .2 ? itch * .32 : 0);
   }
   if (sleeping) {
     const settled = motion && (clip === 'loaf' || clip === 'curl') ? easeInOut(age, .07, clip === 'curl' ? .83 : 1.03) : 1;

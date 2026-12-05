@@ -129,6 +129,9 @@ export function makePetWeather(model, scene, random, layout) {
     for (const [kind, field] of fields) field(time * (1 + wind * .43), scale, (sky[kind] ?? 0) * intensity);
     paintBanks(time, camera, sky, cloud, wind);
     const flash = paintEffects(time, motion, camera, sky);
-    return { cloud, wind, flash, haze: sky.fog ?? 0 };
+    // Wet and cold weather reach the ground and the pet: puddles shine, and frost or snow makes it shiver.
+    const wet = (sky.wet ?? 0) * Math.min(1, .4 + .6 * intensity);
+    const cold = Math.min(1, (sky.snow ?? 0) + (sky.ice ?? 0) * .7 + (climate?.kind === 'frost' ? .8 : 0));
+    return { cloud, wind, flash, haze: sky.fog ?? 0, wet, cold };
   };
 }

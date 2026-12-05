@@ -12,6 +12,7 @@ import { habitatTextureSwitch } from './habitat-texture-switch.mjs';
 import { movingHabitatLights } from './habitat-local-light.mjs';
 import { habitatShadows } from './habitat-shadows.mjs';
 import { habitatSkylight } from './habitat-skylight.mjs';
+import { makeHabitatRain, showerLevel } from './habitat-rain.mjs';
 
 const DAYLIGHT = { neutral: '#fff2db', warm: '#ffc88a', blue: '#c4e7ff' };
 // Sky fill and light bounced off the substrate differ between open ground and the forest floor.
@@ -63,7 +64,7 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
       rockDensity: settings.plantsOnly ? Math.min(100, settings.botanicalRocks) : settings.rocks }, visibleWidth);
     let appearance = settings;
     const smart = () => appearance.smartAnimals;
-    const fauna = settings.plantsOnly ? { update() {}, isAttracted: () => false, meshes: [], receivers: [], emitters: [] } : makeHabitatFauna({ scene, resources, habitat: settings.environment, stock: settings.stock,
+    const fauna = settings.plantsOnly ? { update() {}, setWeather() {}, isAttracted: () => false, meshes: [], receivers: [], emitters: [] } : makeHabitatFauna({ scene, resources, habitat: settings.environment, stock: settings.stock,
       species: window.LastraHabitatFauna.SPECIES[settings.environment], width, floorAt: scenery.floorAt,
       visibleWidth, decorations: scenery.nodes, staticObstacles: scenery.staticObstacles,
       smart, ecology:scenery.ecology, onContact:scenery.contact, foodRandom:section ? seededRandom(settings.seed ^ 19187) : null,
@@ -105,7 +106,10 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
       surfaceTextures(maps);
       if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
     });
-    let glow = 0, day = 1, elapsed = 0;
+    let glow = 0, day = 1, elapsed = 0, rainLevel = 0;
+    const rain = makeHabitatRain(scene, resources, { habitat: settings.environment, quality: settings.quality, visibleWidth,
+      channelZ: habitatChannelZ, waterLevel: HABITAT_WATER_LEVEL, random: seededRandom(settings.seed ^ 40961) });
+    const calmFog = scene.fog?.density;
 
     return {
       ratio, ...placement, dispose, setTextures: texturesControl.setEnabled,
@@ -133,6 +137,8 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
         sun.intensity = (.44 + palette.sun * day + .52 * phase.twilight) * brightness;
         rim.color.copy(moonlight).lerp(dayRim, day);
         rim.intensity = (.095 + day * .22) * brightness;
+        // Clear-sky levels, dimmed under a shower while drawing.
+        sun.userData.clear = sun.intensity; sky.userData.clear = sky.intensity; rim.userData.clear = rim.intensity;
         scenery.light(day, phase.twilight, brightness, glow);
       },
       feed(clientX, clientY) {
@@ -168,6 +174,23 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
         const started = measuring ? performance.now() : 0;
         elapsed += delta;
         scenery.update(elapsed);
+        if (rain) {
+          // Showers come and go on the habitat's own clock; the sky dims, the mist thickens and shadows soften.
+          const target = showerLevel(elapsed, appearance.rain);
+          rainLevel += (target - rainLevel) * Math.min(1, Math.max(0, delta) * 1.5);
+          rain.update(elapsed, delta, rainLevel, day);
+          rain.resize(canvas.height * 2.4);
+          scenery.setRain(rainLevel);
+          fauna.setWeather(rainLevel);
+          if (scene.fog && calmFog) scene.fog.density = calmFog * (1 + (rain.mist ? .35 : .6) * rainLevel);
+          if (sun.userData.clear !== undefined) {
+            sun.intensity = sun.userData.clear * (1 - .5 * rainLevel);
+            sky.intensity = sky.userData.clear * (1 - .14 * rainLevel);
+            rim.intensity = rim.userData.clear * (1 - .3 * rainLevel);
+          }
+          sun.shadow.intensity = 1 - .5 * rainLevel;
+        }
+        fauna.setPixelScale?.(canvas.height * 2.4);
         fauna.update(elapsed, delta, day, glow);
         drawFood?.();
         lightEmitters(delta,glow);

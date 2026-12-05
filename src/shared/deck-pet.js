@@ -23,7 +23,9 @@
     oasis: 'Spring', orbit: 'Orbital beacon', neon: 'Neon terminal', cyber: 'Bio-reactor',
     workshop: 'Clockwork dial', canopy: 'Wind chime', archive: 'Star atlas',
   });
-  const DEFAULTS = Object.freeze({ species: 'fox', habitat: 'grove', name: '', motion: true, textures: false, glow: true });
+  // Rendering options: surface textures stay opt-in; occlusion, shadows and reflections are on unless turned off.
+  const DEFAULTS = Object.freeze({ species: 'fox', habitat: 'grove', name: '', motion: true, textures: false, glow: true,
+    occlusion: true, shadows: true, reflections: true });
   const NAME_LIMIT = 20;
   const DEFAULT_NEEDS = Object.freeze({ fullness: 100, joy: 100, play: 100, energy: 100, hygiene: 100, health: 100 });
   const DECAY = { fullness: 3, joy: 2, play: 4.5, energy: 3.8, hygiene: 2.6 };
@@ -31,12 +33,13 @@
   const NAP_MS = 8 * 60_000;
 
   function normalizePetSettings(value = {}) {
-    const { species, habitat, name, motion, textures, glow } = value ?? {};
+    const { species, habitat, name, motion, textures, glow, occlusion, shadows, reflections } = value ?? {};
     return {
       species: typeof species === 'string' && Object.hasOwn(SPECIES, species) ? species : DEFAULTS.species,
       habitat: typeof habitat === 'string' && Object.hasOwn(HABITATS, habitat) ? habitat : DEFAULTS.habitat,
       name: typeof name === 'string' ? [...name.trim()].slice(0, NAME_LIMIT).join('') : '',
       motion: motion !== false, textures: textures === true, glow: glow !== false,
+      occlusion: occlusion !== false, shadows: shadows !== false, reflections: reflections !== false,
     };
   }
 

@@ -118,6 +118,8 @@
     lightTone: { neutral: 'Natural daylight', warm: 'Golden light', blue: 'Blue reef light' },
     feedType: { flakes: 'Floating flakes', pellets: 'Slow-sinking pellets', wafers: 'Bottom wafers' },
     lighting: { solar: 'Follow the sun', schedule: 'Local schedule' },
+    // Showers in the humid land habitats: misting in the vivarium, rain over the paludarium and the rainforest.
+    rain: { off: 'No rain', occasional: 'Occasional showers', frequent: 'Frequent showers' },
     motion: { natural: 'Natural movement', gentle: 'Gentle movement', still: 'Still scene' },
     shadows: { off: 'Off', static: 'Fixed scenery', dynamic: 'Scenery and animals' },
     quality: { eco: 'Economy', balanced: 'Balanced', high: 'High detail' },
@@ -250,6 +252,7 @@
       portion: bounded(value.portion, 1, 3, 2),
       decorations: normalizeDecorations(value.decorations ?? source.decorations),
       lighting: choose(CHOICES.lighting, value.lighting, 'solar'),
+      rain: choose(CHOICES.rain, value.rain, 'occasional'),
       motion: choose(CHOICES.motion, value.motion, 'natural'),
       shadows: choose(CHOICES.shadows, value.shadows, value.quality === 'eco' ? 'off' : 'static'),
       ambientOcclusion: value.ambientOcclusion === true,

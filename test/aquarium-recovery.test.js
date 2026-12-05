@@ -222,3 +222,63 @@ test('a splash startles nearby fish into a short burst away from it while distan
   assert.ok(fastest>near.cruise*1.1, 'the escape is faster than cruising');
   assert.ok(far.mesh.position.distanceTo(farFrom)>.3, 'the distant fish keeps swimming');
 });
+
+test('a fish that has swum into the scenery by a side of the view makes for open water, not the glass', async()=>{
+  const {fish:[fish],place,wall,obstacles,step}=await tank();
+  // A thicket reaching from the bed to the surface beside the right-hand glass, with the fish inside it
+  // heading for the glass while its waypoint lies back across the tank.
+  wall(14,0,5,5);
+  place(fish,14,0);
+  fish.goal.set(-6,3.8,0);
+  let pinned=0, longest=0, cleared=-1;
+  for(let i=0;i<600;i++) {
+    const before=fish.mesh.position.clone();
+    step();
+    const {center,bounds:{x,y,z}}=fish.contact;
+    if (cleared<0 && obstacles.clear(center,center,x,y,z)) cleared=i;
+    // Pressed against the glass, the fish would stand still there.
+    pinned=fish.mesh.position.distanceTo(before)<.005 ? pinned+1 : 0;
+    longest=Math.max(longest,pinned);
+  }
+  assert.ok(cleared>=0 && cleared<360, `still inside the scenery after ${((cleared<0 ? 600 : cleared)/60).toFixed(1)} s`);
+  assert.ok(longest<30, `stood still for ${(longest/60).toFixed(2)} s`);
+  assert.ok(fish.mesh.position.x<8, `still by the glass at x ${fish.mesh.position.x.toFixed(2)}`);
+});
+
+test('the sides of the view are measured from its middle, so no fish crosses over in sight', async()=>{
+  const [THREE,{makeFishMotion},{seededRandom},{createFoodSimulation}]=await Promise.all([import('three'),
+    import('../src/renderer/aquarium-fish-motion.mjs'),import('../src/renderer/aquarium-materials.mjs'),
+    import('../src/renderer/aquarium-feeding.mjs')]);
+  // The camera stands right of the tank's centre line and looks across it, so the view is off centre.
+  const visibleWidth=z=>12*(1-z/17.5), viewCentre=z=>1.2-z*.06;
+  const swimmingContacts=new Map(), random=seededRandom(8397);
+  const motion=makeFishMotion(12,[],createFoodSimulation({random,floor:()=>0}),
+    {visibleWidth,viewCentre,waterline:6.8,swimmingContacts,edgeExits:true});
+  const meshes=Array.from({length:12},()=>{
+    const mesh=new THREE.Object3D();
+    mesh.userData.swimStroke=new THREE.Vector4();
+    return mesh;
+  });
+  motion.add('anthias',{speed:1.2,pattern:3},meshes,random,{contact:{center:0,half:[.5,.22,.14]},radius:.6,height:.3,nose:.45});
+  const fish=[...swimmingContacts.values()];
+  // The step that carried a fish out of sight came before it crossed, so allow for one step's travel.
+  const hidden=(x,z,f,travel=0)=>Math.abs(x-viewCentre(z))-f.contact.radius-.3+travel>visibleWidth(z);
+  const last=new Map(fish.map(f=>[f,f.mesh.position.clone()]));
+  let crossings=0, nearest=Infinity;
+  for (let tick=0; tick<150*30; tick++) {
+    motion.draw(1/30,.8);
+    for (const f of fish) {
+      const before=last.get(f), {x,z}=f.mesh.position;
+      if (before.distanceTo(f.mesh.position)>1) {
+        crossings++;
+        assert.ok(hidden(before.x,before.z,f,.25) && hidden(x,z,f),
+          `a fish crossed over in sight from x ${before.x.toFixed(2)} to ${x.toFixed(2)} at depth ${z.toFixed(2)}`);
+      }
+      // Clear of the sides, a fish keeps within the view measured from its middle.
+      if (!f.exit && !f.wrapFrom && !f.outside) nearest=Math.min(nearest,visibleWidth(z)-Math.abs(x-viewCentre(z)));
+      before.copy(f.mesh.position);
+    }
+  }
+  assert.ok(crossings>=1, 'no fish came back in from the opposite side');
+  assert.ok(nearest>-.05, `a fish strayed ${(-nearest).toFixed(2)} past a side of the view`);
+});

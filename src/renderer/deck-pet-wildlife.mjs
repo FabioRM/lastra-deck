@@ -104,7 +104,7 @@ function groundDweller(model, root, kind, theme) {
   };
 }
 
-export function makeWildlife(model, scene, habitat, theme, layout, features) {
+export function makeWildlife(model, scene, habitat, theme, layout, features, random = Math.random) {
   const [primary, landmark, bed] = features;
   const point = (x, y, z) => new THREE.Vector3(x, y, z);
   const sign = Math.sign(primary.x);
@@ -123,12 +123,46 @@ export function makeWildlife(model, scene, habitat, theme, layout, features) {
       : point(target.x - Math.sign(target.x) * (target.width + .23), .035, Math.min(1.37, target.z + .36));
     const bounds = new THREE.Sphere(point(0, 0, 0), airborne ? .235 : .186);
     return { root, rig, from, to, bounds, target, airborne, perching, label: LABELS[kind], phase: 1.6 + index * 3.17,
-      period: 9.7 + index * 1.8, retreat: 0, contactAge: -1 };
+      period: 9.7 + index * 1.8, retreat: 0, contactAge: -1, kind, perch: 0 };
   });
   const hitPoint = new THREE.Vector3();
   const nearbyRadius = 2.25;
+  const perchSpot = new THREE.Vector3();
+  // A flier now and then settles on the pet's head while it keeps still, and takes off when it moves.
+  let visitor;
+  let nextVisit = 12 + random() * 10;
 
-  function paint(time, motion, pet) {
+  function scheduleVisit(time, pet, landing) {
+    if (visitor) {
+      const { critter } = visitor;
+      const restless = !landing || pet.walking > .05 || Math.abs(pet.turn ?? 0) > .6 && pet.walking > .01;
+      if (visitor.state !== 'leaving' && (restless || time >= visitor.until)) {
+        visitor.state = 'leaving';
+        visitor.since = time;
+      }
+      const age = time - visitor.since;
+      if (visitor.state === 'arriving') {
+        critter.perch = easeInOut(age, 0, 1.5);
+        if (age >= 1.5) Object.assign(visitor, { state: 'perched', since: time });
+      } else if (visitor.state === 'leaving') {
+        critter.perch = 1 - easeInOut(age, 0, 1.2);
+        if (age >= 1.2) {
+          critter.perch = 0;
+          visitor = undefined;
+          nextVisit = time + 16 + random() * 16;
+        }
+      } else critter.perch = 1;
+      return;
+    }
+    if (!landing || time < nextVisit || pet.walking > .02 || pet.clip) return;
+    const fliers = critters.filter(({ airborne }) => airborne);
+    if (!fliers.length) return;
+    const critter = fliers[Math.floor(random() * fliers.length)];
+    visitor = { critter, state: 'arriving', since: time, until: time + 1.5 + 3.8 + random() * 2.8 };
+  }
+
+  function paint(time, motion, pet, landing) {
+    if (motion) scheduleVisit(time, pet, landing);
     for (const [index, critter] of critters.entries()) {
       const { root, rig, from, to, airborne, perching, phase, period, bounds } = critter;
       const phaseTime = (time + phase) % period / period;
@@ -150,13 +184,26 @@ export function makeWildlife(model, scene, habitat, theme, layout, features) {
       root.rotation.y = Math.atan2(to.x - from.x, to.z - from.z) + (turn + critter.retreat) * Math.PI
         + Math.sin(time * 1.6 + phase) * .20;
       root.rotation.z = airborne ? Math.sin(time * 3.1 + phase) * .31 * flutter : 0;
-      const beats = settled * (.5 + Math.sin(time * (3.8 + index) + phase) * .5);
-      const drive = airborne ? perching ? shuffleStep(flutter) : .65 + flutter * .35 : Math.max(flutter, critter.retreat);
+      let beats = settled * (.5 + Math.sin(time * (3.8 + index) + phase) * .5);
+      let drive = airborne ? perching ? shuffleStep(flutter) : .65 + flutter * .35 : Math.max(flutter, critter.retreat);
+      if (critter.perch > 0 && landing) {
+        // Glide over to the top of the pet's head, then rest there facing the same way, wings slowly opening.
+        const weight = critter.perch;
+        perchSpot.set(landing.x, landing.y + (critter.kind === 'satellite' ? .08 : .02), landing.z);
+        root.position.lerp(perchSpot, weight);
+        root.position.y += Math.sin(weight * Math.PI) * .35;
+        const turnToPet = THREE.MathUtils.euclideanModulo(landing.facing - root.rotation.y + Math.PI, Math.PI * 2) - Math.PI;
+        root.rotation.y += turnToPet * weight;
+        root.rotation.z *= 1 - weight;
+        const resting = weight > .98 ? 1 : 0;
+        drive = drive * (1 - resting) + resting * (critter.kind === 'bird' ? 0 : .18 * Math.max(0, Math.sin(time * 1.6 + index)));
+        beats *= 1 - resting * .6;
+      }
       rig(time + phase, motion, drive, beats);
       bounds.center.copy(root.position);
       if (!airborne) bounds.center.y += .10;
       const arrival = (phaseTime - .41) * period;
-      critter.contactAge = motion && critter.retreat < .18 && arrival >= 0 && arrival < 1.52 ? arrival : -1;
+      critter.contactAge = motion && critter.perch === 0 && critter.retreat < .18 && arrival >= 0 && arrival < 1.52 ? arrival : -1;
     }
   }
 
@@ -180,7 +227,17 @@ export function makeWildlife(model, scene, habitat, theme, layout, features) {
     return critters.find((critter) => critter.target === feature)?.contactAge ?? -1;
   }
 
-  return { paint, pick, nearby, contact };
+  // The flier resting on the pet's head, once it has landed.
+  function perched() {
+    return visitor?.state === 'perched' ? visitor.critter : undefined;
+  }
+
+  // Small spheres standing in for each critter's body, for ambient occlusion.
+  function occluders() {
+    return critters.map(({ bounds, airborne }) => ({ center: bounds.center, radius: airborne ? .07 : .09 }));
+  }
+
+  return { paint, pick, nearby, contact, perched, occluders, critters };
 }
 
 const shuffleStep = (speed) => Math.min(1, speed * 1.8);

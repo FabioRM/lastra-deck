@@ -148,6 +148,9 @@
     form.dataset.environment = id;
     form.querySelector('[data-feeding-options]').hidden = !aquatic && id !== 'paludarium';
     for (const item of form.querySelectorAll('[data-aquatic]')) item.hidden = !aquatic;
+    // Only the humid land habitats have showers.
+    const humid = ['vivarium', 'paludarium', 'rainforest'].includes(id);
+    for (const item of form.querySelectorAll('[data-rain]')) item.hidden = !humid;
     for (const item of form.querySelectorAll('[data-terrestrial]')) item.hidden = aquatic;
     stockSearch.value = '';
     stockGroup.value = 'all';

@@ -21,6 +21,7 @@ export function makeRobot(model, scene, species) {
   const eyes = [];
   const limbs = [];
   const ears = [];
+  const feet = [];
   for (const side of [-1, 1]) {
     const rig = group(head, side * .453, .38, -.02);
     const tilt = -side * .28;
@@ -37,7 +38,12 @@ export function makeRobot(model, scene, species) {
     mesh(arm, disc, trim, [0, -.055, 0], [1, 1, 1]).rotation.z = Math.PI / 2;
     mesh(arm, 'ball', metal, [0, -.19, 0], drone ? [.15, .17, .27] : [.13, .235, .145]);
     mesh(arm, 'ball', light, [side * .094, -.27, .10], [.034, .043, .050], 'glow');
-    if (!drone) mesh(body, 'ball', trim, [side * .285, .126, .265], [.192, .132, .238]);
+    if (!drone) {
+      // Each paw sits on its own pivot so the robot dog steps instead of gliding.
+      const footRig = group(body, side * .285, .126, .265);
+      mesh(footRig, 'ball', trim, [0, 0, 0], [.192, .132, .238]);
+      feet.push({ rig: footRig, side, y: .126, z: .265 });
+    }
     limbs.push({ rig: arm, side });
   }
   const mouth = group(head, 0, .14, .548);
@@ -53,7 +59,8 @@ export function makeRobot(model, scene, species) {
     mesh(body, 'disc', radial('thruster', light, .51, true), [0, .152, 0], [.32, .19, 1]);
     mesh(body, 'ball', light, [0, .193, -.05], [.187, .041, .18], 'glow');
   }
-  return { root, body, head, eyes, ears, limbs, tail, mouth, blush: [], faceLight, faceColor: light, species, hover: drone ? .27 : 0 };
+  return { root, body, head, eyes, ears, limbs, feet, tail, mouth, blush: [], faceLight, faceColor: light, species,
+    hover: drone ? .27 : 0, center: drone ? .64 : .47 };
 }
 
 function makeRover(model, scene, species) {
@@ -88,6 +95,7 @@ function makeRover(model, scene, species) {
   mesh(antenna, 'facet', light, [-.06, .34, -.03], [.061, .072, .061], 'glow');
   const eyes = [];
   const limbs = [];
+  const treads = [];
   for (const side of [-1, 1]) {
     mesh(head, plate, dark, [side * .61, .27, -.02], [.17, .37, .42]);
     mesh(head, 'box', amber, [side * .688, .27, .041], [.024, .23, .16]);
@@ -100,8 +108,10 @@ function makeRover(model, scene, species) {
     mesh(arm, plate, '#728896', [side * .15, -.23, .038], [.21, .30, .28]);
     for (const finger of [-1, 1]) mesh(arm, 'box', dark, [side * .15 + finger * .065, -.41, .073], [.066, .15, .15]);
     mesh(body, plate, '#242f3e', [side * .29, .137, .12], [.40, .27, .66]);
+    // Cleats along the top of each track; they travel backwards with the distance driven.
     for (const z of [-.11, .035, .18, .325]) {
-      mesh(body, 'box', '#526173', [side * .29, .27, z], [.36, .039, .038]);
+      const cleat = mesh(body, 'box', '#526173', [side * .29, .27, z], [.36, .039, .038]);
+      treads.push({ mesh: cleat, base: z, start: -.1825, span: .58 });
     }
     limbs.push({ rig: arm, side });
   }
@@ -110,7 +120,7 @@ function makeRover(model, scene, species) {
   const tail = group(body, 0, .49, -.45);
   mesh(tail, plate, '#7b8e99', [0, 0, -.07], [.53, .44, .20]);
   for (const x of [-.14, 0, .14]) mesh(tail, 'box', '#ecab65', [x, 0, -.18], [.067, .16, .04]);
-  return { root, body, head, eyes, ears: [], limbs, tail, mouth, blush: [], faceLight, faceColor: light, species };
+  return { root, body, head, eyes, ears: [], limbs, treads, tail, mouth, blush: [], faceLight, faceColor: light, species, center: .48 };
 }
 
 function lightStrip(model, parent, color, from, to, width = .025) {

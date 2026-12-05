@@ -274,8 +274,153 @@ export function makeReactions(model, scene, theme) {
     });
   }
 
-  return (clip, age, camera, sleeping, time, action, snackOrigin) => {
+  // Puffs of breath, a sneeze or loose fluff, coming from the pet's own mouth or head.
+  const puffs = Array.from({ length: 12 }, () => {
+    const puff = mesh(scene, 'disc', model.track(radial('pet puff', '#ffffff', .62).clone()), [0, 0, 0], [1, 1, 1]);
+    puff.visible = false;
+    return puff;
+  });
+  const PUFF_INK = { puff: '#f3f6ff', breath: '#dcefff', fluff: '#fff1df' };
+  function updatePuffs(effect, age, camera, anchors) {
+    const active = effect === 'puff' || effect === 'breath' || effect === 'fluff';
+    for (const [index, puff] of puffs.entries()) {
+      if (!active || !anchors) {
+        puff.visible = false;
+        continue;
+      }
+      let start;
+      let life;
+      if (effect === 'puff') {
+        start = .80 + (index % 7) * .018;
+        life = .95;
+      } else if (effect === 'breath') {
+        start = .30 + Math.floor(index / 2) * .34 + (index % 2) * .07;
+        life = .80;
+      } else {
+        start = .52 + index * .085;
+        life = 1.10;
+      }
+      const drift = age - start;
+      puff.visible = drift > 0 && drift < life;
+      if (!puff.visible) continue;
+      const progress = drift / life;
+      const angle = index * 2.399;
+      const forward = effect === 'puff' ? .22 + progress * .95 : effect === 'breath' ? .10 + progress * .30 : .05;
+      const origin = effect === 'fluff' ? anchors.head : anchors.mouth;
+      const spread = effect === 'puff' ? .14 + progress * .30 : effect === 'breath' ? .05 : .30 + progress * .25;
+      puff.position.set(origin.x + Math.sin(anchors.facing) * forward + Math.cos(angle) * spread,
+        origin.y + (effect === 'fluff' ? .10 + progress * .55 : .02 + progress * (effect === 'breath' ? .42 : .18)) + Math.sin(angle) * spread * .4,
+        origin.z + Math.cos(anchors.facing) * forward + Math.sin(angle) * spread * .5);
+      const size = (effect === 'fluff' ? .055 : effect === 'breath' ? .10 : .13) * (.5 + progress * 1.3);
+      puff.scale.set(size, size, 1);
+      puff.quaternion.copy(camera.quaternion);
+      puff.material.color.set(PUFF_INK[effect]);
+      puff.material.opacity = (effect === 'breath' ? .46 : .62) * pulse(drift, 0, life * .18, life);
+    }
+  }
+
+  // Bits of the ground thrown up by a roll: grass, sand, snow or leaves in the habitat's own colours.
+  const debris = Array.from({ length: 12 }, (_, index) => {
+    const bit = mesh(scene, 'facet', [theme.grass, theme.plants[1], theme.plants[2]][index % 3], [0, 0, 0], [1, 1, 1], 'facet');
+    bit.visible = false;
+    return bit;
+  });
+  function updateDebris(effect, age, anchors) {
+    for (const [index, bit] of debris.entries()) {
+      const thrown = age - (.42 + (index % 6) * .19);
+      bit.visible = effect === 'debris' && Boolean(anchors) && thrown > 0 && thrown < .62;
+      if (!bit.visible) continue;
+      const angle = index * 2.399;
+      const reach = .32 + thrown * (.65 + (index % 3) * .18);
+      bit.position.set(anchors.ground.x + Math.cos(angle) * reach, anchors.ground.y + .05 + 2.2 * thrown - 3.9 * thrown * thrown,
+        anchors.ground.z + Math.sin(angle) * reach * .55);
+      bit.rotation.set(thrown * 9 + index, thrown * 7, index);
+      bit.scale.setScalar(.034 + (index % 3) * .012);
+    }
+  }
+
+  // Rings of sound rising from a howl.
+  const soundRing = geometry('howl ring', () => new THREE.TorusGeometry(1, .045, 6, 40));
+  const howlRings = Array.from({ length: 4 }, () => {
+    const material = model.track(new THREE.MeshBasicMaterial({ color: theme.light, transparent: true, depthWrite: false }));
+    const wave = mesh(scene, soundRing, material, [0, 0, 0], [1, 1, 1]);
+    wave.visible = false;
+    return wave;
+  });
+  function updateHowl(effect, age, camera, anchors) {
+    for (const [index, wave] of howlRings.entries()) {
+      const rise = age - .78 - index * .30;
+      wave.visible = effect === 'howl' && Boolean(anchors) && rise > 0 && rise < 1.05;
+      if (!wave.visible) continue;
+      const size = .16 + rise * .55;
+      wave.position.set(anchors.mouth.x + Math.sin(anchors.facing) * .1, anchors.mouth.y + .25 + rise * .75, anchors.mouth.z);
+      wave.scale.set(size, size * .8, 1);
+      wave.quaternion.copy(camera.quaternion);
+      wave.material.opacity = .55 * (1 - rise / 1.05);
+    }
+  }
+
+  // Something falling from the sky to snap at: the habitat's own petals, snow, bubbles, fireflies or sparks.
+  const prey = group(scene);
+  const PREY = {
+    firefly: ['ball', '#ffe598', [.07, .07, .07], true], petal: ['ball', '#ff9fd8', [.12, .085, .03], false],
+    bubble: ['ring', '#a0ffeb', [.11, .11, .11], true], snow: ['facet', '#f2fbff', [.08, .08, .08], true],
+    sand: ['ball', '#e7b778', [.09, .055, .05], false], dust: ['facet', '#b6e9ff', [.065, .09, .065], true],
+    rain: ['ball', '#b4e6ff', [.05, .09, .05], true], spark: ['facet', '#ffba77', [.065, .09, .065], true],
+  };
+  const [preyShape, preyColor, preyScale, preyGlow] = PREY[theme.air] ?? PREY.petal;
+  mesh(prey, preyShape, preyColor, [0, 0, 0], preyScale, preyGlow ? 'glow' : undefined);
+  if (preyGlow) mesh(prey, 'disc', radial('prey glow', preyColor, .55, true), [0, 0, -.02], [.36, .36, 1]).material.userData.halo = true;
+  const pop = mesh(scene, 'ring', model.custom('prey pop', () => new THREE.MeshBasicMaterial({
+    color: preyColor, transparent: true, depthWrite: false,
+  })), [0, 0, 0], [1, 1, 1]);
+  function updatePrey(effect, age, camera, anchors) {
+    const falling = effect === 'catch' && Boolean(anchors) && age > .08 && age < 1.36;
+    prey.visible = falling;
+    if (falling) {
+      const fall = easeInOut(age, .08, 1.36);
+      const sway = Math.sin(age * 5.2) * .22 * (1 - fall);
+      prey.position.set(anchors.mouth.x + .55 * (1 - fall) + sway, THREE.MathUtils.lerp(2.9, anchors.mouth.y + .05, fall), anchors.mouth.z + .1 * (1 - fall));
+      prey.quaternion.copy(camera.quaternion);
+      prey.rotateZ(age * 3);
+    }
+    const burst = age - 1.36;
+    pop.visible = effect === 'catch' && Boolean(anchors) && burst > 0 && burst < .32;
+    if (pop.visible) {
+      const size = .05 + burst * .9;
+      pop.position.set(anchors.mouth.x, anchors.mouth.y + .05, anchors.mouth.z + .05);
+      pop.scale.set(size, size, 1);
+      pop.quaternion.copy(camera.quaternion);
+      pop.material.opacity = .7 * (1 - burst / .32);
+    }
+  }
+
+  // Stars circling a dizzy head after chasing its tail.
+  const dizzyStars = Array.from({ length: 5 }, () => {
+    const star = mesh(scene, 'facet', '#ffe9a6', [0, 0, 0], [1, 1, 1], 'glow');
+    star.visible = false;
+    return star;
+  });
+  function updateDizzy(effect, age, anchors) {
+    for (const [index, star] of dizzyStars.entries()) {
+      const spin = age - 1.70;
+      star.visible = effect === 'dizzy' && Boolean(anchors) && spin > 0 && spin < 1.15;
+      if (!star.visible) continue;
+      const angle = index * Math.PI * 2 / 5 + spin * 5.5;
+      star.position.set(anchors.head.x + Math.cos(angle) * .38, anchors.head.y + .42 + Math.sin(spin * 9 + index) * .03,
+        anchors.head.z + Math.sin(angle) * .22);
+      star.rotation.set(spin * 4, angle, index);
+      star.scale.setScalar(.075 * pulse(spin, 0, .2, 1.15));
+    }
+  }
+
+  return (clip, age, camera, sleeping, time, action, snackOrigin, anchors) => {
     const effect = clipEffect(clip);
+    updatePuffs(effect, age, camera, anchors);
+    updateDebris(effect, age, anchors);
+    updateHowl(effect, age, camera, anchors);
+    updatePrey(effect, age, camera, anchors);
+    updateDizzy(effect, age, anchors);
     updateMedicine(effect, clip, age, camera);
     if (effect === 'snack' || effect === 'toss' || (effect === 'sniff' && action === 'feed')) movesFruit(apple, age, effect, snackOrigin);
     else apple.visible = false;

@@ -7,6 +7,9 @@ import { makeWorldInteraction } from './deck-pet-interaction.mjs';
 import { makeWildlife } from './deck-pet-wildlife.mjs';
 import { petSurfaces } from './deck-pet-surfaces.mjs';
 import { makePetWeather } from './deck-pet-weather.mjs';
+import { configureShadows, environmentMap, localSphere, occlusionField, occlusionTexture, OCCLUSION_BOUNDS, placeSphere,
+  sunTarget } from './deck-pet-lighting.mjs';
+import { makeTraces } from './deck-pet-traces.mjs';
 
 const worldFinishes = { foliage: 'canopy', crystal: 'crystal', cap: 'crystal', column: 'wood', facet: 'stone' };
 // The island's top surface in each habitat.
@@ -255,7 +258,7 @@ function footprints(root) {
     if (box.isEmpty() || box.max.y < .14 || box.min.y > 1.25 || box.max.y - Math.max(0, box.min.y) < .08) return;
     const width = box.max.x - box.min.x, depth = box.max.z - box.min.z;
     if (Math.max(width, depth) < .06 || width * depth > 5) return;
-    result.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z });
+    result.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, maxY: box.max.y });
   });
   return result;
 }
@@ -375,12 +378,36 @@ function terrain(model, scene, id, theme, random, layout) {
   } };
 }
 
+// Points on the pet used by its effects and visitors, in world coordinates.
+function headPoints(pet, occluders, target) {
+  const head = placeSphere(target.sphere, occluders.head);
+  target.head.set(head.x, head.y, head.z);
+  target.top.set(head.x, head.y + head.w * .98, head.z);
+  const facing = pet.root.rotation.y;
+  target.mouth.set(head.x + Math.sin(facing) * head.w * .95, head.y - head.w * .35, head.z + Math.cos(facing) * head.w * .95);
+  return target;
+}
+
 export function createPetScene(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 60);
   const snackOrigin = new THREE.Vector3();
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  const points = { sphere: new THREE.Vector4(), head: new THREE.Vector3(), top: new THREE.Vector3(), mouth: new THREE.Vector3() };
+  const anchors = { head: new THREE.Vector3(), mouth: new THREE.Vector3(), ground: new THREE.Vector3(), facing: 0 };
+  const landing = { x: 0, y: 0, z: 0, facing: 0 };
+  const sunPosition = new THREE.Vector3();
+  const sunColor = new THREE.Color();
+  let sunReady = false;
+  let rendering = { occlusion: true, shadows: true, reflections: true };
+  let environment;
+  let traces;
+  let occluders;
+  let wetLevel = 0;
+  let lastFlash = 0;
   let scene;
   let model;
   let pet;
@@ -414,7 +441,10 @@ export function createPetScene(canvas) {
     model = sculpt(scene);
     const theme = WORLDS[settings.habitat];
     const sun = new THREE.DirectionalLight(settings.habitat === 'oasis' ? '#ffdbb0' : '#fff1e3', 2.55);
-    sun.position.set(-3, 6, 5);
+    sun.position.copy(sunTarget('day', settings.habitat).position);
+    sun.target.position.set(0, .3, 0);
+    scene.add(sun.target);
+    configureShadows(renderer, sun, tall);
     const rim = new THREE.DirectionalLight(theme.accent, 2.30);
     rim.position.set(3, 4, -5);
     const fill = new THREE.DirectionalLight(theme.sky, .55);
@@ -434,16 +464,60 @@ export function createPetScene(canvas) {
     interaction.setObstacles(ground.obstacles);
     wildlife = makeWildlife(model, scene, settings.habitat, theme, layout, interaction.features);
     paintWeather = makePetWeather(model, scene, random, layout);
+    traces = makeTraces(model, scene, settings.habitat, settings.species);
+    // Ambient occlusion from the scenery's footprints, the care stations and the landmark.
+    const furniture = interaction.features.filter(({ id }) => id !== 'primary').map(({ x, z, width, height, action }) => {
+      const depth = action === 'sleep' ? .44 : width * .8;
+      return { minX: x - width * .85, maxX: x + width * .85, minZ: z - depth, maxZ: z + depth, maxY: height };
+    });
+    const field = model.track(occlusionTexture(occlusionField([...ground.obstacles, ...furniture])));
     surfaces = petSurfaces(scene, { accept: material => !material.transparent, glowColor: theme.light });
+    surfaces.setOcclusionField(field, OCCLUSION_BOUNDS);
+    occluders = { body: localSphere(pet.body), head: localSphere(pet.head) };
+    // Solid, lit surfaces cast shadows and receive them; glows, halos and the sky do neither.
+    scene.traverse((node) => {
+      if (!node.isMesh) return;
+      const solid = Boolean(node.material?.isMeshStandardMaterial && !node.material.transparent);
+      node.castShadow = solid;
+      node.receiveShadow = solid;
+    });
     // A soft pool of light under the pet at night.
     aura = model.mesh(scene, 'disc', model.track(model.radial('pet aura', theme.light, 0, true).clone()), [0, .06, 0], [1.05, .74, 1]);
     aura.rotation.x = -Math.PI / 2;
     aura.renderOrder = 2;
     surfaces.setGlow(glowLevel);
     setTextures(settings.textures);
+    environment = undefined;
+    sunReady = false;
+    wetLevel = 0;
+    rendering = renderingOf(settings);
+    applyRendering();
     if (!retainReaction) previousReaction = undefined;
     previousTime = undefined;
     ambientTime = 0;
+  }
+
+  function renderingOf(settings = {}) {
+    return { occlusion: settings.occlusion !== false, shadows: settings.shadows !== false, reflections: settings.reflections !== false };
+  }
+
+  function applyRendering() {
+    if (!model) return;
+    lights.sun.castShadow = rendering.shadows;
+    surfaces.setOcclusion(rendering.occlusion ? 1 : 0);
+    if (rendering.reflections && !environment) {
+      environment = model.track(environmentMap(renderer, WORLDS[currentSettings.habitat], currentSettings.habitat));
+    }
+    scene.environment = rendering.reflections ? environment.texture : null;
+  }
+
+  // Ambient occlusion, cast shadows and environment reflections can each be turned off in Settings.
+  function setRendering(settings) {
+    const next = renderingOf(settings);
+    currentSettings = { ...currentSettings, ...next };
+    if (Object.keys(next).every((key) => next[key] === rendering[key])) return;
+    rendering = next;
+    applyRendering();
   }
 
   function setTextures(enabled = false) {
@@ -495,26 +569,72 @@ export function createPetScene(canvas) {
     camera.position.set((tall ? 2.55 : 2.40) + Math.sin(time * .23) * .31, 4.07 + Math.sin(time * .29) * .11, 9.6);
     camera.lookAt(0, .79, 0);
     const pixelsPerUnit = canvas.height / visibleHeight;
-    const { cloud, wind, flash, haze } = paintWeather(climate, time, motion, camera, pixelsPerUnit);
+    const weather = paintWeather(climate, time, motion, camera, pixelsPerUnit);
+    const { cloud, wind, flash, haze } = weather;
     const phase = climate?.phase ?? clockPhase();
     const night = phase === 'night';
     const twilight = phase === 'dawn' || phase === 'dusk';
+    const delta = Math.max(.016, seconds - (lastGlowAt ?? seconds));
     // Ease the night glow in and out instead of switching it at dusk.
     const glowTarget = currentSettings?.glow === false ? 0 : night ? 1 : twilight ? .4 : 0;
-    glowLevel += (glowTarget - glowLevel) * (motion ? Math.min(1, .9 * Math.max(.016, seconds - (lastGlowAt ?? seconds))) : 1);
+    glowLevel += (glowTarget - glowLevel) * (motion ? Math.min(1, .9 * delta) : 1);
     lastGlowAt = seconds;
     surfaces.setGlow(glowLevel);
+    // The sun climbs, sinks and turns into the moon gradually, changing the colour and the length of the shadows.
+    const sky = sunTarget(phase, currentSettings.habitat);
+    if (!sunReady || !motion) {
+      sunPosition.copy(sky.position);
+      sunColor.copy(sky.color);
+      sunReady = true;
+    } else {
+      sunPosition.lerp(sky.position, Math.min(1, .6 * delta));
+      sunColor.lerp(sky.color, Math.min(1, .6 * delta));
+    }
+    lights.sun.position.copy(sunPosition);
+    lights.sun.color.copy(sunColor);
+    lights.sun.shadow.intensity = (night ? .6 : twilight ? .8 : .9) * (1 - cloud * .45);
     // With the glow on, the night darkens further so that luminous details carry the scene.
     const dim = 1 - .5 * glowLevel;
-    lights.sun.intensity = (night ? 1.27 : twilight ? 1.92 : 2.55) * (1 - cloud * .36) * dim + flash * .75;
-    lights.ambient.intensity = (night ? 1.48 : 1.85) * (1 - haze * .17) * dim;
-    lights.rim.intensity = (night ? 2.60 : 2.30) * (1 - .5 * glowLevel) + flash * .45;
+    const reflect = rendering.reflections ? 1 : 0;
+    // With cast shadows the sun carries more of the light and the sky and back light ease off,
+    // so that the shade on the ground reads without changing the overall brightness much.
+    const shade = rendering.shadows ? 1 : 0;
+    lights.sun.intensity = (night ? 1.27 : twilight ? 1.92 : 2.55) * (1 - cloud * .36) * dim * (1 + .18 * shade) + flash * .75;
+    lights.ambient.intensity = (night ? 1.48 : 1.85) * (1 - haze * .17) * dim * (1 - .36 * reflect) * (1 - .2 * shade);
+    lights.rim.intensity = (night ? 2.60 : 2.30) * (1 - .5 * glowLevel) * (1 - .3 * shade) + flash * .45;
+    scene.environmentIntensity = (night ? .30 : twilight ? .48 : .62) * dim * (1 - cloud * .25);
+    // Puddles form in the rain and dry slowly afterwards; plants sway with the wind and part around the pet.
+    const wet = climate ? weather.wet ?? 0 : 0;
+    wetLevel += (wet - wetLevel) * (motion ? Math.min(1, (wet > wetLevel ? .5 : .05) * delta) : 1);
+    surfaces.setWet(wetLevel);
+    surfaces.setPlants(pet.root.position.x, pet.root.position.z, motion ? 1 : 0, time, motion ? .25 + wind * .9 : 0);
+    if (motion && !sleeping && flash > .45 && lastFlash <= .45) interaction.startle(time);
+    lastFlash = flash;
     if (reaction && reaction !== previousReaction) interaction.react(reaction, time, motion, needs);
     previousReaction = reaction;
-    const movement = interaction.update(time, motion, sleeping, needs, camera, atmosphere, wildlife);
+    const context = {
+      wet: wetLevel > .3, night, air: true,
+      cold: (weather.cold ?? 0) > .3 || (currentSettings.habitat === 'aurora' && night),
+      sunny: phase === 'day' && cloud < .35 && wetLevel < .1,
+    };
+    const movement = interaction.update(time, motion, sleeping, needs, camera, atmosphere, wildlife, context);
+    movement.wind = wind;
     const { clip, age, action } = movement;
     poseCompanion(pet, time, motion, clip, age, movement, needs, emotion);
-    ground.shadow.material.opacity = .77 - (pet.root.position.y - movement.elevation) * .62;
+    pet.root.updateMatrixWorld(true);
+    // The pet's body and head and the critters shade what lies under and beside them.
+    placeSphere(surfaces.spheres[0], occluders.body);
+    headPoints(pet, occluders, points);
+    surfaces.spheres[1].copy(points.sphere);
+    for (let index = 2; index < surfaces.spheres.length; index++) {
+      const critter = wildlife.occluders()[index - 2];
+      if (critter) surfaces.spheres[index].set(critter.center.x, critter.center.y, critter.center.z, critter.radius);
+      else surfaces.spheres[index].set(0, 0, 0, 0);
+    }
+    traces.update(time, motion, pet, movement, camera);
+    // A real shadow and the occlusion already ground the pet; the painted contact shadow only completes them.
+    const contactShade = (rendering.shadows ? .45 : 1) * (rendering.occlusion ? .72 : 1);
+    ground.shadow.material.opacity = (.77 - (pet.root.position.y - movement.elevation) * .62) * contactShade;
     ground.shadow.position.x = pet.root.position.x;
     ground.shadow.position.y = movement.elevation + .057;
     ground.shadow.position.z = pet.root.position.z;
@@ -528,12 +648,17 @@ export function createPetScene(canvas) {
       ring.material.opacity = [.32, .21, .15, .074][index] * (.79 + wave * .21);
     });
     ground.animate(time, wind, movement.landmarkPulse);
-    wildlife.paint(time, motion, movement);
+    Object.assign(landing, { x: points.top.x, y: points.top.y, z: points.top.z, facing: pet.root.rotation.y });
+    wildlife.paint(time, motion, movement, landing);
     atmosphere.paint(time, camera, pixelsPerUnit, movement.skyPulse, climate, cloud);
     propLayer.position.set(movement.x - .25, 0, movement.z - .57);
     const bowl = movement.foodBowl;
     if (bowl) snackOrigin.set(bowl.x - propLayer.position.x, .29, bowl.z - propLayer.position.z);
-    props(motion ? clip : undefined, age, camera, sleeping, time, action, bowl ? snackOrigin : undefined);
+    anchors.head.copy(points.head).sub(propLayer.position);
+    anchors.mouth.copy(points.mouth).sub(propLayer.position);
+    anchors.ground.set(pet.root.position.x, movement.elevation, pet.root.position.z).sub(propLayer.position);
+    anchors.facing = pet.root.rotation.y;
+    props(motion ? clip : undefined, age, camera, sleeping, time, action, bowl ? snackOrigin : undefined, anchors);
     renderer.render(scene, camera);
     if (showStation) interaction.projectStations(camera, showStation, movement.activeStation);
     return movement.effect;
@@ -554,5 +679,5 @@ export function createPetScene(canvas) {
     if (currentSettings) currentSettings = { ...currentSettings, glow: enabled };
   }
 
-  return { setWorld, setTextures, setGlow, resize, draw, pause, pick, walk, skyLabel: () => atmosphere.label };
+  return { setWorld, setTextures, setGlow, setRendering, resize, draw, pause, pick, walk, skyLabel: () => atmosphere.label };
 }

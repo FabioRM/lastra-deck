@@ -89,7 +89,7 @@ function sprigs(model, island, [x, z, scale], colors) {
     const height = .26 + blade * .065;
     const leaf = model.mesh(spray, 'foliage', colors[blade % colors.length], [.09, height * .47, 0], [.062, height * .58, .043]);
     leaf.rotation.z = -.44;
-    model.mesh(spray, 'facet', colors[(blade + 1) % colors.length], [.184, height * .90, 0], [.065, .13, .036]).rotation.z = -.46;
+    model.mesh(spray, 'facet', colors[(blade + 1) % colors.length], [.184, height * .90, 0], [.065, .13, .036], undefined, 'leaf').rotation.z = -.46;
   }
   return plant;
 }
@@ -255,7 +255,7 @@ export function addWorldDetails(model, island, habitat, theme) {
     icyNeedles(model, island, 1.48, .66, 1.05, theme);
     icyNeedles(model, island, .88, -1.1, .51, theme);
     for (const [x, z, size] of [[-1.2, 1.25, .33], [-.55, 1.48, .21], [1.54, .83, .30], [1.85, .36, .23]]) {
-      mesh(island, 'foliage', '#edf8ff', [x, .043, z], [size, size * .33, size * .50], 'facet');
+      mesh(island, 'foliage', '#edf8ff', [x, .043, z], [size, size * .33, size * .50], 'facet', 'snow');
     }
   } else if (habitat === 'oasis') {
     palms(model, island, [-1.69, -.61, 1.08], updates);
@@ -273,7 +273,7 @@ export function addWorldDetails(model, island, habitat, theme) {
     const stones = model.geometry('arch stones', () => new THREE.TorusGeometry(.365, .093, 6, 18, Math.PI));
     mesh(arch, stones, '#d9a582', [0, .57, 0], [1, .93, 1.42], 'facet');
     for (const [x, z, size] of [[-1.86, .31, .22], [-1.52, 1.10, .11], [-.78, 1.16, .13], [1.95, .18, .18]]) {
-      mesh(island, 'foliage', '#eaad85', [x, .021, z], [size * 1.3, size * .38, size * .67], 'facet');
+      mesh(island, 'foliage', '#eaad85', [x, .021, z], [size * 1.3, size * .38, size * .67], 'facet', 'sand');
     }
     const cactus = group(island, 1.57, 0, .56);
     mesh(cactus, 'ball', '#568a76', [0, .37, 0], [.151, .422, .138]);

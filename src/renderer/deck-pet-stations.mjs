@@ -88,7 +88,7 @@ function buildBath(model, base, { style, color }, theme) {
     }
   } else {
     for (const [x, z, size] of [[-.31, -.21, .16], [-.08, -.27, .17], [.23, -.24, .14]]) {
-      mesh(base, 'foliage', theme.stone, [x, .20, z], [size, size * .61, size * .64], 'facet');
+      mesh(base, 'foliage', theme.stone, [x, .20, z], [size, size * .61, size * .64], 'facet', 'stone');
     }
     mesh(base, 'ball', color, [-.085, .294, -.19], [.045, .034, .057]);
   }

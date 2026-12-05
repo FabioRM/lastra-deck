@@ -572,7 +572,7 @@ const newUniforms=(environment)=>({habitatTime:{value:0},habitatExposure:{value:
   habitatWind:{value:({aquarium:.64,terrarium:.54,vivarium:.44,paludarium:.88,alien:.70,rainforest:.80})[environment]},
   habitatWaterLevel:{value:environment==='paludarium'?HABITAT_WATER_LEVEL:-50},
   habitatCanopy:{value:environment==='rainforest' ? .88 : environment==='vivarium' ? .68 : environment==='paludarium' ? .68 : 0},
-  habitatFluorescence:{value:new THREE.Color(NIGHT_COLORS[environment])}});
+  habitatFluorescence:{value:new THREE.Color(NIGHT_COLORS[environment])},habitatRain:{value:0}});
 
 export function aquariumGarden(scene,resources,settings,width,floor,waterline,clock) {
   const uniforms=newUniforms('aquarium');
@@ -721,5 +721,12 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
     slot?.set(x,y,z,now);
   }
   const ecology=plants && {plants,cascade:rockDensity ? uniforms.habitatCascade.value : null};
-  return {floorAt,ecology,reflectPool,clock:uniforms.habitatTime,nodes,staticObstacles,glowSources,light,shadeDecorations,setTextures,contact,update(elapsed){uniforms.habitatTime.value=elapsed;}};
+  const calmWind=uniforms.habitatWind.value;
+  // A shower wets leaves, wood, stone and soil and blows the plants about a little more.
+  function setRain(level) {
+    uniforms.habitatRain.value=level;
+    uniforms.habitatWind.value=calmWind*(1+.6*level);
+  }
+  return {floorAt,ecology,reflectPool,clock:uniforms.habitatTime,nodes,staticObstacles,glowSources,light,shadeDecorations,setTextures,contact,setRain,
+    update(elapsed){uniforms.habitatTime.value=elapsed;}};
 }

@@ -34,6 +34,31 @@ function fitSunShadow(light, width) {
   camera.updateProjectionMatrix();
 }
 
+// The middle of the view across the tank at a depth, at mid-water. The camera stands right of the tank's
+// centre line, looks a little across it and sways, and its wide lens magnifies that turn at the sides,
+// so the sides of the view are not at ±visibleWidth: the left one lies inside it and the right one beyond.
+function viewMiddle(camera, level) {
+  const top = new THREE.Vector3(), bottom = new THREE.Vector3();
+  const left = new THREE.Vector3(), right = new THREE.Vector3();
+  function side(x, normal) {
+    top.set(x,1,.5).unproject(camera).sub(camera.position);
+    bottom.set(x,-1,.5).unproject(camera).sub(camera.position);
+    return normal.crossVectors(top,bottom);
+  }
+  // Where the plane through the eye and one side of the screen crosses mid-water at this depth.
+  function edge(normal, z) {
+    const eye = camera.position;
+    return eye.x - (normal.y*(level-eye.y) + normal.z*(z-eye.z))/normal.x;
+  }
+  function update() {
+    camera.updateMatrixWorld();
+    side(-1,left);
+    side(1,right);
+  }
+  update();
+  return { update, at: z => (edge(left,z)+edge(right,z))*.5 };
+}
+
 function surfaceRipple(scene, resources) {
   const strength = { value: 0 };
   const geometry = resources.keep(new THREE.PlaneGeometry(6.4, 6.4));
@@ -123,6 +148,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   camera.lookAt(target);
   const slope = Math.tan(THREE.MathUtils.degToRad(depth.lens / 2)) * ratio;
   const visibleWidth = (z) => Math.max(.7,(EYE_Z-z)*slope);
+  const middle = viewMiddle(camera,depth.waterline*.5);
   const width = visibleWidth(0);
   const parallax = Math.min(.74,width*.052);
   fitSunShadow(sun,width);
@@ -149,7 +175,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const emitters=[];
   const idle = () => {};
   const animateFish = settings.plantsOnly ? idle : makeFish(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 82717),width,habitat,food,
-    { visibleWidth, waterline:depth.waterline, obstacles, smart, visitors, swimmingContacts, emitters, edgeExits:true });
+    { visibleWidth, viewCentre:middle.at, waterline:depth.waterline, obstacles, smart, visitors, swimmingContacts, emitters, edgeExits:true });
   const animateTurtles = settings.plantsOnly ? idle : makeTurtles(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 8139),visibleWidth,
     { visitors, swimmingContacts, obstacles, smart, waterline:depth.waterline,
       scare:(x,y,z,radius)=>animateFish.startle?.(x,y,z,radius,.5) });
@@ -292,6 +318,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       const started = measuring ? performance.now() : 0;
       const steps=Math.max(1,Math.ceil(delta/(1/40)));
       const step=delta/steps;
+      middle.update();
       for (let i=0; i<steps; i++) {
         elapsed+=step;
         uniforms.tankTime.value=elapsed;

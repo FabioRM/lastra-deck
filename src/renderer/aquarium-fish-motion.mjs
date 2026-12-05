@@ -35,6 +35,10 @@ const EXIT_CHANCE = .4;
 // How often per second a fish nearing a side turns back towards the middle, at the very edge.
 const EDGE_TURN = 2.4;
 const WRAP_CHANCE = .4;
+// How strongly a fish going round the scenery avoids doing so along a side of the view.
+const EDGE_DETOUR = 1.4;
+// How far towards a side of the view, as a share of its half-width, a territorial fish patrols.
+const PATROL_REACH = .8;
 // Schooling and wander, after the boids school of vibe-aquarium-sim (MIT, Lars Steinhardt): a fish keeps
 // personal space from the fish closest to it, lines up with its nearest school-mates, and drifts on
 // a slowly wandering heading between waypoints instead of swimming lane to lane.
@@ -78,7 +82,10 @@ const BEHAVIOUR = {
 };
 
 export function makeFishMotion(width, landmarks, food, options = {}) {
-  const { visibleWidth = z=>width*(1-z/17.5), waterline = 7.25, obstacles, visitors = [], swimmingContacts } = options;
+  const { visibleWidth = z=>width*(1-z/17.5), viewCentre = () => 0, waterline = 7.25, obstacles, visitors = [], swimmingContacts } = options;
+  // How far across the view a point lies from its middle at that depth. The view need not be centred on
+  // the tank, so the sides of the view are measured from its middle.
+  const across = (x, z) => x - viewCentre(z);
   const actors = [];
   const target = new THREE.Vector3(), probe = new THREE.Vector3(), step = new THREE.Vector3();
   const steer = new THREE.Vector3(), offset = new THREE.Vector3(), mouth = new THREE.Vector3();
@@ -112,7 +119,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   function within(out, fish) {
     out.z = THREE.MathUtils.clamp(out.z,-20.5,8.0);
     const edge = Math.max(.35,visibleWidth(out.z) * .99 - fish.radius*.46) + (roaming(fish) ? beyond(fish) : 0);
-    out.x = THREE.MathUtils.clamp(out.x,-edge,edge);
+    const middle = viewCentre(out.z);
+    out.x = THREE.MathUtils.clamp(out.x,middle-edge,middle+edge);
     out.y = THREE.MathUtils.clamp(out.y,floorAt(out.x,out.z)+fish.height,waterline-fish.height*.79);
     return out;
   }
@@ -129,6 +137,14 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   function clearTranslation(fish,destination) {
     translated.subVectors(destination,fish.mesh.position).add(fish.contact.center);
     return clearContact(fish.contact,translated);
+  }
+
+  // Whether the body would rest clear of the scenery at a destination, however it gets there.
+  function clearPlacement(fish,destination) {
+    if (!obstacles) return true;
+    const {x,y,z}=fish.contact.bounds;
+    translated.subVectors(destination,fish.mesh.position).add(fish.contact.center);
+    return obstacles.clear(translated,translated,x,y,z);
   }
 
   function forwardClearance(fish,destination) {
@@ -148,9 +164,12 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   function positionNearHome(out, fish, visit) {
     const angle = fish.phase + visit*2.11;
     const span = fish.home.size + 1.8;
-    return within(out.set(fish.home.x + Math.cos(angle)*span,
-      waterline*(fish.behaviour.level + .14*Math.sin(angle*.61)),
-      fish.home.z + fish.home.size*.93 + Math.sin(angle)*span),fish);
+    const z = fish.home.z + fish.home.size*.93 + Math.sin(angle)*span;
+    // A home by a side of the view is patrolled on its side towards the middle, in full sight, not
+    // half out of view at the edge.
+    const middle = viewCentre(z), reach = visibleWidth(z)*PATROL_REACH;
+    const x = THREE.MathUtils.clamp(fish.home.x + Math.cos(angle)*span, middle-reach, middle+reach);
+    return within(out.set(x, waterline*(fish.behaviour.level + .14*Math.sin(angle*.61)), z),fish);
   }
 
   function openPosition(position, fish) {
@@ -173,12 +192,12 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     // Heading for a side, a fish often carries on out of view instead of turning at the edge,
     // leaving roughly straight out at its own depth.
     const goal=fish.goal;
-    if (Math.abs(goal.x)<visibleWidth(goal.z)*.55 || fish.random()>EXIT_CHANCE) return;
-    const side=Math.sign(goal.x);
+    if (Math.abs(across(goal.x,goal.z))<visibleWidth(goal.z)*.55 || fish.random()>EXIT_CHANCE) return;
+    const side=Math.sign(across(goal.x,goal.z));
     fish.exit={side,wrap:fish.random()<WRAP_CHANCE,returning:false,since:time};
     // Not through the narrow front corners, where a school would crowd against the front glass.
     goal.z=Math.min(THREE.MathUtils.lerp(fish.mesh.position.z,goal.z,.25),5);
-    goal.x=side*(visibleWidth(goal.z)+fish.radius*2+2.4);
+    goal.x=viewCentre(goal.z)+side*(visibleWidth(goal.z)+fish.radius*2+2.4);
     within(goal,fish);
   }
 
@@ -352,7 +371,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     // crowd can only postpone recovery once at this checkpoint.
     fish.checkpointAge+=delta;
     if (fish.checkpointAge < 2.9+fish.phase*.07) return;
-    const turningAtEdge = Math.abs(position.x)>.92*visibleWidth(position.z) && position.x*fish.heading.x<0 && fish.velocity.lengthSq()<.16;
+    const off = across(position.x,position.z);
+    const turningAtEdge = Math.abs(off)>.92*visibleWidth(position.z) && off*fish.heading.x<0 && fish.velocity.lengthSq()<.16;
     const queued = fish.piece && fish.passingRisk>.25 && fish.velocity.lengthSq()<.25;
     if (fish.waiting<1 && (fish.pause>0 || turningAtEdge || queued)) {
       fish.waiting+=delta;
@@ -381,6 +401,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     const {mesh,escapeOrigin,escapeGoal}=fish;
     const position=mesh.position;
     const startsClear=free(position,position,fish);
+    // A body already inside the scenery cannot sweep clear of it: it heads for open water through it.
+    const embedded=!clearContact(fish.contact,fish.contact.center);
     let best=-Infinity;
     // Try full courses first and use a nearer opening only when the surroundings are tight.
     for (const length of ESCAPE_LENGTHS) {
@@ -391,7 +413,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
           within(probe.set(position.x+Math.cos(angle)*horizontal,position.y+Math.sin(pitch)*length,
             position.z+Math.sin(angle)*horizontal),fish);
           const span=position.distanceTo(probe);
-          if (span<.28 || !clearTranslation(fish,probe) || (startsClear && !free(position,probe,fish))) continue;
+          if (span<.28 || !(embedded ? clearPlacement(fish,probe) : clearTranslation(fish,probe))) continue;
+          if (startsClear ? !free(position,probe,fish) : !free(probe,probe,fish)) continue;
           travel.subVectors(probe,position).clampLength(0,fish.contact.radius+1);
           if (!contactClear(fish,fish.contact,travel)) continue;
           let crowd=0;
@@ -400,7 +423,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
           }
           const edge=visibleWidth(probe.z);
           const score=probe.distanceTo(escapeOrigin)+.28*span-.87*crowd
-            -.55*Math.abs(probe.x)/edge-.19*Math.abs(probe.y-waterline*.55);
+            -.55*Math.abs(across(probe.x,probe.z))/edge-.19*Math.abs(probe.y-waterline*.55);
           if (score<=best) continue;
           best=score;
           escapeGoal.copy(probe);
@@ -686,12 +709,18 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     within(probe.copy(position).addScaledVector(fish.heading,ahead),fish);
     // The glass, the bed and the surface count as obstacles ahead, so a fish brakes before them.
     const boundary=probe.distanceTo(position);
-    fish.clearance=Math.min(forwardClearance(fish,probe),boundary<ahead-.05 ? boundary : Infinity);
+    const scenery=forwardClearance(fish,probe);
+    fish.clearance=Math.min(scenery,boundary<ahead-.05 ? boundary : Infinity);
     // A fish also measures how far it can swim before the glass when it meets it at a slant, to
     // ease off and turn in time.
     fish.wall=Math.min(fish.clearance,boundaryAhead(fish,ahead));
     fish.reroute-=delta;
-    const detouring=!escaping && fish.reroute>0 && fish.detour.distanceToSquared(position)>.27 && free(position,fish.detour,fish);
+    // A fish that has swum into the scenery rather than stop cannot find a course that sweeps clear of
+    // it, so it makes for a point in open water instead. Holding its heading would carry it on through
+    // everything until the glass pinned it at a side of the view.
+    const inside=!free(position,position,fish);
+    const reachable=to=>inside ? free(to,to,fish) : free(position,to,fish);
+    const detouring=!escaping && fish.reroute>0 && fish.detour.distanceToSquared(position)>.27 && reachable(fish.detour);
     axis.subVectors(detouring ? fish.detour : target,position);
     const distance=axis.length();
     if (distance<.015) axis.copy(fish.heading);
@@ -709,8 +738,11 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
 
     const angle=Math.atan2(axis.z,axis.x);
     const span=Math.max(3.05,ahead);
+    // Only a way round the scenery keeps off the sides of the view; turning from the bare glass does not.
+    const aside=inside || scenery<=ahead*.87 || !free(position,probe,fish) ? EDGE_DETOUR : 0;
     let best=-Infinity;
-    steer.copy(fish.heading);
+    // With no opening in sight, a fish caught inside the scenery keeps on its way through it.
+    steer.copy(inside ? axis : fish.heading);
     for (const [turn,pitch] of DETOURS) {
       const bearing=angle+turn;
       within(probe.set(position.x+Math.cos(bearing)*Math.cos(pitch)*span,position.y+Math.sin(pitch)*span,
@@ -718,9 +750,9 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       offset.subVectors(probe,position);
       let length=offset.length();
       if (length<.75) continue;
-      if (!free(position,probe,fish)) {
+      if (!reachable(probe)) {
         probe.lerp(position,.61);
-        if (!free(position,probe,fish)) continue;
+        if (!reachable(probe)) continue;
         offset.subVectors(probe,position);
         length=offset.length();
       }
@@ -728,14 +760,19 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       // Favour a clear exit beyond the turn over a short approach to the same wall.
       within(step.copy(probe).addScaledVector(axis,Math.min(1.5,look)),fish);
       const exitBonus=free(probe,step,fish) ? .56 : 0;
+      // A way round along a side of the view leads into its far corner, where a fish swimming along
+      // the line of sight barely moves on screen and looks stuck there: go round through open water.
+      const sideways=Math.abs(across(probe.x,probe.z))/visibleWidth(probe.z);
       const score=exitBonus+offset.dot(axis)*1.22+offset.dot(fish.heading)*.58+probe.distanceTo(position)*.17
-        - Math.abs(pitch)*(fish.behaviour.bed !== undefined ? .38 : .13);
+        - Math.abs(pitch)*(fish.behaviour.bed !== undefined ? .38 : .13)
+        - aside*THREE.MathUtils.smoothstep(sideways,.7,.96);
       if (score<=best) continue;
       best=score;
       fish.detour.copy(probe);
       steer.copy(offset);
     }
-    fish.reroute=best===-Infinity ? 0 : .88;
+    // From inside the scenery the way out is chosen afresh at every step, so none lingers once it is clear.
+    fish.reroute=best===-Infinity || inside ? 0 : .88;
     return steer;
   }
 
@@ -1045,27 +1082,27 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   function turnFromEdge(fish, delta) {
     if (fish.leader || fish.piece || fish.behaviour.patrol || (fish.exit && !fish.exit.returning) || time<fish.escapeUntil) return;
     const position=fish.mesh.position, width=visibleWidth(position.z);
-    const side=Math.sign(position.x) || 1, near=Math.abs(position.x)/width;
+    const off=across(position.x,position.z), side=Math.sign(off) || 1, near=Math.abs(off)/width;
     if (near<.45 || fish.outside || fish.heading.x*side<.1) return;
     if (fish.random()>=EDGE_TURN*THREE.MathUtils.smoothstep(near,.45,.92)*delta) return;
     for (let attempt=0; attempt<LANES.length; attempt++) {
       chooseGoal(fish);
-      if (fish.goal.x*side<visibleWidth(fish.goal.z)*.15) return;
+      if (across(fish.goal.x,fish.goal.z)*side<visibleWidth(fish.goal.z)*.15) return;
     }
-    fish.goal.x=-side*Math.abs(fish.goal.x)*.5;
+    fish.goal.x=viewCentre(fish.goal.z)-side*Math.abs(across(fish.goal.x,fish.goal.z))*.5;
     within(fish.goal,fish);
   }
 
   // Out of view at a side, a fish turns around unseen or comes back in from the opposite side with the
   // same heading; a school follows its leader round. In view it never jumps.
   function crossEdge(fish) {
-    const position=fish.mesh.position, width=visibleWidth(position.z), side=Math.sign(position.x) || 1;
-    fish.outside=Math.abs(position.x)>Math.max(.35,width*.99-fish.radius*.46)+.01;
+    const position=fish.mesh.position, width=visibleWidth(position.z), off=across(position.x,position.z), side=Math.sign(off) || 1;
+    fish.outside=Math.abs(off)>Math.max(.35,width*.99-fish.radius*.46)+.01;
     const exit=fish.exit;
     if (exit?.returning && !fish.outside) fish.exit=null;
     else if (exit && !exit.returning && time-exit.since>20) exit.returning=true;
     if (fish.wrapFrom && time-fish.wrapSince>8) fish.wrapFrom=0;
-    if (Math.abs(position.x)-fish.contact.radius-.3<=width) {
+    if (Math.abs(off)-fish.contact.radius-.3<=width) {
       fish.hiddenSince=-1;
       return;
     }
@@ -1119,7 +1156,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   function reverse(fish) {
     const {mesh,heading}=fish;
     probe.set(-heading.x,0,heading.z);
-    if (probe.lengthSq()<1e-6) probe.set(-Math.sign(mesh.position.x),0,0);
+    if (probe.lengthSq()<1e-6) probe.set(-Math.sign(across(mesh.position.x,mesh.position.z)),0,0);
     probe.normalize();
     if (!move(fish,probe,0,-Math.atan2(probe.z,probe.x),0,0)) return false;
     heading.copy(probe);
@@ -1136,7 +1173,8 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   function wrapAcross(fish) {
     const {mesh}=fish, position=mesh.position;
     for (const lift of [0,.5,-.5,1,-1]) {
-      step.set(-position.x,position.y+lift,position.z);
+      // Mirrored about the middle of the view, the same distance out of sight on the other side.
+      step.set(2*viewCentre(position.z)-position.x,position.y+lift,position.z);
       step.y=THREE.MathUtils.clamp(step.y,floorAt(step.x,step.z)+fish.height,waterline-fish.height*.79);
       poseFishContact(fish.trial,step,mesh.rotation);
       if (!free(step,step,fish) || !clearContact(fish.trial,fish.trial.center)) continue;

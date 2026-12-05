@@ -37,12 +37,14 @@ test('pet preferences and progress persist together and are exported with settin
   const pet = new DeckPet(file);
   const care = pet.care('play').care;
   const settings = pet.configure({ species: 'rabbit', habitat: 'moon', name: '  Luna  ', motion: false }).settings;
-  assert.deepEqual(settings, { species: 'rabbit', habitat: 'moon', name: 'Luna', motion: false, textures: false, glow: true });
+  assert.deepEqual(settings, { species: 'rabbit', habitat: 'moon', name: 'Luna', motion: false, textures: false, glow: true,
+    occlusion: true, shadows: true, reflections: true });
   assert.deepEqual(new DeckPet(file).current, { settings, care });
   assert.deepEqual(readSettings(directory).files['deck-pet.json'], { version: 3, settings, care });
   for (const [species, habitat] of [['panda', 'oasis'], ['axolotl', 'orbit'], ['penguin', 'aurora'], ['robodog', 'neon'], ['drone', 'cyber']]) {
     pet.configure({ species, habitat, motion: false, textures: true });
-    assert.deepEqual(new DeckPet(file).current, { settings: { species, habitat, name: '', motion: false, textures: true, glow: true }, care });
+    assert.deepEqual(new DeckPet(file).current, { settings: { species, habitat, name: '', motion: false, textures: true, glow: true,
+      occlusion: true, shadows: true, reflections: true }, care });
   }
   assert.deepEqual(pet.configure({ species: ['rabbit'], habitat: ['moon'] }).settings, DEFAULTS);
   fs.writeFileSync(file, '{"version":1,"care":{"fullness":999}}');
@@ -89,7 +91,7 @@ test('play, cleaning and naps update separate needs and a nap keeps progressing 
 test('touch and care actions cycle through distinct clips without repetition at shuffle boundaries', async () => {
   const { clipLength, shuffleClips, sampleClip } = await import('../src/renderer/deck-pet-behavior.mjs');
   const choose = shuffleClips(() => .34);
-  for (const [action, alternatives] of [['pet', 5], ['play', 8], ['feed', 3], ['wash', 4], ['medicine', 3], ['sky', 3]]) {
+  for (const [action, alternatives] of [['pet', 6], ['play', 10], ['feed', 3], ['wash', 4], ['medicine', 3], ['sky', 4]]) {
     const first = Array.from({ length: alternatives }, () => choose(action));
     assert.equal(new Set(first).size, alternatives);
     assert.notEqual(first.at(-1), choose(action));

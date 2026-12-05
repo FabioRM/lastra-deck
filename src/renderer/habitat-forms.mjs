@@ -179,13 +179,16 @@ function surface(resources, style, uniforms,textures) {
       `:'';
     const glowUniforms=receivesGlow?'uniform sampler2D habitatLightMap; uniform vec4 habitatLightUV;':'';
     shader.fragmentShader=(mossy?'uniform float habitatMoss;':'')+glowUniforms+'\nvarying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatGlow;\nuniform vec3 habitatFluorescence;\n'+terrainUniforms+
-      'uniform float habitatDay;\n'+(photo?'uniform sampler2D landSurface;\n':'')+organicNoise+'\n'+shader.fragmentShader
+      'uniform float habitatDay;\nuniform float habitatRain;\n'+(photo?'uniform sampler2D landSurface;\n':'')+organicNoise+'\n'+shader.fragmentShader
       .replace('#include <color_fragment>','#include <color_fragment>\n'+(detail[style] || '')+photoDetail+mossLayer+poolDepth)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         ${['stone','scanned','wood'].includes(style) ? `float wet=1.-smoothstep(-.02,.17,landPoint.y-habitatWaterLevel);
           ${style==='wood' && uniforms.habitatCanopy.value>=.6 ? `wet=max(wet,.72*smoothstep(.22,.85,landNoise(landPoint.xz*1.6+landPoint.y*.46))
             *(1.-.55*smoothstep(.15,4.,landPoint.y)));` : ''}
-          roughnessFactor=mix(roughnessFactor,${mossy?'.36':'.24'},wet); diffuseColor.rgb*=1.-.24*wet;` : ''}`)
+          roughnessFactor=mix(roughnessFactor,${mossy?'.36':'.24'},wet); diffuseColor.rgb*=1.-.24*wet;` : ''}
+        // Rain darkens every surface a little and leaves it glossy.
+        roughnessFactor=mix(roughnessFactor,roughnessFactor*.42+.05,habitatRain*.85);
+        diffuseColor.rgb*=1.-.16*habitatRain;`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         ${photo ? `vec3 dpX=dFdx(-vViewPosition),dpY=dFdy(-vViewPosition);
           vec3 reliefX=cross(dpY,normal),reliefY=cross(normal,dpX);
