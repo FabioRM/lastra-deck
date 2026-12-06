@@ -194,12 +194,12 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       anemones, shelters, cleaners, puff:puffs.puff, surface:(x,z)=>touchSurface(x,z), current:flow, seen });
   const animateTurtles = settings.plantsOnly ? idle : makeTurtles(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 8139),visibleWidth,
     { visitors, swimmingContacts, obstacles, smart, waterline:depth.waterline,
-      scare:(x,y,z,radius)=>animateFish.startle?.(x,y,z,radius,.5) });
+      scare:(x,y,z,radius)=>animateFish.startle?.(x,y,z,radius,.5), surface:(x,z)=>touchSurface(x,z) });
   animateTurtles(0,1);
   const swimmers=scene.children.slice(firstSwimmer);
   const animateInhabitants = settings.plantsOnly ? idle : makeInhabitants(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 52773),width,habitat,food,
     { smart, obstacles, visibleWidth, viewCentre:middle.at, waterline:depth.waterline, swimmers, current:flow, visitors, swimmingContacts, emitters,
-      cleaners, puff:puffs.puff, shelters });
+      cleaners, puff:puffs.puff, mark:puffs.mark, shelters, scare:(x,y,z,radius)=>animateFish.startle?.(x,y,z,radius,.7) });
   const residents = scene.children.slice(firstSwimmer);
   // Soft shadows on the sand under swimmers near the bed, fading towards the surface.
   const contact = makeContactShadows(scene, resources, Math.max(1, swimmingContacts.size), { strength: .42, far: 40 });
@@ -332,6 +332,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       if (!food.drop(x,z,depth.waterline,appearance.feedType,appearance.portion)) return false;
       animateFish.startle?.(x,depth.waterline-.55,z);
       animateInhabitants.startle?.(x,z);
+      animateTurtles.startle?.(x,z);
       uniforms.tankDisturbance.value.set(x,tap.point.y,z,elapsed);
       tap.strength=1;
       ripple.position.copy(tap.point);

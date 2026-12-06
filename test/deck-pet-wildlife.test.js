@@ -25,6 +25,8 @@ async function stubModel() {
       return build();
     },
     mesh(parent, shape, material, position, scale) {
+      // Every part gets a colour or a material: a missing colour once broke a whole habitat.
+      assert.ok(material !== undefined && material !== null, 'a critter part has no colour');
       const child = new THREE.Mesh(typeof shape === 'string' ? sphere : shape,
         typeof material === 'string' ? new THREE.MeshStandardMaterial({ color: material }) : material);
       child.position.set(...position);

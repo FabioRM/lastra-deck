@@ -514,3 +514,35 @@ test('birds gain and lose height on an incline while flying forward, nose along 
   assert.ok(moving > 1000);
   assert.ok(steep / moving < .01, `birds rose or sank almost vertically ${(100 * steep / moving).toFixed(2)}% of the time`);
 });
+
+test('a hopper and a flier sharing a paludarium rock never hold each other there', async (t) => {
+  const THREE=await import('../node_modules/three/build/three.module.js');
+  const {normalizeAquarium,activeHabitat}=require('../src/shared/aquarium');
+  const {aquariumResources,seededRandom}=await import('../src/renderer/aquarium-materials.mjs');
+  const {makeHabitatScenery,habitatChannelZ,HABITAT_WATER_LEVEL}=await import('../src/renderer/habitat-scenery.mjs');
+  const {makeHabitatFauna}=await import('../src/renderer/habitat-fauna.mjs');
+  const visibleWidth=z=>(17.5-z)*Math.tan(Math.PI/10)*(32/9);
+  // These seeds once left a leopard frog and a kingfisher waiting on the same rock for good.
+  for(const shift of [2,4]) {
+    const value=normalizeAquarium({environment:'paludarium'}), settings={...value,...activeHabitat(value),plantsOnly:false};
+    const scene=new THREE.Scene(), resources=aquariumResources();
+    t.after(()=>{scene.traverse(node=>{if(node.isInstancedMesh) node.dispose();});resources.dispose();});
+    const terrain=makeHabitatScenery(scene,resources,{...settings,plantDensity:settings.plants,rockDensity:settings.rocks},visibleWidth);
+    const sim=makeHabitatFauna({scene,resources,habitat:'paludarium',species:SPECIES.paludarium,stock:settings.stock,
+      width:visibleWidth(0),visibleWidth,floorAt:terrain.floorAt,staticObstacles:terrain.staticObstacles,
+      decorations:terrain.nodes,quality:settings.quality,random:seededRandom((settings.seed^82717)+shift*7919),smart:()=>false,
+      channelZ:habitatChannelZ,waterLevel:HABITAT_WATER_LEVEL,ecology:terrain.ecology,onContact:terrain.contact});
+    const tracks=sim.actors.map(a=>({a,x:a.x,y:a.y,z:a.z,still:0}));
+    for(let i=1;i<=2400;i++) {
+      sim.update(i/30,1/30,.68,.5);
+      if(i%6) continue;
+      for(const track of tracks) {
+        const {a}=track;
+        if(!a.visible) { track.still=0; continue; }
+        if((a.x-track.x)**2+(a.y-track.y)**2+(a.z-track.z)**2>.075**2) Object.assign(track,{x:a.x,y:a.y,z:a.z,still:0});
+        else track.still+=6;
+        assert.ok(track.still<360,`${a.info.id} held still on seed shift ${shift}`);
+      }
+    }
+  }
+});

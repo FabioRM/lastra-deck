@@ -87,7 +87,7 @@ const GRAZERS = new Set(['tang','yellowTang','regal','flame','angel','butterfly'
 const SURFACERS = new Set(['koi','betta','cory','goldfish','guppy']);
 const SHY = new Set(['cardinal','gramma','mandarin','flame','rockfish','discus']);
 const PREDATORS = new Set(['rockfish']);
-const STAYS = { graze:1.9, clean:2.6, surface:.9, rest:4.2, shelter:5, anemone:2.2, sleep:6 };
+const STAYS = { graze:1.9, clean:2.6, surface:.9, rest:4.2, shelter:5, anemone:2.2, sleep:6, bury:6.5 };
 
 export function makeFishMotion(width, landmarks, food, options = {}) {
   const { visibleWidth = z=>width*(1-z/17.5), viewCentre = () => 0, waterline = 7.25, obstacles, visitors = [], swimmingContacts,
@@ -240,7 +240,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     const clown=id==='clown' || id==='blackClown';
     // Nothing to do here: leave the fish's own dice alone.
     if (!(clown && anemones.length) && !night && !(GRAZERS.has(id) && landmarks.length) && !(cleaners.length && !bottom)
-      && !SURFACERS.has(id)) return false;
+      && !SURFACERS.has(id) && id!=='ray') return false;
     const roll=fish.random();
     const p=interestPoint;
     let kind;
@@ -248,6 +248,11 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       const anemone=nearestTo(anemones,fish.home.x!==undefined ? p.set(fish.home.x,0,fish.home.z) : position);
       p.set(anemone.x+(fish.random()-.5)*.4,anemone.y+.6+fish.random()*.25,anemone.z+.12);
       kind=night ? 'sleep' : 'anemone';
+    } else if (id==='ray' && roll<.35) {
+      // The ray settles on the sand and half buries itself.
+      p.set(position.x+fish.heading.x*1.6,0,position.z+fish.heading.z*1.6);
+      p.y=floorAt(p.x,p.z)+fish.height+fish.behaviour.bed;
+      kind='bury';
     } else if (night && SHY.has(id) && shelters.length && roll<.6) {
       const shelter=nearestTo(shelters,position);
       p.set(shelter.x+(fish.random()-.5)*.8,0,shelter.z+.95);

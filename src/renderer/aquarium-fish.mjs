@@ -501,9 +501,18 @@ export function makeFish(scene, resources, uniforms, settings, random, width, la
     {radius:1.83,height:1.05,nose:.45,contact:{center:-.45,half:[1.31,.55,1.47]}});
   return Object.assign((delta,day)=>{
     movement.draw(delta,day);
-    for (const {whip,node,phase} of rays) {
+    for (const ray of rays) {
+      const {whip,node,phase}=ray;
       const stroke=node.userData.swimStroke;
       whip.rotation.y=(.08+.18*stroke.y)*Math.sin(stroke.x+phase);
+      // Settled on the sand, the ray sinks into it until only its back shows.
+      const stay=options?.swimmingContacts?.get(node)?.activity;
+      const buried=stay?.until && (stay.kind==='bury' || stay.kind==='rest') ? 1 : 0;
+      ray.sink=THREE.MathUtils.damp(ray.sink ?? 0,buried,buried ? 1.4 : 3,delta);
+      for (const child of node.children) {
+        child.userData.restY??=child.position.y;
+        child.position.y=child.userData.restY-ray.sink*.16;
+      }
     }
   },{ startle:movement.startle });
 }

@@ -123,9 +123,13 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
       });
       // Include the front flippers throughout their stroke.
       const shape={center:.045,half:[1.43,.82,1.76]};
+      // Every minute or so the turtle rises to breathe; a touch nearby makes it raise its head.
       const turtle={node,head,fins,phase:random()*6.28,clock:0,blocker:null,nudgeAt:0,speed:0,yawRate:0,lift:0,
+        breatheAt:0, breathing:0, breathed:false, alarmUntil:-1, headLift:0,
         heading:new THREE.Vector3(1,0,0),velocity:new THREE.Vector3(),
         contact:fishContact(shape,node.scale.x),trial:fishContact(shape,node.scale.x)};
+      // Derived from the phase, so the shared dice are left as they were.
+      turtle.breatheAt=30+i*17+turtle.phase*4;
       turtles.push(turtle);
       visitors?.push(turtle);
       swimmingContacts?.set(node,turtle);
@@ -178,10 +182,18 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
     node.visible=true;
   }
 
-  return (time,day) => {
+  function startle(x, z, radius=4.5) {
+    for (const turtle of turtles) {
+      const {position}=turtle.node;
+      if (turtle.node.visible && Math.hypot(position.x-x,position.z-z)<radius) turtle.alarmUntil=lastTime+1.8;
+    }
+  }
+
+  return Object.assign((time,day) => {
     const delta=Math.max(0,time-lastTime);
     lastTime=time;
-    const ceiling=(options.waterline ?? 7.25)-1;
+    const waterline=options.waterline ?? 7.25;
+    const ceiling=waterline-1;
     for (const [i,turtle] of turtles.entries()) {
       const {node,head,fins,phase}=turtle;
       const resident=settings.turtleVisits==='resident';
@@ -207,13 +219,27 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
       turtle.clock+=step*rate*THREE.MathUtils.clamp(1.6-lag/3.5,0,1);
       const lead=passAt(turtle.clock+2.4,i,resident) ?? pass;
       route(target,lead.progress,lead.direction,i,resident);
+      // Time to breathe: up to just below the surface, a ripple as the nostrils break it, then back down.
+      if (!turtle.breathing && time>=turtle.breatheAt) { turtle.breathing=time+9; turtle.breathed=false; }
+      if (turtle.breathing && time>=turtle.breathing) { turtle.breathing=0; turtle.breatheAt=time+45+(turtle.phase*7.3+time)%30; }
+      const breathCeiling=turtle.breathing ? waterline-.42 : ceiling;
+      if (turtle.breathing) {
+        target.y=breathCeiling;
+        if (!turtle.breathed && node.position.y>waterline-.75) {
+          turtle.breathed=true;
+          turtle.alarmUntil=Math.max(turtle.alarmUntil,time+1.4);
+          const nose=node.position.clone().addScaledVector(turtle.heading,.7*node.scale.x);
+          options.surface?.(nose.x,nose.z);
+          turtle.breathing=Math.min(turtle.breathing,time+1.6);
+        }
+      }
 
       // Rise early over a rock seen a body length or two ahead, and settle back down after it.
       ahead.copy(node.position).addScaledVector(turtle.heading,2.2);
       rotation.copy(node.rotation);
       const rock=!openLeg(turtle,ahead,ahead,rotation);
       turtle.lift=rock ? Math.min(2.8,turtle.lift+step*1.1) : Math.max(0,turtle.lift-step*.45);
-      target.y=THREE.MathUtils.clamp(target.y+turtle.lift,.95,ceiling);
+      target.y=THREE.MathUtils.clamp(target.y+turtle.lift,.95,breathCeiling);
 
       // Turn towards it smoothly, at a limited rate, and swim on at an even pace.
       const heading=turtle.heading;
@@ -224,13 +250,13 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
       const yawTurn=Math.atan2(Math.sin(Math.atan2(wish.z,wish.x)-yawNow),Math.cos(Math.atan2(wish.z,wish.x)-yawNow));
       turtle.yawRate=THREE.MathUtils.damp(turtle.yawRate,THREE.MathUtils.clamp(yawTurn*2,-1,1),4,step);
       const yaw=yawNow+turtle.yawRate*step;
-      const pitchWanted=THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(wish.y,-1,1)),-.42,.5);
+      const pitchWanted=THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(wish.y,-1,1)),-.42,turtle.breathing ? .62 : .5);
       const pitch=pitchNow+THREE.MathUtils.clamp(pitchWanted-pitchNow,-step*.6,step*.6);
       heading.set(Math.cos(pitch)*Math.cos(yaw),Math.sin(pitch),Math.cos(pitch)*Math.sin(yaw));
       const pace=1.65*rate*(.72+.28*Math.max(0,Math.cos(yawTurn)));
       turtle.speed=THREE.MathUtils.damp(turtle.speed,pace,1.4,step);
       next.copy(node.position).addScaledVector(heading,turtle.speed*step);
-      next.y=THREE.MathUtils.clamp(next.y,.95,ceiling);
+      next.y=THREE.MathUtils.clamp(next.y,.95,breathCeiling);
       rotation.set(.07*Math.sin(stroke)-turtle.yawRate*.22,-yaw,pitch+.06*Math.sin(stroke*.49));
 
       if (step>0) turtle.velocity.subVectors(next,node.position).multiplyScalar(1/step);
@@ -243,7 +269,8 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
       turtle.contact=turtle.trial;
       turtle.trial=previous;
 
-      head.rotation.z=.12*Math.sin(stroke*.54);
+      turtle.headLift=THREE.MathUtils.damp(turtle.headLift,time<turtle.alarmUntil ? 1 : 0,time<turtle.alarmUntil ? 7 : 2,step);
+      head.rotation.z=.12*Math.sin(stroke*.54)+.42*turtle.headLift;
       head.rotation.y=.14*Math.sin(stroke*.38);
       for (const {pivot,side,rear} of fins) {
         const kick=stroke+(rear?1.4:0)+side*.18;
@@ -252,7 +279,7 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
         pivot.rotation.z=.13*Math.sin(kick*.72);
       }
     }
-  };
+  },{ startle });
 
   function turtleRoom(turtle,sweep) {
     turtle.blocker=null;

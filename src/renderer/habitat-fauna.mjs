@@ -166,8 +166,8 @@ function animalMaterial(resources, habitat) {
       #ifdef ALIEN_PIGMENT
         // Photophores embedded in the tissue, with softer emission toward the limb.
         float grain=coatNoise(coatPoint.xy*18.+coatPoint.z*8.);
-        float facing=abs(dot(normal,normalize(vViewPosition)));
-        float tissueLight=(.62+.38*grain)*(.38+.62*sqrt(facing));
+        float limb=abs(dot(normal,normalize(vViewPosition)));
+        float tissueLight=(.62+.38*grain)*(.38+.62*sqrt(limb));
         totalEmissiveRadiance+=sqrt(max(diffuseColor.rgb,vec3(0.)))*animalGlowMask*habitatGlow*1.95*tissueLight;
       #else
         totalEmissiveRadiance+=luminousPigment*animalGlowMask*habitatGlow*2.3;

@@ -128,9 +128,19 @@ export function makeHabitatRain(scene, resources, { habitat, quality = 'balanced
   const tint = new THREE.Color();
   let nextRing = 0;
   let owed = 0;
+  let now = 0;
+
+  // A ring where an animal breaks the water: a swimmer surfacing, a wader's step, a frog's dive.
+  function ring(x, z, size = .25) {
+    if (!rings) return;
+    const slot = ringState[nextRing];
+    nextRing = (nextRing + 1) % ringState.length;
+    Object.assign(slot, { x, z, at: now, size });
+  }
 
   // `level` is the shower strength and `light` the daylight, both from 0 to 1.
   function update(time, delta, level, light) {
+    now = time;
     uniforms.rainTime.value = time;
     uniforms.rainLevel.value = level;
     uniforms.rainLight.value = .35 + .65 * light;
@@ -160,5 +170,5 @@ export function makeHabitatRain(scene, resources, { habitat, quality = 'balanced
 
   function resize(pixelsHigh) { uniforms.rainScale.value = pixelsHigh; }
 
-  return { update, resize, mist };
+  return { update, resize, mist, ring };
 }

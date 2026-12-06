@@ -87,12 +87,12 @@ function sculpt(scene) {
     const scope = petScope ? `:pet:${parent.id}` : '';
     let surface = typeof color === 'string' ? material(color, style, style === 'eye' ? 'eye'
       : finish ?? companionFinish ?? (typeof shape === 'string' ? worldFinishes[shape] : undefined) ?? 'grain', scope) : color;
-    if (scope && typeof color !== 'string' && surface.isMeshStandardMaterial) {
+    if (scope && typeof color !== 'string' && surface?.isMeshStandardMaterial) {
       const shared = surface;
       surface = custom(`${shared.uuid}${scope}`, () => shared.clone());
     }
     const node = new THREE.Mesh(typeof shape === 'string' ? geometry(shape) : shape, surface);
-    if (companionFinish && surface.isMeshStandardMaterial) {
+    if (companionFinish && surface?.isMeshStandardMaterial) {
       surface.userData.habitatFinish ??= companionFinish;
       if (scope && !surface.userData.petBody) {
         surface.userData.petBody = true;

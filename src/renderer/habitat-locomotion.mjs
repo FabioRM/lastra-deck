@@ -372,8 +372,8 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     a.lastPlant=site;
     // A butterfly or a moth often settles on the plant and fans its wings there.
     if(hover && (a.info.form==='butterfly' || a.info.form==='moth') && random()<.6) {
-      if(!a.plantPerch) a.homeSupport=a.support;
-      a.support=plantPerch(site); a.plantPerch=true; a.returnIn=0;
+      if(!a.plantPerch) { a.homeSupport=a.support; a.homeSupportT=a.supportT; }
+      a.support=plantPerch(site); a.supportT=.5; a.plantPerch=true; a.returnIn=0;
     }
     a.goalX=gx; a.goalZ=gz; a.thinkAt=clock+3.1;
     a.intent=grazer || cropper?'graze':hover?'inspect foliage':'seek cover';
@@ -387,6 +387,55 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
   function plantPerch(site) {
     const top=new THREE.Vector3(site.x,site.top,site.z);
     return { center:top, points:Array.from({length:9},()=>top), length:.01, plant:true, taken:false };
+  }
+  // Two of a kind close together greet or court each other with their display: push-ups, a call,
+  // a crest, fanned wings, a preen. The other answers when it is at rest.
+  function court(a) {
+    // Derived from the phase, so the habitat's dice are left as they were.
+    a.courtAt=clock+22+(a.phase*13.7+clock)%14;
+    population.near(a.x,a.z,2.8,a,sensed);
+    const mate=sensed.find(b=>b.visible && b.info.id===a.info.id && Math.abs(b.base-a.base)<.8);
+    if(!mate) return;
+    a.socialPending=true; mate.socialPending=true;
+    mate.courtAt=Math.max(mate.courtAt ?? 0,clock+12);
+  }
+  // Ants run to and fro along one line between their nest and the field, so a trail forms.
+  const NESTS=new Set(['sandNest','termite','burrow']);
+  function antTrail(a) {
+    let nest=null, nearest=Infinity;
+    for(const node of decorations) {
+      if(!NESTS.has(node.name)) continue;
+      const d=Math.hypot(node.position.x-a.x,node.position.z-a.z);
+      if(d<nearest) { nearest=d; nest=node; }
+    }
+    if(!nest || nearest>14) return false;
+    a.antOut=!a.antOut;
+    const {x,z}=nest.position;
+    const angle=Math.atan2(z,x)+Math.PI+.4;
+    const reach=a.antOut ? 2.8+random()*1.4 : .35;
+    const p=inBounds(a,x+Math.cos(angle)*reach+(random()-.5)*.3,z+Math.sin(angle)*reach+(random()-.5)*.3);
+    const base=baseHeight(a,floorAt(p.x,p.y)), yaw=Math.atan2(a.z-p.y,p.x-a.x);
+    if(Math.hypot(p.x-a.x,p.y-a.z)<.5 || !obstacleFree(a,a.x,a.z,a.base,p.x,p.y,base,yaw)) return false;
+    a.goalX=p.x; a.goalZ=p.y; a.intent='trail'; a.thinkAt=clock+6;
+    return true;
+  }
+  // At night the alien fliers are drawn to whatever glows: lantern pods, starlight bulbs, geodes, crystals.
+  const ALIEN_LIGHTS=new Set(['lantern','starfruit','ionGeode','crystalField','prism','orb']);
+  function seekLight(a) {
+    if(habitat!=='alien' || !a.flies || daylight>.3 || clock<(a.nextLight ?? a.phase*6)) return false;
+    a.nextLight=clock+10+random()*10;
+    let best=null, nearest=Infinity;
+    for(const node of decorations) {
+      if(!ALIEN_LIGHTS.has(node.name)) continue;
+      const d=Math.hypot(node.position.x-a.x,node.position.z-a.z);
+      if(d<nearest && d<16) { nearest=d; best=node; }
+    }
+    if(!best) return false;
+    const angle=random()*TAU, reach=.6+(best.scale?.x ?? 1)*.5;
+    const p=inBounds(a,best.position.x+Math.cos(angle)*reach,best.position.z+Math.sin(angle)*reach);
+    a.goalX=p.x; a.goalZ=p.y; a.intent='light';
+    a.goalLevel=floorAt(p.x,p.y)+1.1+(best.scale?.y ?? 1)*.8; a.levelTime=3;
+    return true;
   }
   // A strike at an insect passing in front of a resting hunter. The insect always gets away.
   function huntInsect(a) {
@@ -432,6 +481,8 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     return true;
   }
   function destination(a) {
+    if(a.info.form==='ant' && antTrail(a)) return;
+    if(seekLight(a)) return;
     if(visitPlant(a)) return;
     if(ecology) a.intent='explore';
     if(visitFurniture(a)) return;
@@ -726,9 +777,12 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       a.rockAim=target!==route ? {target,t} : null;
       if(Math.abs(turn)>.24) return;
       a.rockAim=null;
-      if(!supportRoom(a,p.x,p.z,p.y-a.sole,a.heading)) {
+      // Blocked both ways by someone on the rock, the hopper jumps on anyway after a couple of tries
+      // and passes over them, rather than turning back and forth for ever.
+      if(!supportRoom(a,p.x,p.z,p.y-a.sole,a.heading) && (a.hopBlocked=(a.hopBlocked ?? 0)+1)<3) {
         a.supportDirection*=-1; a.supportWait=.38; return;
       }
+      a.hopBlocked=0;
       target.taken=true;
       a.rockHop={target,t,fromT:a.supportT,x:a.x,y:a.base,z:a.z};
       a.jumpPhase=0;
@@ -800,6 +854,13 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     if(a.hops) { rockHop(a); return; }
     if(a.flies) {
       // Land vertically over a real perch and open the wings before lifting off.
+      // The kingfisher, having watched a fish for a while, dives for it.
+      if(!summoned && !a.departing && a.info.form==='kingfisher' && a.watching?.visible && a.supportWait<.5
+        && clock>=(a.diveAt ?? 10+a.phase*6)) {
+        a.diveAt=clock+14+(a.phase*9.1+clock)%10;
+        a.dive={ x:a.watching.x, z:a.watching.z };
+        a.departing=true;
+      }
       // A day bird settled at night stays asleep on its perch until morning.
       if(!summoned && !a.departing && !a.nightActive && !a.plantPerch && daylight<.3 && a.supportWait===0) a.supportWait=4+a.phase;
       if(summoned || (a.supportWait===0 && a.fold>.995)) a.departing=true;
@@ -809,15 +870,20 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       const x=approach(a.x,at.x,dt*.35),z=approach(a.z,at.z,dt*.35);
       const height=a.departing && a.fold<.70 ? top : ground;
       const base=approach(a.base,height,dt*(a.departing?1.18:.78));
-      if(supportRoom(a,x,z,base,a.heading)) {
+      // Leaving, a flier lifts off through whoever has come to sit beside it instead of hovering for ever.
+      if(a.departing || supportRoom(a,x,z,base,a.heading)) {
         a.x=x; a.z=z; a.base=base; population.place(a);
-      } else if(!a.departing) a.departing=true;
+      } else a.departing=true;
       a.y=a.base; a.beat+=dt*a.wingRate*(1-a.fold); a.wingPower=1-a.fold;
       // Settled on the perch, the body levels out instead of keeping the attitude of its descent.
       a.pitch=lerp(a.pitch,0,1-Math.exp(-dt*4)); a.roll=lerp(a.roll,0,1-Math.exp(-dt*4));
       if(a.departing && a.base>=top-.005) {
         a.onSupport=a.departing=false; a.returnIn=8+a.phase*1.7;
-        if(a.plantPerch) { a.support=a.homeSupport ?? null; a.plantPerch=false; }
+        if(a.plantPerch) { a.support=a.homeSupport ?? null; a.supportT=a.homeSupportT ?? .5; a.plantPerch=false; }
+        if(a.dive) {
+          a.goalX=a.dive.x; a.goalZ=a.dive.z; a.goalLevel=waterLevel-.04; a.levelTime=2.6;
+          a.intent='dive'; a.returnIn=2.8; a.dive=null;
+        }
         a.level=a.goalLevel=a.base; a.planIn=0; destination(a);
       }
       return;
@@ -876,6 +942,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     const meal=forage(a);
     const dt=TICK, summoned=Boolean(meal) || (calling>0 && a.touchX!==null);
     // Sitting still on the ground, a leaf or a branch, a hunter watches for insects.
+    if(!summoned && (a.rest>.6 || (a.onSupport && a.supportWait>.6)) && clock>=(a.courtAt ?? 8+a.phase*12)) court(a);
     if(CATCHERS.has(a.info.form) && clock>=(a.huntAt ?? 0) && !summoned
       && (a.rest>.3 || (a.onSupport && (a.supportWait>.3 || a.jumpWait>.3)))) huntInsect(a);
     if(a.onSupport) { supportedStep(a,summoned); return; }
@@ -901,6 +968,11 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     const destZ=meal?.z ?? (circling?a.touchZ+Math.sin(orbit)*1.15:summoned?a.touchZ:perch?perch.z:a.goalZ);
     let dx=destX-a.x,dz=destZ-a.z,distance=Math.hypot(dx,dz);
     const cruising = (a.info.group === 'fish' || soaring && !perch) && !summoned || circling;
+    // At the bottom of its dive the kingfisher breaks the water, then climbs back towards its perch.
+    if(a.intent==='dive' && distance<.6 && a.base<waterLevel+.3) {
+      onContact?.(a.x,waterLevel,a.z);
+      a.intent='explore'; a.levelTime=0; a.returnIn=Math.min(a.returnIn,.4);
+    }
     if(!a.maneuver && !summoned && !perch && a.intent==='graze' && distance<.38) {
       // A short picking bout animates the mouthparts on the plant; then the animal moves on.
       a.grazingUntil=clock+.65+.56*a.depth;

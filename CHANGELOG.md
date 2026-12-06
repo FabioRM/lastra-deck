@@ -4,6 +4,13 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 2.7.1
+
+- The alien planet's animals are drawn again: in 2.7.0 their surface failed to compile and they were invisible. The Deck pet's Moon Garden opens again instead of leaving the scene empty.
+- Sea turtles come up every minute or so to breathe, rippling the surface, and raise their head when you tap nearby. Now and then the cuttlefish or the octopus closes on a small fish and lunges; the fish darts off and is never caught. The ray settles on the sand and half buries itself. Crabs, shrimps and lobsters leave paired prints on the sand and snails, cowries, nudibranchs and sea cucumbers a soft furrow, which fade after a few seconds.
+- Plants in every land habitat bend where an animal really brushes them, up to twelve at once, and butterflies, moths and hummingbirds visit the plants of the vivarium, terrarium, alien planet and rainforest as they did in the paludarium. Two of a kind close together greet or court each other with their display, ants run to and fro between their nest and the field along one trail, the kingfisher dives for the fish it was watching and flies back to its perch, and at night the alien fliers are drawn to lantern pods, starlight bulbs, geodes and crystals. Swimmers and waders ripple the paludarium water where they break the surface.
+- A kingfisher and a frog sharing a paludarium rock no longer hold each other there for good: the bird lifts off through whoever sits beside it and the frog jumps on after a couple of blocked tries.
+
 ## 2.7.0
 
 - Every resident of the five land habitats has its own livery and shape: 205 species, each with its colours, markings, eyes, beak and legs, its own finish (glossy, waxy, velvety, metallic, glassy or pearly) and small changes of build, from the leopard gecko's carrot tail to the helmet gecko's plates, so look-alikes are told apart at a glance. Individuals of a species differ a little in tint and in where their markings fall.

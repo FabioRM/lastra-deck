@@ -162,7 +162,7 @@ function creek(scene,resources,uniforms,visibleWidth,floorAt,quality) {
         creekCoord=position.xz;
         creekDepth=streamDepth;
         transformed.y+=cascadeWave(creekCoord).x*smoothstep(0.,.28,creekDepth);`);
-    shader.fragmentShader=cascadeWaves+'varying vec2 creekCoord; varying float creekDepth;\nuniform float habitatDay,habitatWaterLevel; uniform vec4 habitatContacts[6]; uniform sampler2D poolMirrorMap; uniform mat4 poolMirrorProjection;\n'+shader.fragmentShader
+    shader.fragmentShader=cascadeWaves+'varying vec2 creekCoord; varying float creekDepth;\nuniform float habitatDay,habitatWaterLevel; uniform vec4 habitatContacts[12]; uniform sampler2D poolMirrorMap; uniform mat4 poolMirrorProjection;\n'+shader.fragmentShader
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         vec2 p=creekCoord;
         float meander=sin(p.x*.61+p.y*.41+habitatTime*.23)+cos(p.x*.29-p.y*.68);
@@ -170,7 +170,7 @@ function creek(scene,resources,uniforms,visibleWidth,floorAt,quality) {
         float crossWave=sin(dot(p,vec2(-3.64,4.71))-habitatTime*1.23+1.6*slow);
         float ripple=sin(dot(p,vec2(6.32,10.80))+habitatTime*1.65+2.18*crossWave);
         vec2 slope=vec2(.036*slow+.038*crossWave+.018*ripple,.052*slow-.063*crossWave+.030*ripple);
-        for(int i=0;i<6;i++) {
+        for(int i=0;i<12;i++) {
           float age=habitatTime-habitatContacts[i].w;
           vec2 offset=p-habitatContacts[i].xz;
           float r=length(offset),rim=r-1.10*age;
@@ -568,7 +568,7 @@ function skyParticles(scene,resources,uniforms,id,width,random,quality) {
 
 const NIGHT_COLORS={aquarium:'#8bb9af',terrarium:'#a6c7a0',vivarium:'#92eab7',paludarium:'#7ddcde',alien:'#b88dff',rainforest:'#87efa5'};
 const newUniforms=(environment)=>({habitatTime:{value:0},habitatExposure:{value:1},habitatGlow:{value:0},habitatDay:{value:1},
-  habitatContacts:{value:Array.from({length:6},()=>new THREE.Vector4(0,0,0,-10))},
+  habitatContacts:{value:Array.from({length:12},()=>new THREE.Vector4(0,0,0,-10))},
   habitatWind:{value:({aquarium:.64,terrarium:.54,vivarium:.44,paludarium:.88,alien:.70,rainforest:.80})[environment]},
   habitatWaterLevel:{value:environment==='paludarium'?HABITAT_WATER_LEVEL:-50},
   habitatCanopy:{value:environment==='rainforest' ? .88 : environment==='vivarium' ? .68 : environment==='paludarium' ? .68 : 0},
@@ -607,7 +607,8 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
   const groundLight=environment==='alien' ? colonyLightMap(resources,uniforms,{
     left:-visibleWidth(-16)*1.3,right:visibleWidth(-16)*1.3,back:-23,front:12}) : null;
   const glowSources=[];
-  const plants=environment==='paludarium' && !options.plantsOnly ? paludariumPlants() : null;
+  // Every plant is registered, so animals visit plants and bend the ones they actually touch.
+  const plants=!options.plantsOnly ? paludariumPlants() : null;
   const forms=habitatForms(resources,uniforms,textures,options.referenceMaterials),parts=forms.batch(scene,staticObstacles,glowSources,plants);
   const shade=groundShadows(resources,uniforms,visibleWidth);
   const light=atmosphere(scene,resources,uniforms,palette,environment);
@@ -716,11 +717,12 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
     const now=uniforms.habitatTime.value, contacts=uniforms.habitatContacts.value;
     // Let each response settle. Overwriting an active impulse makes fronds snap back.
     // Keep room for both surface wakes and submerged foliage in a crowded pool.
-    const surface=plants && Math.abs(y-HABITAT_WATER_LEVEL)<.20;
-    const slot=contacts.find((p,i)=>(!plants || (surface ? i<2 : i>=2)) && now-p.w>1.15);
+    const pool=environment==='paludarium';
+    const surface=pool && Math.abs(y-HABITAT_WATER_LEVEL)<.20;
+    const slot=contacts.find((p,i)=>(!pool || (surface ? i<3 : i>=3)) && now-p.w>1.15);
     slot?.set(x,y,z,now);
   }
-  const ecology=plants && {plants,cascade:rockDensity ? uniforms.habitatCascade.value : null};
+  const ecology=plants && {plants,cascade:rockDensity && environment==='paludarium' ? uniforms.habitatCascade?.value ?? null : null};
   const calmWind=uniforms.habitatWind.value;
   // A shower wets leaves, wood, stone and soil and blows the plants about a little more.
   function setRain(level) {

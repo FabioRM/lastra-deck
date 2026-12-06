@@ -43,7 +43,31 @@ function leavesRoom(position,from,other,gap) {
 
 export function aquariumInvertebrateMotion(random,width,landmarks,food,options={}) {
   const {obstacles,visibleWidth=z=>width*(1-z/17.5),viewCentre=()=>0,waterline=7.25,swimmers=[],current=.74,
-    visitors,swimmingContacts,cleaners,puff,shelters=[]}=options;
+    visitors,swimmingContacts,cleaners,puff,shelters=[],scare,mark}=options;
+  // Snails and slugs plough a furrow; walking crabs, shrimps and lobsters leave paired prints.
+  const FURROWERS=new Set(['nerite','turbo','conch','cowrie','nudibranch','cucumber']);
+  // The cuttlefish and the octopus stalk a small fish now and then and lunge; the fish scatters and
+  // is never caught.
+  const HUNTERS=new Set(['cuttlefish','octopus']);
+  let clock=0;
+  const prey=new THREE.Vector3();
+  function stalk(animal) {
+    animal.huntAt=clock+18+(animal.phase*5.3)%12;
+    if (!swimmingContacts || animal.piece) return;
+    const position=animal.node.position;
+    let best=null, nearest=3.2*3.2;
+    for (const [mesh,fish] of swimmingContacts) {
+      if (!mesh.visible || !fish.behaviour || fish.radius>.75) continue;
+      const distance=mesh.position.distanceToSquared(position);
+      if (distance<nearest) { nearest=distance; best=mesh; }
+    }
+    if (!best) return;
+    const floor=floorAt(best.position.x,best.position.z);
+    fit(prey,animal,best.position.x,best.position.z,animal.profile.swim ? Math.max(.2,best.position.y-floor-GROUND) : 0);
+    if (!path(animal,position,prey)) return;
+    setCourse(animal,prey,'feed','hunt');
+    animal.hunting={ mesh:best, until:clock+2.6 };
+  }
   // Dens among the decorations: the octopus in an amphora or the ruins, the lobster and the crayfish
   // under the wreck, the ruins or the driftwood.
   const DENS={ octopus:['jar','ruins','wreck'], lobster:['wreck','ruins','driftwood'], crayfish:['driftwood','ruins','wreck'] };
@@ -474,6 +498,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
 
   let revision=obstacles?.revision;
   function animate(delta,day,others) {
+    clock+=delta;
     const moved=revision!==obstacles?.revision;
     revision=obstacles?.revision;
     const feeding=food.active();
@@ -518,6 +543,18 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
       animal.rest-=delta;
       sense(animal,delta,feeding);
       observeNearby(animal,delta,others);
+      if (HUNTERS.has(animal.id)) {
+        animal.huntAt??=18+(animal.phase*7.1)%14;
+        if (!animal.hunting && clock>=animal.huntAt && !feeding) stalk(animal);
+        const hunt=animal.hunting;
+        if (hunt) {
+          const {x,y,z}=hunt.mesh.position;
+          if (hunt.mesh.position.distanceTo(position)<1.4+animal.radius || clock>hunt.until || !hunt.mesh.visible) {
+            if (hunt.mesh.position.distanceTo(position)<2.6) scare?.(x,y,z,2.4);
+            animal.hunting=null;
+          }
+        }
+      }
       if (animal.mode==='display' && animal.rest<=0 && animal.attention) backAway(animal,animal.attention,others);
       const piece=animal.piece;
       if (piece) {
@@ -585,6 +622,14 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
       }
       animal.time+=delta*(.49+Math.min(1.7,animal.pace)*1.08);
       animal.alarm=Math.max(0,(animal.alarm ?? 0)-delta);
+      if (mark && !profile.swim && !profile.hop && position.y-floorAt(position.x,position.z)<GROUND+.12) {
+        const furrow=FURROWERS.has(animal.id);
+        animal.markFrom??=position.clone();
+        if (animal.markFrom.distanceTo(position)>(furrow ? .11 : .17)*animal.size) {
+          mark(position.x,position.z,animal.bearing,furrow ? 'furrow' : 'print',animal.size*(furrow ? 1.2 : 1));
+          animal.markFrom.copy(position);
+        }
+      }
       pose(animal.time+animal.phase,day,animal.bite>0 || (profile.hop&&Boolean(animal.piece)),animal.mode,
         Math.min(1,animal.pace/animal.speed),animal.alarm>0);
     }

@@ -196,6 +196,18 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
         }
         fauna.setPixelScale?.(canvas.height * 2.4);
         fauna.update(elapsed, delta, day, glow);
+        // Where the paludarium's animals break the water: swimmers whose backs reach the surface, waders' steps.
+        if (rain?.ring && settings.environment === 'paludarium') {
+          for (const a of fauna.actors) {
+            if (!a.visible || !a.renderPosition || (a.velocity ?? 0) < .04 || elapsed < (a.rippleAt ?? 0)) continue;
+            const { x, y, z } = a.renderPosition;
+            const wading = a.info.movement === 'wade' && y < HABITAT_WATER_LEVEL - .02;
+            const surfacing = a.swims && Math.abs(y + a.maxY - HABITAT_WATER_LEVEL) < .1;
+            if (!wading && !surfacing) continue;
+            rain.ring(x, z, (wading ? .18 : .26) * a.scale);
+            a.rippleAt = elapsed + (wading ? .55 : 1.2) + (a.phase ?? 0) * .1;
+          }
+        }
         drawFood?.();
         lightEmitters(delta,glow);
         colonyLights(delta,glow);

@@ -217,9 +217,10 @@ function wingedInsectRig(model, root, spec, moth) {
     const hinge = group(thorax, side * .01, .012, 0);
     const fore = group(hinge, 0, 0, 0);
     mesh(fore, 'ball', c.fore, [side * .095, 0, .03], [.1, .006, .072 * narrow]).rotation.y = side * .35;
-    mesh(fore, 'ball', c.band, [side * .108, .002, .042], [.055, .0064, .027 * narrow]).rotation.y = side * .35;
-    mesh(fore, 'ball', c.edge, [side * .16, .001, .06], [.04, .0062, .022 * narrow]).rotation.y = side * .3;
-    mesh(fore, 'ball', c.dots, [side * .165, .004, .064], [.011, .006, .01], spec.glow ? 'glow' : undefined);
+    // Moths have no band or dots of their own: their spot colour stands in.
+    mesh(fore, 'ball', c.band ?? c.spot ?? c.fore, [side * .108, .002, .042], [.055, .0064, .027 * narrow]).rotation.y = side * .35;
+    mesh(fore, 'ball', c.edge ?? c.fore, [side * .16, .001, .06], [.04, .0062, .022 * narrow]).rotation.y = side * .3;
+    mesh(fore, 'ball', c.dots ?? c.spot ?? c.edge ?? c.fore, [side * .165, .004, .064], [.011, .006, .01], spec.glow ? 'glow' : undefined);
     const hind = group(hinge, 0, 0, 0);
     mesh(hind, 'ball', c.hind, [side * .072, -.002, -.045], [.078, .006, .066 * narrow]).rotation.y = -side * .25;
     if (moth) mesh(hind, 'ball', c.spot, [side * .08, .002, -.045], [.018, .007, .018], spec.glow ? 'glow' : undefined);

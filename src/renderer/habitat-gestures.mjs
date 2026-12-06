@@ -65,6 +65,13 @@ export function stepGesture(a, time, delta, { night = 0, rain = 0 } = {}) {
     a.strikePending = false;
     gesture = a.gesture = { name: 'strike', kind: GESTURE_KINDS.strike, start: time, length: GESTURE_LENGTHS.strike, hold: 1 };
   }
+  // A display to a companion of the same species starts as soon as the animal is at rest.
+  if (!gesture && resting && a.socialPending) {
+    a.socialPending = false;
+    const name = choices[0];
+    gesture = a.gesture = { name, kind: GESTURE_KINDS[name], start: time, length: GESTURE_LENGTHS[name], hold: 0 };
+    a.gestureCount += 1;
+  }
   if (!gesture && resting && time >= a.nextGesture) {
     const name = choices[Math.floor(hash(seed + 2) * choices.length) % choices.length];
     gesture = a.gesture = { name, kind: GESTURE_KINDS[name], start: time, length: GESTURE_LENGTHS[name], hold: 0 };

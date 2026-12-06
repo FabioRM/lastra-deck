@@ -81,7 +81,7 @@ function surface(resources, style, uniforms,textures) {
   material.onBeforeCompile=(shader)=>{
     Object.assign(shader.uniforms,uniforms);
     if(photo) shader.uniforms.landSurface={value:photo};
-    shader.vertexShader='attribute vec4 habitatStem; uniform vec4 habitatContacts[6]; varying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatTime,habitatWind;\n'+shader.vertexShader.replace(
+    shader.vertexShader='attribute vec4 habitatStem; uniform vec4 habitatContacts[12]; varying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatTime,habitatWind;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>', `#include <begin_vertex>
       vec4 rooted=vec4(position,1.);
       #ifdef USE_INSTANCING
@@ -98,7 +98,7 @@ function surface(resources, style, uniforms,textures) {
         float bend=h*h/(1.+h)*habitatStem.w*habitatWind;
         vec3 drift=vec3(.76,.0,.31)*bend*gust*(.70+.30*sin(front-h*.65));
         vec3 rootWorld=(modelMatrix*vec4(habitatStem.xyz,1.)).xyz;
-        for(int i=0;i<6;i++) {
+        for(int i=0;i<12;i++) {
           vec3 away=rootWorld-habitatContacts[i].xyz;
           // A swimmer brushing the upper leaves can be far above the root.
           away.y+=clamp(-away.y,0.,h);
