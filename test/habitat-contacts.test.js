@@ -61,3 +61,38 @@ test('terrarium residents keep out of the rocks and out of one another', async (
   assert.ok(inRock / samples < .015, `inside a rock ${(100 * inRock / samples).toFixed(2)} % of the time`);
   assert.ok(merged / samples < .07, `merged with another resident ${(100 * merged / samples).toFixed(2)} % of the time`);
 });
+
+// The terrarium and the alien planet have a deep floor: residents spread over it and never leave it.
+test('terrarium and alien residents use their deeper floor and stay on it', async (t) => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { aquariumResources, seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
+  const { makeHabitatScenery } = await import('../src/renderer/habitat-scenery.mjs');
+  const { makeHabitatFauna } = await import('../src/renderer/habitat-fauna.mjs');
+  const { habitatBack } = await import('../src/renderer/habitat-locomotion.mjs');
+  const visibleWidth = (z) => (17.5 - z) * Math.tan(Math.PI / 10) * (2560 / 720);
+  for (const habitat of ['terrarium', 'alien', 'vivarium']) {
+    let value = normalizeAquarium({ environment: habitat });
+    value = normalizeAquarium({ ...value, habitats: { ...value.habitats, [habitat]: { ...value.habitats[habitat], plantsOnly: false } } });
+    const settings = { ...value, ...activeHabitat(value) };
+    const scene = new THREE.Scene(), resources = aquariumResources();
+    t.after(() => { scene.traverse((node) => { if (node.isInstancedMesh) node.dispose(); }); resources.dispose(); });
+    const scenery = makeHabitatScenery(scene, resources, { ...settings, plantDensity: settings.plants, rockDensity: settings.rocks }, visibleWidth);
+    const fauna = makeHabitatFauna({ scene, resources, habitat, stock: settings.stock, species: SPECIES[habitat],
+      width: visibleWidth(0), floorAt: scenery.floorAt, visibleWidth, decorations: scenery.nodes,
+      staticObstacles: scenery.staticObstacles, smart: () => true, random: seededRandom(settings.seed ^ 82717), quality: 'eco' });
+    const back = habitatBack(habitat);
+    let deep = 0, samples = 0;
+    for (let i = 1; i <= 30 * 30; i++) {
+      fauna.update(i / 30, 1 / 30, .68, .3);
+      if (i % 10) continue;
+      for (const a of fauna.actors) {
+        if (!a.visible) continue;
+        samples++;
+        assert.ok(a.z >= back - .05 && a.z <= 6.85, `${habitat} ${a.info.id} at z ${a.z.toFixed(2)}`);
+        if (a.z < -11) deep++;
+      }
+    }
+    if (back < -10) assert.ok(deep / samples > .07, `${habitat}: ${(100 * deep / samples).toFixed(1)} % behind z -11`);
+    else assert.equal(back, -10);
+  }
+});

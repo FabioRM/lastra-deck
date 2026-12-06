@@ -1573,6 +1573,7 @@ function savedHabitatState() {
   return { saved: aquarium.saved.map(({ id, name, environment }) => ({ id, name, environment })),
     current: matchSavedHabitat(aquarium.current, aquarium.saved)?.id ?? null };
 }
+/** @type {(id: string, show?: boolean) => unknown} */
 let recallSavedHabitat = () => { throw new Error('Lastra is still starting.'); };
 
 function registerIpc() {

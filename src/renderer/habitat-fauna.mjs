@@ -1,7 +1,7 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { makeHabitatAnimalGeometry } from './habitat-animal-geometry.mjs';
 import { shadeAnimalSurface } from './habitat-animal-surface.mjs';
-import { bodyFootprint, habitatLocomotion } from './habitat-locomotion.mjs';
+import { bodyFootprint, habitatBack, habitatLocomotion } from './habitat-locomotion.mjs';
 import { habitatSupports } from './habitat-supports.mjs';
 import { makeContactShadows } from './habitat-contact-shadows.mjs';
 import { fannedFold, GESTURE_GLSL, GESTURE_KINDS, stepGesture } from './habitat-gestures.mjs';
@@ -222,7 +222,8 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
     mesh.frustumCulled=false;
     scene.add(mesh); batches.push({mesh,beats,actions,idle});
     for(let i=0;i<n;i++) {
-      const z=THREE.MathUtils.lerp(-8.3,6.0,random());
+      // Half start in front of the middle of the floor and half behind it, however deep the floor runs.
+      const depth=random(), z=depth<.5 ? THREE.MathUtils.lerp(habitatBack(habitat)+1.7,-1.15,depth*2) : THREE.MathUtils.lerp(-1.15,6.0,depth*2-1);
       const x=(territories[actors.length]*2-1)*visibleWidth(z)*.89;
       const bank=random()<.51?1:-1, heading=random()*Math.PI*2, scale=info.size*(.90+.18*random());
       const style=animationStyles[info.form] ?? 0;

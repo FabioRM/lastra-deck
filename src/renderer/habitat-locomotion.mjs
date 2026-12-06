@@ -108,8 +108,16 @@ export function bodyFootprint(geometry) {
   return {x:Math.max(-min.x,max.x),z:Math.max(-min.z,max.z),minY:min.y,maxY:max.y,reach:Math.sqrt(reach),parts};
 }
 
+// The back limit of the animals' floor: deeper in the terrarium and on the alien planet, whose scenery
+// runs on behind the usual -10, so their residents have more room.
+export function habitatBack(habitat) {
+  return habitat==='terrarium' || habitat==='alien' ? -16 : -10;
+}
+
 export function habitatLocomotion({actors,random,width,visibleWidth,habitat,channelZ,waterLevel,floorAt,decorations,staticObstacles,onContact,foodRandom,ecology,supports=[],smart=()=>false}) {
   const wet=habitat==='paludarium' && typeof channelZ==='function';
+  // How far back the animals may go. The terrarium and the alien planet have a deep floor.
+  const back=habitatBack(habitat);
   const scenery=sceneryIndex(staticObstacles,decorations),population=populationIndex();
   const from=new THREE.Vector3(),to=new THREE.Vector3(),where=new THREE.Vector2();
   const neighbors=[],spawnNeighbors=[],sensed=[];
@@ -122,7 +130,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
   const mouth=new THREE.Vector3();
 
   function lane(actor,x,z) {
-    if(!wet || actor.flies) return clamp(z,-10,6.8);
+    if(!wet || actor.flies) return clamp(z,back,6.8);
     const channel=channelZ(x),distance=z-channel;
     if(actor.amphibious) return channel+clamp(distance,-4.75,4.75);
     if(actor.swims) return channel+clamp(distance,-2.36,2.36);
@@ -138,7 +146,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     // Resolve both during placement so the first simulation frame never snaps sideways.
     // Destinations keep a little way off the front and back of the habitat, so animals do not end up
     // turning against those limits.
-    if(!wet || actor.flies) z=clamp(z,-9.4,6.2);
+    if(!wet || actor.flies) z=clamp(z,back+.6,6.2);
     for(let i=0;i<3;i++) {
       z=lane(actor,x,z);
       const limit=visibleWidth(z)*.94;
@@ -223,7 +231,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
         // Uniform samples *inside* the available habitat. Merely clamping a large
         // outward spiral packs swimmers on the two banks of the same narrow channel.
         const u=(i*.618034+a.phase/TAU)%1,v=(i*.754878+a.depth)%1;
-        candidateZ=lerp(-10,6.8,v);
+        candidateZ=lerp(back,6.8,v);
         candidateX=(u*2-1)*visibleWidth(candidateZ)*.94;
         if(wet && !a.flies) {
           const center=channelZ(candidateX);
@@ -775,7 +783,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     a.planIn=0; a.course=a.heading; a.hasCourse=true;
     a.fold=0;
     a.support=findHabitatSupport(a,supports,habitat,p=>{
-      if(a.flies && (p.z< -10 || p.z>6.8 || Math.abs(p.x)>visibleWidth(p.z)*.94)) return false;
+      if(a.flies && (p.z<back || p.z>6.8 || Math.abs(p.x)>visibleWidth(p.z)*.94)) return false;
       population.near(p.x,p.z,a.radius+largest+.4,a,spawnNeighbors);
       return !spawnNeighbors.some(b=>intersects(a,p.x,p.z,p.y-a.sole,a.heading,b,.16));
     },waterLevel);
@@ -900,7 +908,10 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
         else {
           const end=route.points[8],start=route.points[0];
           const along=(intruder.x-a.x)*(end.x-start.x)+(intruder.z-a.z)*(end.z-start.z);
-          a.supportDirection=along>0?-1:1;
+          // Already at the end that lies away from the intruder: there is nowhere further to go, so it
+          // carries on as it was instead of turning back and forth at the end of the branch.
+          const away=along>0?-1:1;
+          if(!(away<0 && a.supportT<.16) && !(away>0 && a.supportT>.84)) a.supportDirection=away;
         }
         a.supportWait=0;
       }
@@ -1190,8 +1201,8 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       population.place(a);
     }
     // Pressed against the front or back of the habitat, it eases off that limit, where steering cannot work.
-    if((!wet || a.flies) && !a.onSupport && (a.z>6.55 || a.z<-9.75)) {
-      const target=a.z>6.55 ? 6.45 : -9.65;
+    if((!wet || a.flies) && !a.onSupport && (a.z>6.55 || a.z<back+.25)) {
+      const target=a.z>6.55 ? 6.45 : back+.35;
       a.z+=clamp(target-a.z,-Math.max(.03,a.gait[0]*.5)*dt,Math.max(.03,a.gait[0]*.5)*dt);
       population.place(a);
     }

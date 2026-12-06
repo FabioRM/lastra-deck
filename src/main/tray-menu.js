@@ -64,11 +64,13 @@ const TEMPORARY_GRANT_SETS = freezeSets([
  * @property {{ label: string, enabled: boolean, click?: () => void } | null} [update] Update item from updater.js, or null.
  * @property {any} win The deck window, or null.
  * @property {AgentServices | null} agent
+ * @property {{ saved: { id: string, name: string, environment: string }[], current: string | null } | null} [habitats]
+ *   Saved habitats and the one shown now, or null before the habitat settings are read.
  */
 
 /**
  * @typedef {object} TrayActions
- * @property {() => void} openEditor
+ * @property {(section?: string) => void} openEditor
  * @property {(where: string) => void} showInfo
  * @property {(source: string, intervalMs: number) => void} setMonitoringInterval
  * @property {() => any[]} organizationItems
@@ -83,6 +85,7 @@ const TEMPORARY_GRANT_SETS = freezeSets([
  * @property {() => void} revealDesktop
  * @property {(force?: boolean) => void} refreshPage
  * @property {() => void} quit
+ * @property {(id: string) => void} recallHabitat Shows a saved habitat on the deck.
  */
 
 /**
