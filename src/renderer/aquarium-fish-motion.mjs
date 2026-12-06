@@ -1397,11 +1397,12 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
   function draw(delta, day) {
     if(revision!==obstacles?.revision) {
       revision=obstacles.revision;
+      // A decoration set down on a fish in the editor: the fish swims on out of it, keeping its pace,
+      // instead of jumping to a free spot and starting again from a standstill.
       for(const fish of actors) {
-        if(fish.mesh.visible && clearContact(fish.contact,fish.contact.center)) continue;
+        if(!fish.mesh.visible || clearContact(fish.contact,fish.contact.center)) continue;
         releaseFood(fish);
-        placeNearby(fish);
-        fish.velocity.set(0,0,0);
+        fish.ghostUntil=Math.max(fish.ghostUntil,time+1.4);
         fish.checkpointAge=0; fish.reroute=0;
       }
     }

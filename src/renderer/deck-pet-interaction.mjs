@@ -233,22 +233,55 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
   const CELL = .11;
   let obstacles = [];
 
-  function setObstacles(list = []) {
-    obstacles = list.filter((box) => [box.minX, box.maxX, box.minZ, box.maxZ].every(Number.isFinite));
+  // `list` holds the scenery's bounding boxes, used to pick spots beside it; `shape` its real outline,
+  // used to plan routes.
+  let outlineBoxes = [];
+  function setObstacles(list = [], shape = list) {
+    const finite = (box) => [box.minX, box.maxX, box.minZ, box.maxZ].every(Number.isFinite);
+    obstacles = list.filter(finite);
+    outlineBoxes = shape.filter(finite);
+    occupancy.clear();
   }
+  // Where the scenery stands, inflated by the pet's clearance, on the planning grid: computed once per
+  // clearance, size and flight, so that the real outlines of arches, bridges and buildings (many small
+  // pieces) cost no more to plan around than a few boxes.
+  const occupancy = new Map();
+  function occupied(room) {
+    const key = `${room}/${flying ? 1 : 0}/${layout.rx}/${layout.rz}`;
+    let grid = occupancy.get(key);
+    if (grid) return grid;
+    const minX = -layout.rx - CELL, minZ = -layout.rz - CELL;
+    const columns = Math.ceil((layout.rx * 2 + CELL * 2) / CELL) + 1, rows = Math.ceil((layout.rz * 2 + CELL * 2) / CELL) + 1;
+    const cells = new Uint8Array(columns * rows), clearance = PET_RADIUS * room;
+    for (const box of outlineBoxes) {
+      if (flying && box.maxY < .55) continue;
+      const fromX = Math.max(0, Math.floor((box.minX - clearance - minX) / CELL)), toX = Math.min(columns - 1, Math.ceil((box.maxX + clearance - minX) / CELL));
+      const fromZ = Math.max(0, Math.floor((box.minZ - clearance - minZ) / CELL)), toZ = Math.min(rows - 1, Math.ceil((box.maxZ + clearance - minZ) / CELL));
+      for (let row = fromZ; row <= toZ; row++) {
+        for (let column = fromX; column <= toX; column++) {
+          const px = minX + column * CELL, pz = minZ + row * CELL;
+          const dx = Math.max(box.minX - px, 0, px - box.maxX), dz = Math.max(box.minZ - pz, 0, pz - box.maxZ);
+          if (dx * dx + dz * dz < clearance * clearance) cells[row * columns + column] = 1;
+        }
+      }
+    }
+    grid = { minX, minZ, columns, rows, cells };
+    occupancy.set(key, grid);
+    return grid;
+  }
+  // The pet may walk over its bed only when it is getting on or off it.
+  const onBed = () => bed && Number.isFinite(bed.x) && Math.hypot(x - bed.x, z - bed.z) < Math.max(.5, (bed.width ?? .3) * .7);
 
   // `room` scales the clearance; a tight spot is retried with less room before giving up.
   function blocked(px, pz, target, room = 1) {
     const safe = safePoint({ x: px, z: pz });
     if (Math.abs(safe.x - px) > 1e-6 || Math.abs(safe.z - pz) > 1e-6) return true;
     const clearance = PET_RADIUS * room;
-    for (const box of obstacles) {
-      if (flying && box.maxY < .55) continue;
-      const dx = Math.max(box.minX - px, 0, px - box.maxX), dz = Math.max(box.minZ - pz, 0, pz - box.maxZ);
-      if (dx * dx + dz * dz < clearance * clearance) return true;
-    }
+    const grid = occupied(room);
+    const column = Math.round((px - grid.minX) / CELL), row = Math.round((pz - grid.minZ) / CELL);
+    if (column >= 0 && row >= 0 && column < grid.columns && row < grid.rows && grid.cells[row * grid.columns + column]) return true;
     for (const feature of features) {
-      if (feature === target || feature === bed || !Number.isFinite(feature.x) || !Number.isFinite(feature.z)) continue;
+      if (feature === target || (feature === bed && onBed()) || !Number.isFinite(feature.x) || !Number.isFinite(feature.z)) continue;
       if (flying && feature.height < .55) continue;
       const radius = Math.max(.2, (feature.width ?? .3) * .55) + clearance * .8;
       if (Math.hypot(px - feature.x, pz - feature.z) < radius) return true;
@@ -270,12 +303,13 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
       const route = routeWith(from, goal, target, room);
       if (route) return route;
     }
-    return [from, goal];
+    // No way all the way there: walk as close as the scenery allows instead of straight through it.
+    return routeWith(from, goal, target, .5, true) ?? [from, goal];
   }
 
-  function routeWith(from, goal, target, room) {
+  function routeWith(from, goal, target, room, nearest = false) {
     if (clearLine(from, goal, target, room)) return [from, goal];
-    const minX = -layout.rx, minZ = -.4;
+    const minX = -layout.rx, minZ = BACK();
     const columns = Math.ceil(layout.rx * 2 / CELL) + 1, rows = Math.ceil((layout.rz * .8 - minZ) / CELL) + 1;
     const cellOf = ({ x: px, z: pz }) => [THREE.MathUtils.clamp(Math.round((px - minX) / CELL), 0, columns - 1),
       THREE.MathUtils.clamp(Math.round((pz - minZ) / CELL), 0, rows - 1)];
@@ -294,6 +328,7 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     const open = [startIndex];
     cost[startIndex] = 0;
     const estimate = (index) => Math.hypot(index % columns - gx, Math.floor(index / columns) - gz);
+    let closest = startIndex, closestLeft = estimate(startIndex);
     while (open.length) {
       let best = 0;
       for (let i = 1; i < open.length; i++) {
@@ -303,6 +338,8 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
       open[best] = open[open.length - 1];
       open.pop();
       if (current === goalIndex) break;
+      const left = estimate(current);
+      if (left < closestLeft) { closestLeft = left; closest = current; }
       const cx = current % columns, cz = Math.floor(current / columns);
       for (let dz = -1; dz <= 1; dz++) {
         for (let dx = -1; dx <= 1; dx++) {
@@ -319,11 +356,15 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
         }
       }
     }
-    if (previous[goalIndex] === -1) return undefined;
+    let end = goalIndex, last = goal;
+    if (previous[goalIndex] === -1) {
+      if (!nearest || closest === startIndex) return undefined;
+      end = closest; last = centre(closest);
+    }
     const cells = [];
-    for (let index = goalIndex; index !== -1 && index !== startIndex; index = previous[index]) cells.push(centre(index));
+    for (let index = end; index !== -1 && index !== startIndex; index = previous[index]) cells.push(centre(index));
     cells.reverse();
-    const raw = [from, ...cells.slice(0, -1), goal];
+    const raw = [from, ...cells.slice(0, -1), last];
     // Pull the route taut, keeping only the corners it really needs.
     const taut = [raw[0]];
     let anchor = 0;
@@ -375,8 +416,10 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, dx: b.x - a.x, dz: b.z - a.z };
   }
 
+  // The pet may go to the back of the island too, not only the front half.
+  function BACK() { return -layout.rz * .55; }
   function safePoint(point) {
-    const safeZ = THREE.MathUtils.clamp(point.z, -.38, layout.rz * .80);
+    const safeZ = THREE.MathUtils.clamp(point.z, BACK() + .02, layout.rz * .80);
     const edge = layout.rx * Math.sqrt(1 - (safeZ / layout.rz) ** 2) - .49;
     return { x: THREE.MathUtils.clamp(point.x, -edge, edge), z: safeZ };
   }
@@ -384,14 +427,17 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
   // `via` lists waypoints to pass on the way, joined into one continuous route; `fast` makes it a run.
   function walk(point, time, motion, { marker: mark = false, needs, fast = false, via = [], ...arrival } = {}) {
     const target = arrival.feature;
-    const to = arrival.feature === bed ? safePoint(point) : reachable(safePoint(point), target);
+    let to = arrival.feature === bed ? safePoint(point) : reachable(safePoint(point), target);
     const from = { x, z };
     const route = [from];
     let leg = from;
     for (const stop of [...via.map((waypoint) => reachable(safePoint(waypoint))), to]) {
       route.push(...plan(leg, stop, target).slice(1));
-      leg = stop;
+      leg = route[route.length - 1];
     }
+    // When the scenery leaves no way all the way there, it stops where the route ends instead of
+    // being set down at the destination.
+    to = route[route.length - 1];
     const lengths = [0];
     for (let i = 1; i < route.length; i++) lengths.push(lengths[i - 1] + Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z));
     const distance = lengths[lengths.length - 1];

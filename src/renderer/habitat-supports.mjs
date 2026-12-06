@@ -38,14 +38,36 @@ export function habitatSupports(meshes, visibleWidth, floorAt) {
   return paths;
 }
 
+// The supports offered by the furniture: rebuilt when a piece moves in the editor.
+export function furnitureSupports(nodes,visibleWidth,floorAt) {
+  const meshes=[];
+  for(const node of nodes) node.traverse(part=>{ if(part.isInstancedMesh && part.userData.walkable) meshes.push(part); });
+  return habitatSupports(meshes,visibleWidth,floorAt).map(path=>({...path,furniture:true}));
+}
+
 const climbers=new Set(['dayGecko','crestedGecko','leafGecko','electricGecko','greenAnole','treeSnail',
   'treeBoa','greenPython','tokay','greenIguana','eyelashViper','pinkToe','leafInsect','twigInsect']);
 
+// Whether an animal sits on supports at all: perching birds, rock-sitting reptiles and frogs, climbers.
+export function usesSupports(actor,habitat) {
+  const {form,id}=actor.info;
+  return actor.info.group==='birds' && form!=='wader' && form!=='hummingbird' && actor.info.movement!=='hop'
+    || habitat==='alien' && actor.info.group==='alienFliers'
+    || habitat==='paludarium' && actor.info.movement!=='swim' && !['hover','flutter','soar'].includes(actor.info.movement)
+    || habitat==='terrarium' && ['agama','gecko','iguana','tortoise'].includes(form)
+    || form==='chameleon' || form==='monkey' || climbers.has(id);
+}
+
 export function findHabitatSupport(actor,paths,habitat,available,waterLevel=.38) {
   const {form,id}=actor.info;
-  const canPerch=actor.info.group==='birds' && form!=='wader' && form!=='hummingbird';
+  // Sails, orbs and petals settle on the alien spires, rings and trees as birds do on a branch.
+  const alienFlier=habitat==='alien' && actor.info.group==='alienFliers';
+  const canPerch=actor.info.group==='birds' && form!=='wader' && form!=='hummingbird' && actor.info.movement!=='hop' || alienFlier;
   const frog=habitat==='paludarium' && form==='frog';
-  const onRock=frog || habitat==='terrarium' && ['agama','gecko','iguana','tortoise'].includes(form);
+  // On the paludarium's stony bank every land animal climbs the stones: crabs and salamanders clamber
+  // over them, herons and water dragons stand on them, as they do in the wild.
+  const shore=habitat==='paludarium' && actor.info.movement!=='swim' && !['hover','flutter','soar'].includes(actor.info.movement);
+  const onRock=frog || shore || habitat==='terrarium' && ['agama','gecko','iguana','tortoise'].includes(form);
   const onWood=form==='chameleon' || form==='monkey' || climbers.has(id);
   // Every individual may use a support; each support still takes one animal at a time.
   if(!(canPerch || onRock || onWood)) return null;
@@ -55,7 +77,7 @@ export function findHabitatSupport(actor,paths,habitat,available,waterLevel=.38)
       path.length<Math.max(.8,actor.halfX*(canPerch?.72:1.55))) continue;
     if(frog && path.points.some(p=>p.y<waterLevel+.06)) continue;
     // Birds perch on rock in the desert and by the water (kingfisher, wagtail), on wood elsewhere.
-    if(canPerch && path.kind==='rock' && habitat!=='terrarium' && habitat!=='paludarium') continue;
+    if(canPerch && path.kind==='rock' && !['terrarium','paludarium','alien'].includes(habitat)) continue;
     const p=path.center, distance=Math.hypot(actor.x-p.x,actor.z-p.z);
     if(distance<nearest && available(p)) {nearest=distance;best=path;}
   }

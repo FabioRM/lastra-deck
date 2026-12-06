@@ -331,3 +331,47 @@ test('the pet walks around solid scenery and stops beside an object it is sent i
   assert.ok(clearance(stopped, rock) > .36, 'the destination moves out of the rock');
   assert.ok(Math.hypot(stopped.x - 1.65, stopped.z - .55) < 1.1, 'and stays close to where it was sent');
 });
+
+test('the pet reaches the back of the island, passes under an arch and never walks through a closed ring', async () => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { makeWorldInteraction } = await import('../src/renderer/deck-pet-interaction.mjs');
+  const { WORLDS } = await import('../src/renderer/deck-pet-worlds.mjs');
+  const group = (parent, x = 0, y = 0, z = 0) => { const child = new THREE.Object3D(); child.position.set(x, y, z); parent.add(child); return child; };
+  const model = { track: (m) => m, radial: () => ({ opacity: 0 }), group,
+    mesh(parent, shape, material, position, scale) { const child = group(parent, ...position); child.material = material; child.scale.set(...scale); return child; } };
+  const camera = new THREE.OrthographicCamera(-5, 5, 3, -3, .1, 40);
+  const sky = { bounds: new THREE.Sphere(new THREE.Vector3(0, 12, 0), .25) };
+  const wildlife = { pick: () => null, contact: () => -1 };
+  const needs = { energy: 90 };
+  const run = (world, from, to, seconds = 9) => {
+    world.walk(from, 0, false, { needs });
+    let time = 1, last = world.update(time, true, false, needs, camera, sky, wildlife), path = [last];
+    world.walk(to, time, true, { needs });
+    // Until it gets there: afterwards it goes about its own business.
+    while (time < 1 + seconds && Math.hypot(last.x - to.x, last.z - to.z) > .08) {
+      time += 1 / 30; last = world.update(time, true, false, needs, camera, sky, wildlife); path.push(last);
+    }
+    return path;
+  };
+  // The back of the island is within reach.
+  const open = makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, { rx: 4.22, rz: 2.05, scenery: 1.30 }, () => .5);
+  open.setObstacles([]);
+  let path = run(open, { x: 2.6, z: .6 }, { x: 2.6, z: -.95 });
+  assert.ok(path.some((p) => Math.hypot(p.x - 2.6, p.z + .95) < .1), 'the pet reaches the back');
+  // An arch: its bounding box spans the passage, its outline is only the two legs.
+  const arch = makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, { rx: 4.22, rz: 2.05, scenery: 1.30 }, () => .5);
+  const legs = [];
+  for (let z = -1; z <= 1.2; z += .05) for (const x of [-1.25, 1.25]) legs.push({ minX: x, maxX: x, minZ: z, maxZ: z, maxY: 1.2 });
+  arch.setObstacles([{ minX: -1.25, maxX: 1.25, minZ: -1, maxZ: 1.2, maxY: 1.6 }], legs);
+  path = run(arch, { x: 0, z: 1.55 }, { x: 0, z: -.95 });
+  assert.ok(path.every((p) => Math.abs(Math.abs(p.x) - 1.25) > .3), 'it keeps clear of the legs');
+  assert.ok(path.some((p) => Math.hypot(p.x, p.z + .95) < .1), 'and walks under the arch to the back');
+  // A ring of posts with no way in: it stops outside rather than passing between them.
+  const ring = makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, { rx: 4.22, rz: 2.05, scenery: 1.30 }, () => .5);
+  const posts = [];
+  for (let k = 0; k < 64; k++) { const a = k * Math.PI / 32; posts.push({ minX: -2 + Math.cos(a) * .9, maxX: -2 + Math.cos(a) * .9, minZ: .2 + Math.sin(a) * .9, maxZ: .2 + Math.sin(a) * .9, maxY: 1 }); }
+  ring.setObstacles(posts, posts);
+  path = run(ring, { x: 1.5, z: .4 }, { x: -2, z: .2 });
+  assert.ok(path.every((p) => Math.hypot(p.x + 2, p.z - .2) > .9 + .15), 'it never crosses the ring');
+  assert.ok(path.some((p) => Math.hypot(p.x + 2, p.z - .2) < 1.6), 'and stops close to it');
+});

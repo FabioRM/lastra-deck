@@ -203,6 +203,32 @@ function buildModel(species,quality) {
     geom.setIndex(faces); geom.computeVertexNormals();
     matrix.identity(); append(geom,ink,rig,light); geom.dispose();
   }
+  // A skin sail stretched over long spines, as on a basilisk's back and tail: the edge dips between
+  // the spine tips and the membrane pleats a little along each spine. Each ray is
+  // [x, base height, tip height, lateral offset]; the spines lean back by `lean` of their height.
+  function sail(ink,rays,rig=fixed,{spineInk=null,lean=.08,dip=.16,pleat=.012}={}) {
+    const columns=[], rows=3, vertices=[], faces=[];
+    rays.forEach(([x,base,top,z=0],i)=>{
+      columns.push([x,base,top,z,0]);
+      const next=rays[i+1];
+      if (next) columns.push([(x+next[0])/2,(base+next[1])/2,
+        (top+next[2])/2-dip*Math.min(top-base,next[2]-next[1]),(z+(next[3]??0))/2,i%2?pleat:-pleat]);
+    });
+    for (const [x,base,top,z,fold] of columns) for (let r=0;r<rows;r++) {
+      const f=r/(rows-1);
+      vertices.push(x-lean*(top-base)*f,base+(top-base)*f,z+fold*f);
+    }
+    for (let k=0;k<columns.length-1;k++) for (let r=0;r<rows-1;r++) {
+      const a=k*rows+r, b=a+rows;
+      faces.push(a,b,a+1,a+1,b,b+1);
+    }
+    const geom=new THREE.BufferGeometry();
+    geom.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+    geom.setIndex(faces); geom.computeVertexNormals();
+    matrix.identity(); append(geom,ink,rig,0); geom.dispose();
+    if (spineInk) for (const [x,base,top,z=0] of rays) if (top-base>.03)
+      segment(spineInk,[x,base,z],[x-lean*(top-base)*1.04,base+(top-base)*1.04,z],.009,true,rig);
+  }
   function eyes(x,y,z,r,rig=fixed) {
     const pupil=livery.pupil ?? (['gecko','viper','fox'].includes(form) ? 'slit' : 'round');
     r*=S.eyes;
@@ -280,15 +306,33 @@ function buildModel(species,quality) {
       if (parts.has('collar2')) oval('dark',.235*S.length,h+.066,0,.03,.15*S.neck,.188*S.neck);
     }
     if(trait==='sailback') {
-      membrane('accent',[[.46,h+.15,0],[.30,h+.53,0],[-.41,h+.45,0],[-.46,h+.10,0]],[0,h+.25,.01],fixed,.18);
-      membrane('accent',[[-.5,h+.06,0],[-.62,h+.30,0],[-.85,h+.22,0],[-.92,h+.02,0]],[-.7,h+.12,.01],[JOINT.tail,-.39,h,0,0],.12);
-      for (const s of [-1,1]) segment('accent',[hx(.48),h+.2*hs,s*.02],[hx(.38),h+.38*hs,s*.03],.03,true);
+      // A plumed basilisk: skin sails over long spines from the shoulders to the hips and along the base
+      // of the tail, a tall lobed crest at the back of the head with a small one in front of it, and a
+      // low row of spines on the nape. All are the colour of the skin, and none of them glows.
+      const back=[];
+      for(let j=0;j<=10;j++) {
+        const u=j/10;
+        back.push([(.19-.53*u)*S.length,h+.13,h+.17+.34*S.sail*Math.sin(Math.PI*u)**.7*(1-.2*u)]);
+      }
+      sail('skin',back,fixed,{spineInk:'dark'});
+      const root=-.39*S.length, tail=[];
+      for(let j=0;j<=8;j++) {
+        const t=.4*j/8, top=h-.11*t+(.007+(1-t)**.81*.092)*S.tailGirth;
+        tail.push([root+.03-t*.78*S.tail,top-.025,top+.22*S.sail*Math.sin(Math.PI*j/8)**.6*(1-.35*j/8),.072*Math.sin(t*4.3)]);
+      }
+      sail('skin',tail,[JOINT.tail,root,h,0,0],{spineInk:'dark'});
+      sail('skin',[[hx(.50),h+.21*hs,h+.24*hs],[hx(.47),h+.21*hs,h+.31*hs],[hx(.44),h+.21*hs,h+.38*hs],[hx(.41),h+.20*hs,h+.43*hs],
+        [hx(.38),h+.18*hs,h+.45*hs],[hx(.355),h+.16*hs,h+.39*hs],[hx(.335),h+.15*hs,h+.24*hs],[hx(.32),h+.14*hs,h+.14*hs]],
+        fixed,{lean:.35,dip:.04,pleat:.006});
+      sail('skin',[[hx(.60),h+.12*hs,h+.13*hs],[hx(.57),h+.15*hs,h+.22*hs],[hx(.545),h+.16*hs,h+.24*hs],
+        [hx(.52),h+.17*hs,h+.19*hs]],fixed,{lean:.2,dip:.05,pleat:0});
+      spines('skin',[.21*S.length,h+.14,0],[hx(.33),h+.14,0],4,.07,.018,.02);
     }
     if(trait==='armor') for(let j=0;j<7;j++) for(const s of [-1,1]) {
       const x=(-.40+j*.12)*S.length;
       segment('shell',[x,h+.13,s*.08],[x-.048,h+.211,s*.12],.052,true);
     }
-    if(crest) spines('accent',[-.49*S.length,h+.1,0],[hx(.45),h+.16*hs,0],Math.round(9*S.length),(.17+.06)*S.crest,.062,.06,fixed,.19);
+    if(crest && trait!=='sailback') spines('accent',[-.49*S.length,h+.1,0],[hx(.45),h+.16*hs,0],Math.round(9*S.length),(.17+.06)*S.crest,.062,.06,fixed,.19);
     if(parts.has('beard')) for(let j=0;j<7;j++) {
       const a=(j/6-.5)*2.1;
       segment('shell',[hx(.47),h-.03,Math.sin(a)*.12*hs],[hx(.45),h-.11,Math.sin(a)*.2*hs],.026,true);

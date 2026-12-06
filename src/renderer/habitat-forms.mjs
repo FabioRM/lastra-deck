@@ -391,13 +391,14 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
       }
       // Every rock an animal could be seen walking through is solid, chips and flat slates included:
       // anything at least about 10 cm tall and 12 cm across. Only gravel and leaf litter stay underfoot.
-      const solid=Boolean(obstacles && (
-        ['stone','scanned','cactus'].includes(style) && !['crown','petal'].includes(shape) &&
+      // Firm pieces are also what animals stand, climb and perch on, in the furniture the user adds too.
+      const firm=['stone','scanned','cactus'].includes(style) && !['crown','petal'].includes(shape) &&
           Math.min(sx,sz)*scale>.12 && sy*scale>.10 ||
         style==='gem' && shape==='crystal' && Math.min(sx,sz)*scale>.09 && sy*scale>.2 ||
-        style==='wood' && Math.min(sx,sz)*scale>.11 && sy*scale>.64));
-      const id=shape+'/'+style+'/'+solid+'/'+Boolean(flexibility);
-      if (!groups.has(id)) groups.set(id,{shape,style,parts:[],solid});
+        style==='wood' && Math.min(sx,sz)*scale>.11 && sy*scale>.64;
+      const solid=Boolean(obstacles && firm);
+      const id=shape+'/'+style+'/'+solid+'/'+firm+'/'+Boolean(flexibility);
+      if (!groups.has(id)) groups.set(id,{shape,style,parts:[],solid,firm});
       part.position.set(x,y,z);
       part.scale.set(sx,sy,sz);
       if (rx?.isQuaternion) part.quaternion.copy(rx);
@@ -435,15 +436,15 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
       },
       finish() {
         const tint=new THREE.Color();
-        for (const {shape,style,parts,solid} of groups.values()) {
+        for (const {shape,style,parts,solid,firm} of groups.values()) {
           if (!geometries.has(shape)) geometries.set(shape,
             shape==='scan' && textures.boulderGeometry ? textures.boulderGeometry : resources.keep(shapes[shape]()));
           const stem=parts[0][2] ? new THREE.InstancedBufferAttribute(new Float32Array(parts.flatMap(p=>p[2])),4) : null;
           const geometry=withStem(geometries.get(shape),stem);
           const mesh=new THREE.InstancedMesh(geometry,getMaterial(style),parts.length);
           mesh.name=shape+'/'+style;
-          if (solid && style==='wood') mesh.userData.walkable='wood';
-          if (solid && (style==='stone' || style==='scanned')) mesh.userData.walkable='rock';
+          if (firm && style==='wood') mesh.userData.walkable='wood';
+          if (firm && (style==='stone' || style==='scanned')) mesh.userData.walkable='rock';
           if (shape==='spray' || shape==='epiphyte') {
             if (!geometries.has('bareSpray')) geometries.set('bareSpray',resources.keep(bladeGeometry('fern')));
             sprays.push({mesh,photo:geometry,bare:withStem(geometries.get('bareSpray'),stem)});

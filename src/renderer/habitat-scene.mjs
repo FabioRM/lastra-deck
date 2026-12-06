@@ -13,6 +13,7 @@ import { movingHabitatLights } from './habitat-local-light.mjs';
 import { habitatShadows } from './habitat-shadows.mjs';
 import { habitatSkylight } from './habitat-skylight.mjs';
 import { makeHabitatRain, showerLevel } from './habitat-rain.mjs';
+import { habitatDiagnostics } from './habitat-diagnostics.mjs';
 
 const DAYLIGHT = { neutral: '#fff2db', warm: '#ffc88a', blue: '#c4e7ff' };
 // Sky fill and light bounced off the substrate differ between open ground and the forest floor.
@@ -31,7 +32,9 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
   const resources = aquariumResources();
   const scene = new THREE.Scene();
   let renderer, sun, texturesControl;
+  let diagnostics;
   function dispose() {
+    diagnostics?.dispose();
     texturesControl?.dispose();
     scene.traverse((node) => { if (node.isInstancedMesh) node.dispose(); });
     resources.dispose();
@@ -123,6 +126,13 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
 
     return {
       ratio, ...placement, dispose,
+      // The development layer of tracks and states (Ctrl+Shift+D in the `npm run dev` window).
+      setDiagnostics(on) {
+        if (!fauna.stateOf) return false;
+        diagnostics ??= habitatDiagnostics(scene, fauna, scenery.floorAt);
+        diagnostics.set(on);
+        return diagnostics.enabled;
+      },
       setTextures(enabled) {
         fauna.setTextures?.(enabled);
         return texturesControl.setEnabled(enabled);
@@ -212,6 +222,7 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
         }
         fauna.setPixelScale?.(canvas.height * 2.4);
         fauna.update(elapsed, delta, day, glow);
+        diagnostics?.update(elapsed);
         // Where the paludarium's animals break the water: swimmers whose backs reach the surface, waders' steps.
         if (rain?.ring && settings.environment === 'paludarium') {
           for (const a of fauna.actors) {

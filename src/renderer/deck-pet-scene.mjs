@@ -290,6 +290,46 @@ function footprints(root) {
   return result;
 }
 
+// For the pet's routes, a large piece (an arch, a bridge, a building, a long fence) gives its real
+// outline rather than its bounding box, which would close the passages under and between its parts:
+// points sampled along its triangles' edges at the heights that matter.
+function outline(root) {
+  root.updateWorldMatrix(true, true);
+  const box = new THREE.Box3(), a = new THREE.Vector3(), b = new THREE.Vector3(), point = new THREE.Vector3();
+  const result = [];
+  root.traverse((node) => {
+    if (!node.isMesh || node.material?.transparent) return;
+    box.setFromObject(node, true);
+    if (box.isEmpty() || box.max.y < .14 || box.min.y > 1.25 || box.max.y - Math.max(0, box.min.y) < .08) return;
+    const width = box.max.x - box.min.x, depth = box.max.z - box.min.z;
+    if (Math.max(width, depth) < .06 || width * depth > 5) return;
+    const wood = ['wood', 'planks'].includes(node.material?.userData?.habitatFinish);
+    if (width * depth < .3 && Math.max(width, depth) < 1 || node.isInstancedMesh) {
+      result.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, maxY: box.max.y, wood });
+      return;
+    }
+    const positions = node.geometry.attributes.position, index = node.geometry.index;
+    const corner = (i, out) => out.fromBufferAttribute(positions, index ? index.getX(i) : i).applyMatrix4(node.matrixWorld);
+    const seen = new Set();
+    const count = index ? index.count : positions.count;
+    for (let i = 0; i + 2 < count; i += 3) {
+      for (let edge = 0; edge < 3; edge++) {
+        corner(i + edge, a); corner(i + (edge + 1) % 3, b);
+        const steps = Math.max(1, Math.ceil(a.distanceTo(b) / .07));
+        for (let k = 0; k <= steps; k++) {
+          point.lerpVectors(a, b, k / steps);
+          if (point.y < .14 || point.y > 1.25) continue;
+          const key = Math.round(point.x / .05) * 4096 + Math.round(point.z / .05);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          result.push({ minX: point.x, maxX: point.x, minZ: point.z, maxZ: point.z, maxY: box.max.y, wood });
+        }
+      }
+    }
+  });
+  return result;
+}
+
 function terrain(model, scene, id, theme, random, layout) {
   const { geometry, mesh, group, radial } = model;
   const island = group(scene);
@@ -393,13 +433,13 @@ function terrain(model, scene, id, theme, random, layout) {
   const shadow = mesh(island, 'disc', radial('pet shadow', '#192630', .72), [.25, .057, .55], [.84, .58, 1]);
   shadow.rotation.x = -Math.PI / 2;
   shadow.userData.moving = true;
-  const obstacles = footprints(scenery);
+  const obstacles = footprints(scenery), routeOutline = outline(scenery);
   model.batch(island);
   island.updateWorldMatrix(true, true);
   freezeIslandTransforms(island);
   // Tree crowns sway by an accumulated phase, so a change of wind changes the pace without a jump.
   let swayPhase = 0, swayTime;
-  return { rings, shadow, detail, obstacles, animate(time, wind, landmarkPulse) {
+  return { rings, shadow, detail, obstacles, outline: routeOutline, animate(time, wind, landmarkPulse) {
     animateDetails(time, landmarkPulse, wind);
     swayPhase += Math.min(.1, Math.max(0, time - (swayTime ?? time))) * (1.16 + wind * .96);
     swayTime = time;
@@ -496,7 +536,7 @@ export function createPetScene(canvas) {
     propLayer = model.group(scene);
     props = makeReactions(model, propLayer, theme);
     interaction = makeWorldInteraction(model, scene, settings.habitat, theme, layout, Math.random, keep, { species: settings.species });
-    interaction.setObstacles(ground.obstacles);
+    interaction.setObstacles(ground.obstacles, ground.outline);
     wildlife = makeWildlife(model, scene, settings.habitat, theme, layout, interaction.features, Math.random,
       { obstacles: ground.obstacles });
     paintWeather = makePetWeather(model, scene, random, layout);

@@ -2,7 +2,7 @@ import * as THREE from '../../node_modules/three/build/three.module.js';
 import { makeHabitatAnimalGeometry } from './habitat-animal-geometry.mjs';
 import { shadeAnimalSurface } from './habitat-animal-surface.mjs';
 import { bodyFootprint, habitatBack, habitatLocomotion } from './habitat-locomotion.mjs';
-import { habitatSupports } from './habitat-supports.mjs';
+import { furnitureSupports, habitatSupports } from './habitat-supports.mjs';
 import { makeContactShadows } from './habitat-contact-shadows.mjs';
 import { fannedFold, GESTURE_GLSL, GESTURE_KINDS, stepGesture } from './habitat-gestures.mjs';
 import { makeHabitatTraces } from './habitat-traces.mjs';
@@ -117,6 +117,12 @@ function animalMaterial(resources, habitat) {
             }
           } else if(normalOnly) q.x-=amplitude*4.35*cos(wave)*q.z;
           else q.z+=amplitude*sin(wave);
+          // Through a turn the whole body lies along the curve it travels, head and tail both towards the
+          // inside, instead of swinging round its middle like a rigid stick. habitatAction.w carries the
+          // curvature of the path for a serpent body.
+          float arc=habitatAction.w*position.x;
+          if(normalOnly) q.xz=habitatTurn(arc)*q.xz;
+          else { q.x-=q.z*sin(arc); q.z=q.z*cos(arc)+.5*arc*position.x; }
         } else if(kind==5.) {
           q.yz=habitatTurn(.16*sin(beat*.81+phase))*q.yz;
         } else if(kind==6.) {
@@ -191,7 +197,9 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
   quality='balanced',channelZ,waterLevel=.38,decorations=[],staticObstacles=[],smart,onContact,foodRandom,ecology}) {
   const {material,night,clock,textured}=animalMaterial(resources,habitat);
   const actors=[],batches=[],pose=new THREE.Object3D();
+  // Rocks and wood of the scenery and of the furniture the user adds become perches, ledges and branches.
   const supports=habitatSupports(staticObstacles,visibleWidth,floorAt);
+  for(const path of furnitureSupports(decorations,visibleWidth,floorAt)) supports.push(path);
   const movement=habitatLocomotion({actors,random,width,visibleWidth,habitat,channelZ,waterLevel,floorAt,decorations,staticObstacles,onContact,foodRandom,supports,smart,ecology});
   const total=Object.values(stock).reduce((sum,n)=>sum+(Number.isInteger(n) && n>0?n:0),0);
   // Stratify the initial population across the panorama; species still share the full territory.
@@ -277,7 +285,9 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       if(a.lightPosition) a.lightPosition.set(x,pose.position.y+.32*a.scale,z);
       pose.rotation.set(lerp(a.oldRoll,a.roll,blend),yaw,pitch,'YXZ');
       if(a.facingOffset) pose.rotateY(a.facingOffset);
-      pose.scale.setScalar(a.visible?a.scale:0); pose.updateMatrix();
+      // An animal that finally finds room grows into view instead of popping up.
+      const appear=a.appear ?? 1;
+      pose.scale.setScalar(a.visible?a.scale*(appear<1 ? appear*appear*(3-2*appear) : 1):0); pose.updateMatrix();
       // The contact shadow stays on the ground and fades as the animal climbs or flies.
       const shadowIndex=actors.indexOf(a), ground=floorAt(x,z), lift=Math.max(0,pose.position.y-ground);
       if(a.visible) contact.set(shadowIndex,x,ground+.025,z,yaw+(a.facingOffset??0),a.halfX*.9*(1+lift*.18),a.halfZ*.8*(1+lift*.18),Math.exp(-lift*.75));
@@ -302,7 +312,16 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       let fold=lerp(a.oldFold,a.fold,blend);
       if(gesture===GESTURE_KINDS.fan) fold=fannedFold(fold,amount,age);
       a.idle.setXYZW(a.index,gesture,amount,age,a.variant ?? 0);
-      a.actions.setXYZW(a.index,a.sidewinding?9:a.style,actionLevel,fold,lerp(a.oldWingPower,a.wingPower,blend));
+      // A serpent body has no wings: its fourth action channel carries the curvature of its path.
+      let fourth=lerp(a.oldWingPower,a.wingPower,blend);
+      if(a.info.movement==='slither') {
+        // Curvature of the path in model units, from the turn rate and the pace; turning on the spot,
+        // the body coils as far as it can. The ends never bend more than about 80 degrees.
+        const curvature=-.7*a.shownBend/Math.max(.12,a.velocity)*a.scale;
+        a.shownCurve=(a.shownCurve ?? 0)+(clamp(curvature,-1.2,1.2)-(a.shownCurve ?? 0))*(1-Math.exp(-Math.max(0,delta)*5));
+        fourth=a.shownCurve;
+      }
+      a.actions.setXYZW(a.index,a.sidewinding?9:a.style,actionLevel,fold,fourth);
     }
     for(const {mesh,beats,actions,idle} of batches) {
       mesh.instanceMatrix.needsUpdate=true; beats.needsUpdate=true; actions.needsUpdate=true; idle.needsUpdate=true;
@@ -319,5 +338,5 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
   // With surface textures off the animals keep their colours and identifying marks, without fine detail.
   function setTextures(enabled) { textured.value=enabled ? 1 : 0; }
   return {update,setWeather,setTextures,setPixelScale:traces.setScale,actors,emitters,receivers,contactShadows:contact,food:movement.food,
-    meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract,probe:movement.probe};
+    meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract,probe:movement.probe,stateOf:movement.stateOf};
 }

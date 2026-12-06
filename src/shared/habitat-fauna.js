@@ -52,12 +52,14 @@
   };
 
   // Species whose way of moving differs from the rest of their form: sprinting lizards, slow
-  // tarantulas and heavy beetles, a hovering hawk moth, tree frogs and harlequins that walk.
+  // tarantulas and heavy beetles, a hovering hawk moth, tree frogs and harlequins that walk, and the
+  // ground birds (finch, wheatear, wagtail, pitta) that hop about the ground with short flights.
   const GAITS = {
-    zebraTail: 'scurry', collaredLizard: 'scurry', blondTarantula: 'walk', redKnee: 'walk', blueBeetle: 'amble',
+    zebraTail: 'scurry', collaredLizard: 'scurry', blondTarantula: 'amble', redKnee: 'amble', blueBeetle: 'amble',
+    finch: 'hop', wheatear: 'hop', yellowWagtail: 'hop', pitta: 'hop',
     sphinxMoth: 'hover', milkFrog: 'amble', redEye: 'amble', tomatoFrog: 'amble', hornedFrog: 'amble',
-    fireSalamander: 'amble', tigerSalamander: 'amble', pinkToe: 'walk', orchidMantis: 'amble', flowerMantis: 'amble',
-    sunBeetle: 'amble', flowerChafer: 'amble', rainbowStag: 'amble', regalJumping: 'hop', basilisk: 'walk',
+    fireSalamander: 'amble', tigerSalamander: 'amble', pinkToe: 'amble', orchidMantis: 'amble', flowerMantis: 'amble',
+    sunBeetle: 'amble', flowerChafer: 'amble', rainbowStag: 'amble', regalJumping: 'hop', basilisk: 'scurry',
     harlequinFrog: 'walk', splendidLeaf: 'amble', goldenOrb: 'amble', hercules: 'amble', goliath: 'amble', scarab: 'amble',
   };
   const SPECIES = {};

@@ -72,14 +72,22 @@ test('ground residents walk around furniture on their way to a touch and clear f
     });
     assert.ok(offset > 1.15, id);
     assert.ok(arrived.x > 4.1, id);
+    // Furniture set down on top of it: it walks out within a few seconds, without jumping.
     box.position.set(arrived.x,.65,arrived.z);
-    walk(1,({x,z}) => assert.ok(Math.abs(x-arrived.x) > .6 || Math.abs(z-arrived.z) > .9));
+    let last = arrived, out = false;
+    walk(75,(point) => {
+      assert.ok(Math.hypot(point.x-last.x,point.z-last.z) < .2, id);
+      last = point.clone();
+      if (Math.abs(point.x-arrived.x) > .6 || Math.abs(point.z-arrived.z) > .9) out = true;
+    });
+    assert.ok(out, id);
   }
 });
 
 test('a bird flies over low furniture and aquatic residents pass below the bank within the channel', async (t) => {
   const obstacle = {size:[1.2,.7,1.8],position:[2,.35,-1.15]};
-  const bird = await route(t,'terrarium','finch',obstacle,0);
+  // The terrarium's finch and wheatear now hop about the ground; the cotinga still flies.
+  const bird = await route(t,'rainforest','cotinga',obstacle,0);
   let flewOver = false;
   bird.walk(360,({x,y,z}) => { if (Math.abs(x-2)<.5 && Math.abs(z+1.15)<.6 && y>.8) flewOver=true; });
   assert.ok(flewOver);

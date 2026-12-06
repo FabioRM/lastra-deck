@@ -19,6 +19,7 @@
     const resize = new ResizeObserver(start);
     let settings, location, scene, load, frame, alarm, lightTimer, previous, nextFrame;
     let callbacks = 0;
+    let diagnostics = false;
     let placement;
     let decorationIndex = null;
     let camera = { yaw: 0, pitch: 0, zoom: 1 };
@@ -41,6 +42,7 @@
       generation++;
       scene?.dispose();
       scene = undefined;
+      diagnostics = false;
     }
 
     function fail(error) {
@@ -230,6 +232,13 @@
         if (button === 0) feed(clientX, clientY);
       });
       canvas.addEventListener('keydown', (event) => {
+        // Development layer of the land habitats' tracks and states, in the focusable `npm run dev` window.
+        if (event.ctrlKey && event.shiftKey && (event.key === 'D' || event.key === 'd')) {
+          event.preventDefault();
+          diagnostics = scene?.setDiagnostics?.(!diagnostics) ?? false;
+          requestPaint();
+          return;
+        }
         if (!settings?.touch || event.repeat || (event.key !== ' ' && event.key !== 'Enter')) return;
         event.preventDefault();
         feedAtCenter();
