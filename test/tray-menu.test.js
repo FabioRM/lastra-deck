@@ -126,3 +126,20 @@ test('the grant text describes each scope and the activity', () => {
   assert.ok(text.endsWith('\n\nLastra will copy the local MCP configuration for this Windows user.'));
   assert.match(grantDetail(['projects'], { profile: 'main', project: { name: 'Site' } }), /Only the configured project “Site” is available/);
 });
+
+test('the tray lists saved habitats, marks the one shown and recalls one with a click', () => {
+  const { menu, tray, state, calls } = fixture({ platform: 'win32' });
+  state.habitats = { saved: [{ id: 'habitat-1', name: 'Reef & kelp', environment: 'aquarium' }, { id: 'habitat-2', name: 'Deserto', environment: 'terrarium' }], current: 'habitat-2' };
+  menu.refresh();
+  const habitats = find(tray.menu, 'Habitats');
+  assert.deepEqual(tray.menu.map(({ label }) => label), ['Lastra', 'Reload deck', 'Habitats', 'Start with Windows', 'About', 'Quit']);
+  assert.deepEqual(habitats.submenu.map(({ label, checked }) => [label, checked]),
+    [['Reef && kelp', false], ['Deserto', true], [undefined, undefined], ['Manage saved habitats…', undefined]]);
+  habitats.submenu[0].click();
+  find(habitats.submenu, 'Manage saved habitats…').click();
+  assert.deepEqual(calls, [['recallHabitat', 'habitat-1'], ['openEditor', 'habitats']]);
+  state.habitats = { saved: [], current: null };
+  menu.refresh();
+  assert.deepEqual(find(tray.menu, 'Habitats').submenu.map(({ label, enabled }) => [label, enabled]),
+    [['No saved habitats yet', false], ['Manage saved habitats…', undefined]]);
+});

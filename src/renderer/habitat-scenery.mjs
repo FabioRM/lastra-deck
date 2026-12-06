@@ -551,12 +551,12 @@ function skyParticles(scene,resources,uniforms,id,width,random,quality) {
   geo.setAttribute('phase',new THREE.Float32BufferAttribute(seeds,1));
   const mat=resources.keep(new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms,
-    vertexShader:`attribute float phase; varying float flicker; uniform float habitatTime,habitatGlow;
+    vertexShader:`attribute float phase; varying float flicker; uniform float habitatTime,habitatGlow,habitatNeon;
       void main(){vec3 p=position;
         p.x+=.26*sin(habitatTime*.19+phase);p.y+=.13*cos(habitatTime*.35+phase*1.4);
         vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
-        flicker=(.3+.7*pow(.5+.5*cos(habitatTime*1.1+phase),3.))*(.030+habitatGlow*${isFirefly?'1.':'0.49'});
-        gl_PointSize=clamp((39.+habitatGlow*16.)/max(2.,-mv.z),1.,5.);
+        flicker=(.3+.7*pow(.5+.5*cos(habitatTime*1.1+phase),3.))*(.030+habitatGlow*${isFirefly?'1.':'0.49'}*(1.+1.4*habitatNeon));
+        gl_PointSize=clamp((39.+habitatGlow*(16.+30.*habitatNeon))/max(2.,-mv.z),1.,5.+3.*habitatNeon*habitatGlow);
       }`,
     fragmentShader:`varying float flicker;
       void main(){float a=1.-smoothstep(.04,.5,length(gl_PointCoord-.5));
@@ -567,18 +567,25 @@ function skyParticles(scene,resources,uniforms,id,width,random,quality) {
 }
 
 const NIGHT_COLORS={aquarium:'#8bb9af',terrarium:'#a6c7a0',vivarium:'#92eab7',paludarium:'#7ddcde',alien:'#b88dff',rainforest:'#87efa5'};
+// Vivid night glow, as in the aquarium: two neon hues for each world, blended across the scenery.
+const NEON_COLORS={aquarium:['#04dc9c','#0966ff'],terrarium:['#17f0b6','#ffa336'],vivarium:['#2cff8c','#2a9bff'],
+  paludarium:['#16e6dc','#7dff4a'],alien:['#b24dff','#1fe0ff'],rainforest:['#6dff3d','#18c9ff']};
 const newUniforms=(environment)=>({habitatTime:{value:0},habitatExposure:{value:1},habitatGlow:{value:0},habitatDay:{value:1},
   habitatContacts:{value:Array.from({length:12},()=>new THREE.Vector4(0,0,0,-10))},
   habitatWind:{value:({aquarium:.64,terrarium:.54,vivarium:.44,paludarium:.88,alien:.70,rainforest:.80})[environment]},
   habitatWaterLevel:{value:environment==='paludarium'?HABITAT_WATER_LEVEL:-50},
   habitatCanopy:{value:environment==='rainforest' ? .88 : environment==='vivarium' ? .68 : environment==='paludarium' ? .68 : 0},
-  habitatFluorescence:{value:new THREE.Color(NIGHT_COLORS[environment])},habitatRain:{value:0}});
+  habitatFluorescence:{value:new THREE.Color(NIGHT_COLORS[environment])},habitatRain:{value:0},
+  // 1 for vivid neon on leaves, rock, wood and soil; 0 with realistic light, where only living lights glow.
+  habitatNeon:{value:1},habitatRealism:{value:0},
+  habitatNeonA:{value:new THREE.Color(NEON_COLORS[environment][0])},habitatNeonB:{value:new THREE.Color(NEON_COLORS[environment][1])}});
 
 export function aquariumGarden(scene,resources,settings,width,floor,waterline,clock) {
   const uniforms=newUniforms('aquarium');
   uniforms.habitatTime=clock.tankTime;
   uniforms.habitatDay=clock.tankLight;
   uniforms.habitatGlow=clock.tankNight;
+  if(clock.tankNeon) uniforms.habitatNeon=clock.tankNeon;
   const forms=habitatForms(resources,uniforms,{});
   const b=forms.batch(scene);
   growGarden(b,settings,width,floor,seededRandom(settings.seed^67215),waterline);
@@ -729,6 +736,12 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
     uniforms.habitatRain.value=level;
     uniforms.habitatWind.value=calmWind*(1+.6*level);
   }
+  function setLightStyle(style) {
+    const realistic=style==='realistic';
+    uniforms.habitatNeon.value=realistic ? 0 : 1;
+    uniforms.habitatRealism.value=realistic ? 1 : 0;
+  }
+  setLightStyle(options.lightStyle);
   return {floorAt,ecology,reflectPool,clock:uniforms.habitatTime,nodes,staticObstacles,glowSources,light,shadeDecorations,setTextures,contact,setRain,
-    update(elapsed){uniforms.habitatTime.value=elapsed;}};
+    setLightStyle,neonColours:NEON_COLORS[environment],update(elapsed){uniforms.habitatTime.value=elapsed;}};
 }

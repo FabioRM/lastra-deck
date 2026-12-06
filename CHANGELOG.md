@@ -4,6 +4,13 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 2.8.0
+
+- **Settings → Habitats → Saved habitats** keeps a habitat under a name, with its environment, scenery, decorations, animals, light colour, brightness and rain. Load one to edit it, replace it with the habitat on screen, rename it or delete it. On the deck, **Tools → Habitats → Saved habitat** recalls one at once, and the menu of the Lastra icon in the taskbar has a **Habitats** submenu that recalls one and shows it on the deck. Graphics, schedule and behaviour stay as they are, and configurations saved before 2.5.0 are back in the list.
+- At night the land habitats glow like the aquarium: neon veins and rims on the leaves, crusts along the seams of the rock, fungal strands on wood, mycelium in the soil and spores in the moss light up in each world's colours. Animals take on a neon outline and glowing markings, fireflies shine brighter, and the night darkens and takes on the colour of the glow so that it stands out.
+- **Settings → Habitats → Light and detail → Light style** chooses between **Vivid glow**, the default, and **Realistic light**, in every environment. With realistic light only living lights glow: fireflies, lantern plants, crystals, the alien photophores and the reef's luminous colonies. Each lights more of what is around it, the glare stays tight around the sources, and away from them the night turns to darker, blue and colourless moonlight, as the eye sees it.
+- Terrarium animals no longer walk through rocks or through one another. Every rock is solid, chips and low stones included; an animal cornered by rock looks for a way out or slides along the rock face, and residents give way early, a smaller animal stepping aside from a larger one that keeps its course.
+
 ## 2.7.1
 
 - The alien planet's animals are drawn again: in 2.7.0 their surface failed to compile and they were invisible. The Deck pet's Moon Garden opens again instead of leaving the scene empty.

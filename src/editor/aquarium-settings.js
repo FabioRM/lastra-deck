@@ -92,6 +92,7 @@
   let message = '';
   let failed = false;
   let selectedDecoration = 0;
+  let draftProblem = '';
 
   const presetGallery = document.getElementById('aquarium-presets');
   for (const [id, { label }] of Object.entries(PRESETS)) {
@@ -365,11 +366,13 @@
       : stockInvalid ? 'Enter a whole number within the limit for each species.'
         : count > STOCK_LIMIT ? 'The habitat has reached its animal limit.' : '';
     const signature = JSON.stringify(value);
+    draftProblem = problem;
     dirty = Boolean(problem) || signature !== JSON.stringify(saved);
     saveButton.disabled = saving || Boolean(problem) || !dirty;
     discardButton.hidden = !dirty;
     discardButton.disabled = saving || !dirty;
     generateButton.disabled = saving;
+    if (savedPanel?.matches(':popover-open') && renaming === null) renderSavedHabitats();
     form.elements.namedItem('environment').disabled = Boolean(stockInvalid || count > STOCK_LIMIT);
     status.classList.toggle('error', Boolean(problem) || failed);
     const label = t(problem || message || (dirty ? 'Unsaved changes' : ''));
@@ -663,6 +666,196 @@
     view.highlightDecoration(null);
     render(window.LastraAquariumSettings.generateScenery(read(), random));
   });
+  // Saved habitats: a habitat kept under a name. Loading one puts it in the editor as a draft to save;
+  // the deck's quick tools and the tray recall one at once.
+  const { applySavedHabitat, matchSavedHabitat, savedName } = window.LastraAquariumSettings;
+  const savedPanel = document.getElementById('habitat-saved');
+  const savedList = document.getElementById('habitat-saved-list');
+  const savedEmpty = document.getElementById('habitat-saved-empty');
+  const savedForm = document.getElementById('habitat-saved-form');
+  const savedNameInput = document.getElementById('habitat-saved-name');
+  const savedStatus = document.getElementById('habitat-saved-status');
+  let library = [], renaming = null, libraryBusy = false, libraryMessage = '', libraryFailed = false;
+  const ICONS = { load: 'M4 12h11m-4-4 4 4-4 4M15 4h5v16h-5', update: 'M5 3h12l4 4v13H3V3h2Zm2 0v6h9V3M7 20v-7h10v7',
+    rename: 'M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4', remove: 'M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13' };
+  const svgNS = 'http://www.w3.org/2000/svg';
+  function iconButton(kind, label, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'quiet';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    const icon = document.createElementNS(svgNS, 'svg');
+    for (const [name, value] of Object.entries({ class: 'habitat-icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+      'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) icon.setAttribute(name, value);
+    const path = document.createElementNS(svgNS, 'path');
+    path.setAttribute('d', ICONS[kind]);
+    icon.append(path);
+    button.append(icon);
+    button.disabled = libraryBusy || form.inert;
+    button.addEventListener('click', action);
+    return button;
+  }
+  function setLibraryStatus(text, error = false) {
+    libraryMessage = text;
+    libraryFailed = error;
+    savedStatus.textContent = t(text);
+    savedStatus.classList.toggle('error', error);
+  }
+  function renderSavedHabitats() {
+    if (!savedList) return;
+    const shown = draft ? matchSavedHabitat(read(), library)?.id : null;
+    const focused = document.activeElement;
+    const keepFocus = savedList.contains(focused) && focused.tagName === 'BUTTON'
+      ? [focused.closest('li')?.dataset.habitat, focused.getAttribute('aria-label')] : null;
+    savedList.replaceChildren(...library.map((entry) => {
+      const item = document.createElement('li');
+      item.dataset.habitat = entry.id;
+      item.toggleAttribute('data-current', entry.id === shown);
+      const label = document.createElement('span');
+      label.className = 'habitat-saved-label';
+      if (renaming === entry.id) {
+        const input = document.createElement('input');
+        Object.assign(input, { value: entry.name, maxLength: 48, autocomplete: 'off' });
+        input.setAttribute('aria-label', t('New name for “{name}”', { name: entry.name }));
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') { event.preventDefault(); void renameHabitat(entry, input.value); }
+          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); renaming = null; renderSavedHabitats(); }
+        });
+        input.addEventListener('blur', () => { if (renaming === entry.id) void renameHabitat(entry, input.value); });
+        label.append(input);
+        queueMicrotask(() => { if (input.isConnected) { input.focus(); input.select(); } });
+      } else {
+        const name = document.createElement('strong');
+        name.textContent = entry.name;
+        label.append(name);
+      }
+      const place = document.createElement('span');
+      const kind = t(ENVIRONMENTS[entry.environment]);
+      place.textContent = entry.id === shown ? t('{environment} · in the editor', { environment: kind }) : kind;
+      label.append(place);
+      const actions = document.createElement('span');
+      actions.className = 'habitat-saved-actions';
+      actions.append(
+        iconButton('load', t('Load “{name}”', { name: entry.name }), () => loadHabitat(entry)),
+        iconButton('update', t('Replace “{name}” with the habitat being edited', { name: entry.name }), () => void storeHabitat(entry.name, true)),
+        iconButton('rename', t('Rename “{name}”', { name: entry.name }), () => { renaming = entry.id; renderSavedHabitats(); }),
+        iconButton('remove', t('Delete “{name}”', { name: entry.name }), () => void deleteHabitat(entry)));
+      item.append(label, actions);
+      return item;
+    }));
+    savedEmpty.hidden = library.length > 0;
+    savedNameInput.placeholder = environment ? t(ENVIRONMENTS[environment]) : '';
+    for (const control of savedForm.elements) control.disabled = libraryBusy || form.inert;
+    if (keepFocus) {
+      const row = [...savedList.children].find((item) => item.dataset.habitat === keepFocus[0]);
+      [...(row?.querySelectorAll('button') ?? [])].find((button) => button.getAttribute('aria-label') === keepFocus[1])?.focus();
+    }
+  }
+  function loadHabitat(entry) {
+    if (form.inert || saving) return;
+    previewControls.cancel();
+    message = '';
+    failed = highlight = false;
+    selectedDecoration = 0;
+    view.highlightDecoration(null);
+    render(applySavedHabitat(read(), entry));
+    setLibraryStatus(dirty ? 'Loaded. Save to show it on the deck.' : 'This habitat is already shown.');
+  }
+  async function storeHabitat(name, replace = false) {
+    const label = savedName(name);
+    if (libraryBusy || form.inert || !draft) return;
+    if (!label) { setLibraryStatus('Enter a name for the habitat.', true); return; }
+    if (draftProblem) { setLibraryStatus(draftProblem, true); return; }
+    const existing = library.find((entry) => entry.name.toLocaleLowerCase() === label.toLocaleLowerCase());
+    const question = replace ? 'Replace “{name}” with the habitat being edited?' : 'A saved habitat is already called “{name}”. Replace it?';
+    if (existing && !window.confirm(t(question, { name: existing.name }))) return;
+    const value = read();
+    libraryBusy = true;
+    setLibraryStatus('Saving habitat…');
+    renderSavedHabitats();
+    try {
+      // Saving under a name also makes it the habitat shown on the deck.
+      if (dirty) {
+        if (panelLightingFrame !== undefined) sendPanelLighting();
+        saved = await api.setAquarium(value);
+      }
+      const result = await api.saveHabitat(label, value);
+      library = result.saved ?? library;
+      if (!result.ok) setLibraryStatus(result.message, true);
+      else {
+        savedNameInput.value = '';
+        setLibraryStatus(existing ? 'Saved habitat replaced.' : 'Habitat saved under its name.');
+      }
+    } catch (error) {
+      setLibraryStatus(error?.message || 'Could not save the habitat.', true);
+    } finally {
+      libraryBusy = false;
+      update();
+    }
+  }
+  async function renameHabitat(entry, name) {
+    if (libraryBusy) return;
+    const label = savedName(name);
+    if (!label || label === entry.name) { renaming = null; renderSavedHabitats(); return; }
+    libraryBusy = true;
+    try {
+      const result = await api.renameHabitat(entry.id, label);
+      library = result.saved ?? library;
+      if (!result.ok) setLibraryStatus(result.message, true);
+      else {
+        renaming = null;
+        setLibraryStatus('Saved habitat renamed.');
+      }
+    } catch (error) {
+      setLibraryStatus(error?.message || 'Could not rename the saved habitat.', true);
+    } finally {
+      libraryBusy = false;
+      renderSavedHabitats();
+    }
+  }
+  async function deleteHabitat(entry) {
+    if (libraryBusy || !window.confirm(t('Delete the saved habitat “{name}”?', { name: entry.name }))) return;
+    libraryBusy = true;
+    try {
+      const result = await api.deleteHabitat(entry.id);
+      library = result.saved ?? library;
+      setLibraryStatus(result.ok ? 'Saved habitat deleted.' : result.message, !result.ok);
+    } catch (error) {
+      setLibraryStatus(error?.message || 'Could not delete the saved habitat.', true);
+    } finally {
+      libraryBusy = false;
+      renderSavedHabitats();
+    }
+  }
+  savedForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void storeHabitat(savedNameInput.value);
+  });
+  savedNameInput.addEventListener('input', () => { if (libraryFailed) setLibraryStatus(''); });
+  savedPanel.addEventListener('toggle', (event) => {
+    if (event.newState !== 'open') { renaming = null; return; }
+    setLibraryStatus('');
+    renderSavedHabitats();
+  });
+  panel.addEventListener('settings:reveal', (event) => {
+    if (savedPanel.contains(event.target) && !savedPanel.matches(':popover-open')) savedPanel.showPopover();
+  });
+  api.onSavedHabitats?.(() => {
+    void api.getSavedHabitats().then((list) => { library = list; renderSavedHabitats(); }).catch(() => {});
+  });
+  // Recalled from the deck or the tray: follow it unless there are edits to keep.
+  api.onAquariumChanged?.((value) => {
+    if (!draft || saving) return;
+    const keep = dirty;
+    saved = value;
+    if (!keep) render(saved);
+    else update();
+  });
+  document.addEventListener('lastra-language', () => {
+    savedStatus.textContent = t(libraryMessage);
+    renderSavedHabitats();
+  });
   discardButton.addEventListener('click', () => {
     stopPanelLighting();
     setLightPreview('auto');
@@ -741,8 +934,9 @@
   panel.addEventListener('settings:open', updateLocation);
   document.addEventListener('lastra-language', localizePage);
   selectEnvironment('aquarium');
-  Promise.all([api.getAquarium(),import('./decoration-collisions.mjs')]).then(([settings,collisions]) => {
+  Promise.all([api.getAquarium(),import('./decoration-collisions.mjs'),api.getSavedHabitats?.().catch(() => []) ?? []]).then(([settings,collisions,list]) => {
     fitsDecoration=collisions.decorationPlacementGuard();
+    library = Array.isArray(list) ? list : [];
     saved = settings;
     render(saved);
     form.inert = false;

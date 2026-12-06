@@ -118,7 +118,10 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const scene = new THREE.Scene();
   const flow = CURRENTS[settings.current];
   const depth = DEPTHS[settings.depth];
+  // Realistic light keeps only a faint fluorescence of the neon colony and fish markings; living lights stay lit.
+  const realistic = settings.lightStyle === 'realistic';
   const uniforms = { tankTime: { value: 0 }, tankLight: { value: .76 }, tankNight: { value: 0 }, tankFlow: { value: flow },
+    tankNeon: { value: realistic ? .16 : 1 },
     tankDisturbance: { value: new THREE.Vector4(0,0,0,-10) },
     tankContacts: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0,-100,0,0)) },
     tankRockMap: { value: textures.rock }, tankSandMap: { value: textures.sand }, surfaceHeight: { value: depth.waterline } };
@@ -236,8 +239,10 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
     }
   }
   const receivers=emitters.map(source=>source.position);
-  const colonyLights=movingHabitatLights(scene,sources,settings.quality==='high'?2:1,{stationary:true,receivers});
-  const fishLights=movingHabitatLights(scene,emitters,settings.quality==='eco'?1:settings.quality==='high'?3:2,{receivers});
+  // With realistic light the glowing animals and colonies light more of what is around them.
+  const colonyLights=movingHabitatLights(scene,sources,(settings.quality==='high'?2:1)+(realistic?1:0),{stationary:true,receivers});
+  const fishLights=movingHabitatLights(scene,emitters,(settings.quality==='eco'?1:settings.quality==='high'?3:2)+(realistic?1:0),{receivers});
+  const lampPower = realistic ? 1.9 : 1;
   const shadows = habitatShadows(renderer, scene, sun, resources, settings.quality, residents);
   shadows.configure(settings.shadows);
   contact.setVisible(settings.shadows !== 'off');
@@ -299,20 +304,22 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       const waterBrightness = THREE.MathUtils.lerp(1, nightBrightness, night);
       light=day;
       const emission=lighting.nightBioluminescence === false ? 0 : night*lighting.glowIntensity/100;
-      const adaptation=Math.min(1,emission);
+      // Realistic nights are darker and moonlit; vivid ones take on the colour of the reef's own glow.
+      const adaptation=Math.min(1,emission)*(realistic ? .45 : 1);
+      bloom.setStyle(realistic ? 'realistic' : 'vivid', night);
       uniforms.tankNight.value=emission;
       scene.environmentIntensity=(.030+.24*day)*brightness;
       uniforms.tankLight.value=.12+day*.88;
       sky.color.copy(moonlight).lerp(daylight,day).lerp(evening,twilight*.21).lerp(reefMoon,adaptation*.70);
       sky.groundColor.copy(nightFloor).lerp(dayFloor,day);
-      sky.intensity=(.23 + (.34+moon*.14)*(1-day) + day*1.04 + twilight*.20) * brightness*(1.-adaptation*.37);
+      sky.intensity=(.23 + (.34+moon*.14)*(1-day) + day*1.04 + twilight*.20) * brightness*(1.-adaptation*.37)*(realistic ? 1-.22*night : 1);
       const directionX=THREE.MathUtils.lerp(13,-14.3,day), height=16+10*day-7*twilight;
       if (Math.abs(sun.position.x-directionX)>.01 || Math.abs(sun.position.y-height)>.01) {
         sun.position.set(directionX,height,5.6);
         renderer.shadowMap.needsUpdate=true;
       }
       sun.color.copy(moonlight).lerp(daylight,day).lerp(evening,twilight*.70);
-      sun.intensity=(.17 + (.22+moon*.19)*(1-day) + day*2.21 + twilight*.58) * brightness;
+      sun.intensity=(.17 + (.22+moon*.19)*(1-day) + day*2.21 + twilight*.58) * brightness*(realistic ? 1-.20*night : 1);
       rim.color.copy(dayRim).lerp(reefRim,adaptation);
       rim.intensity=(.15+day*.20+adaptation*.19)*brightness;
       scene.fog.color.copy(darkFog).lerp(dayFog,day).lerp(reefFog,adaptation*.72).multiplyScalar(waterBrightness);
@@ -392,8 +399,8 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
         camera.lookAt(target);
       }
       paintFood();
-      fishLights(delta,uniforms.tankNight.value);
-      colonyLights(delta,uniforms.tankNight.value);
+      fishLights(delta,uniforms.tankNight.value*lampPower);
+      colonyLights(delta,uniforms.tankNight.value*lampPower);
       shadows.update(delta);
       const geometry=bloom.draw(scene,camera,uniforms.tankNight.value,appearance.gamma,measuring,appearance.ambientOcclusion);
       if (measuring) return {simulationMs,reversals,geometry};

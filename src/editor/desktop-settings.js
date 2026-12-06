@@ -525,6 +525,11 @@
     }
   });
   api.onDesktopSection((name) => {
+    if (name === 'habitats') {
+      showTab('settings', false);
+      showSection('aquarium-settings', 'habitat-saved-heading');
+      return;
+    }
     if (name === 'updates') showSection('system-settings', undefined, false, false);
     showTab(name === 'profile' || name === 'about' ? name : 'settings');
     if (name === 'about') focusHeading(about);

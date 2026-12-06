@@ -5,7 +5,7 @@
   const rates = { eco: 30, balanced: 60, high: 60 };
   const geometryFields = ['plantsOnly', 'botanicalPlants', 'botanicalRocks', 'botanicalObjects', 'environment', 'plant', 'seed', 'layout', 'substrate', 'growth', 'water', 'bubbles', 'quality', 'tank', 'depth',
     'current', 'plants', 'rocks', 'rockStyle', 'algae', 'algaeDensity', 'coralStyle', 'coralDensity',
-    'spongeStyle', 'spongeDensity', 'bubblePattern', 'bubbleDensity', 'turtleVisits'];
+    'spongeStyle', 'spongeDensity', 'bubblePattern', 'bubbleDensity', 'turtleVisits', 'lightStyle'];
 
   function needsRebuild(old, updated) {
     return geometryFields.some((key) => old[key] !== updated[key])

@@ -315,6 +315,7 @@ const pigmentShader = /* glsl */`
 
 const nightFishShader = /* glsl */`
   uniform float tankNight;
+  uniform float tankNeon;
   uniform vec2 bodySize;
   uniform vec4 swimStroke;
   varying vec2 finCoord;
@@ -330,7 +331,7 @@ const nightFishShader = /* glsl */`
     #else
       vec3 core=vec3(.08,1.10,1.43), tip=vec3(.49,.29,1.55);
     #endif
-    float pulse=tankNight*(.9+.1*sin(tankTime*.76+swimStroke.x*.17+x*3.1));
+    float pulse=tankNight*tankNeon*(.9+.1*sin(tankTime*.76+swimStroke.x*.17+x*3.1));
     if (region>2.5) return region<3.5 ? core*pulse*.42 : vec3(0.);
     if (region>.5) {
       float rays=pow(.5+.5*cos(finCoord.x*(region<1.5 ? 63. : 53.)),5.);
@@ -373,6 +374,7 @@ function fishMaterial(resources, species, uniforms, stroke) {
   material.onBeforeCompile=(shader)=>{
     Object.assign(shader.uniforms,uniforms,{ baseColor,paleColor,darkColor, swimStroke:{value:stroke},
       bodySize:{value:new THREE.Vector2(...species.shape.slice(0,2))} });
+    shader.uniforms.tankNeon ??= { value: 1 };
     shader.vertexShader = /* glsl */`
       attribute float fishPart;
       attribute vec2 finUv;

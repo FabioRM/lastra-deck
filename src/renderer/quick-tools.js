@@ -90,11 +90,49 @@ window.LastraQuickTools = {
     let worldEnabled = false;
     let savingHabitat = false;
 
+    // Habitats saved by name in Settings → Habitats: choosing one recalls it at once.
+    const savedSelect = document.getElementById('tools-saved-habitat');
+    let savedHabitats = { saved: [], current: null };
+    function renderSavedHabitats() {
+      const { saved, current } = savedHabitats;
+      const placeholder = new Option(t(saved.length ? 'Choose a saved habitat' : 'No saved habitats yet'), '');
+      placeholder.disabled = true;
+      savedSelect.replaceChildren(...(current ? [] : [placeholder]), ...saved.map(({ id, name }) => new Option(name, id)));
+      savedSelect.value = current ?? '';
+      savedSelect.disabled = !saved.length || readOnly || savingHabitat;
+    }
+    api.onSavedHabitats?.((state) => {
+      savedHabitats = { saved: Array.isArray(state?.saved) ? state.saved : [], current: state?.current ?? null };
+      renderSavedHabitats();
+    });
+    savedSelect.addEventListener('change', async () => {
+      const id = savedSelect.value;
+      if (panel.hidden || savedSelect.disabled || !id) return;
+      // Show the choice while it is applied; the deck confirms it with the new list.
+      const previous = savedHabitats.current;
+      savedHabitats = { ...savedHabitats, current: id };
+      savingHabitat = true;
+      habitatStatus.textContent = '';
+      renderHabitats();
+      try {
+        const result = await api.setToolHabitat('saved', id);
+        if (!result.ok) {
+          habitatStatus.textContent = t(result.message);
+          if (savedHabitats.current === id) savedHabitats = { ...savedHabitats, current: previous };
+        }
+      } catch {
+        habitatStatus.textContent = t('Could not save the habitat selection.');
+        if (savedHabitats.current === id) savedHabitats = { ...savedHabitats, current: previous };
+      }
+      finally { savingHabitat = false; renderHabitats(); }
+    });
+
     function renderHabitats() {
       for (const [field, select] of Object.entries(selects)) {
         select.value = selected[field] ?? '';
         select.disabled = !selected[field] || readOnly || savingHabitat;
       }
+      renderSavedHabitats();
       worldButton.disabled = !worldEnabled || savingHabitat;
       petButton.disabled = expandPet.disabled = !selected.species || readOnly || savingHabitat;
     }
@@ -105,7 +143,6 @@ window.LastraQuickTools = {
       }
       renderHabitats();
     }
-    translateHabitats();
     document.addEventListener('lastra-language', translateHabitats);
     api.onAquarium?.((settings) => {
       selected.environment = settings.environment;
@@ -131,6 +168,7 @@ window.LastraQuickTools = {
         finally { savingHabitat = false; renderHabitats(); }
       });
     }
+    translateHabitats();
     worldButton.addEventListener('click', () => { close(); actions.world(); });
     petButton.addEventListener('click', () => { close(); actions.pet(false); });
     expandPet.addEventListener('click', () => { close(); actions.pet(true); });

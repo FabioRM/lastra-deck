@@ -24,6 +24,7 @@ const causticShader = /* glsl */`
   uniform float tankTime;
   uniform float tankLight;
   uniform float tankNight;
+  uniform float tankNeon;
   uniform float tankFlow;
   uniform float surfaceHeight;
   varying vec3 tankWorld;
@@ -51,6 +52,7 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
     const rockMap = grain === 'rock' && image?.value;
     const sandMap = grain === 'sand' && image?.value;
     Object.assign(shader.uniforms, uniforms);
+    shader.uniforms.tankNeon ??= { value: 1 };
     shader.vertexShader = /* glsl */`
       uniform float tankTime;
       uniform float tankFlow;
@@ -172,6 +174,7 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
       ${nightPattern || habitatBounce ? `if (tankNight > 0.) {
         vec3 baseEmission=totalEmissiveRadiance;
         ${nightPattern}
+        totalEmissiveRadiance=baseEmission+(totalEmissiveRadiance-baseEmission)*tankNeon;
         ${habitatBounce ? `vec3 irradiance=texture2D(habitatLightMap,tankWorld.xz*habitatLightUV.xy+habitatLightUV.zw).rgb;
           // Colonies light the bed and the foot of a boulder. Its crest still catches moonlight.
           float heightAboveBed=max(0.,tankWorld.y-.45);

@@ -71,8 +71,15 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
       random: seededRandom(settings.seed ^ 82717), quality: settings.quality,
       channelZ: habitatChannelZ, waterLevel: HABITAT_WATER_LEVEL });
     const drawFood=fauna.food && makeFood(scene,resources,null,fauna.food);
-    const lightEmitters=movingHabitatLights(scene,fauna.emitters,movingLightCount,{receivers:fauna.receivers});
-    const colonyLights=movingHabitatLights(scene,scenery.glowSources,settings.quality==='high'?2:1,{stationary:true,receivers:fauna.receivers});
+    // Realistic light: glowing animals and plants light more of what is around them, and nothing else glows.
+    const realistic = settings.lightStyle === 'realistic', lampPower = realistic ? 1.9 : 1;
+    const lightEmitters=movingHabitatLights(scene,fauna.emitters,movingLightCount+(realistic?1:0),{receivers:fauna.receivers});
+    const colonyLights=movingHabitatLights(scene,scenery.glowSources,(settings.quality==='high'?2:1)+(realistic?1:0),{stationary:true,receivers:fauna.receivers});
+    const setNeon = (style) => {
+      scenery.setLightStyle?.(style);
+      for (const mesh of fauna.meshes ?? []) if (mesh.material?.userData.habitatNeon) mesh.material.userData.habitatNeon.value = style === 'realistic' ? 0 : 1;
+    };
+    setNeon(settings.lightStyle);
     const bloom = makeAquariumBloom(renderer, resources, settings.quality);
     const resize = habitatViewport(canvas, renderer, camera, bloom, settings.quality);
     const placement = habitatPlacement({ editable, canvas, scene, camera, target, decorations: scenery.nodes,
@@ -97,6 +104,9 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
     scene.add(sky, sun, sun.target, rim);
     const dayRim = new THREE.Color(palette.rim);
     const moonlight = new THREE.Color('#a9c8ff'), dusk = new THREE.Color('#ff9f6b');
+    // With vivid glow the night takes on the colour of the world's own light, as the reef does.
+    const neonRim = new THREE.Color(scenery.neonColours?.[0] ?? '#2cff8c');
+    const glowSky = moonlight.clone().lerp(neonRim, .35), glowFog = neonRim.clone().multiplyScalar(.14).lerp(new THREE.Color('#0a1226'), .45);
     const dayTone = new THREE.Color(DAYLIGHT[settings.lightTone]);
     const ray = new THREE.Raycaster(), cursor = new THREE.Vector2(), point = new THREE.Vector3();
     const tapPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), section ? -HABITAT_WATER_LEVEL : 0);
@@ -122,14 +132,19 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
         shadows.configure(value.shadows);
         fauna.contactShadows?.setVisible(value.shadows !== 'off');
         dayTone.set(DAYLIGHT[value.lightTone]);
+        setNeon(value.lightStyle);
       },
       setLight(phase, lighting = appearance) {
         day = phase.day;
         const night = 1 - THREE.MathUtils.smoothstep(day + phase.twilight * .49, .09, .69);
         const brightness = THREE.MathUtils.lerp(appearance.brightness, lighting.nightBrightness, night) / 100;
         glow = lighting.nightBioluminescence ? night * lighting.glowIntensity / 100 : 0;
-        sky.color.copy(moonlight).lerp(skyDay, day);
-        sky.intensity = THREE.MathUtils.lerp(.24 + phase.moon * .09, palette.fill * .73, day) * brightness;
+        // Vivid glow darkens and tints the night so the glow stands out; realistic nights are darker and moonlit.
+        const adaptation = Math.min(1, glow) * (realistic ? .45 : 1);
+        bloom.setStyle(realistic ? 'realistic' : 'vivid', night);
+        sky.color.copy(moonlight).lerp(skyDay, day).lerp(glowSky, adaptation * .7 * (1 - day));
+        sky.intensity = THREE.MathUtils.lerp(.24 + phase.moon * .09, palette.fill * .73, day) * brightness
+          * (1 - adaptation * .37) * (realistic ? 1 - .22 * night : 1);
         scene.environmentIntensity=(.045+(section ? .54 : .32)*day)*brightness;
         sun.color.copy(moonlight).lerp(dayTone, day).lerp(dusk, phase.twilight * .76);
         const sunHeight=38*(.40+.26*day-.20*phase.twilight);
@@ -138,12 +153,13 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
           sun.position.set(reach*Math.sin(.63-1.42*day),sunHeight,sun.target.position.z+(section || settings.environment==='terrarium' ? 1 : -1)*reach*Math.cos(.63-1.42*day));
           renderer.shadowMap.needsUpdate=true;
         }
-        sun.intensity = (.44 + palette.sun * day + .52 * phase.twilight) * brightness;
-        rim.color.copy(moonlight).lerp(dayRim, day);
-        rim.intensity = (.095 + day * .22) * brightness;
+        sun.intensity = (.44 + palette.sun * day + .52 * phase.twilight) * brightness * (realistic ? 1 - .20 * night : 1);
+        rim.color.copy(moonlight).lerp(dayRim, day).lerp(neonRim, adaptation * .5);
+        rim.intensity = (.095 + day * .22 + adaptation * .17) * brightness;
         // Clear-sky levels, dimmed under a shower while drawing.
         sun.userData.clear = sun.intensity; sky.userData.clear = sky.intensity; rim.userData.clear = rim.intensity;
         scenery.light(day, phase.twilight, brightness, glow);
+        if (scene.fog && adaptation > 0) scene.fog.color.lerp(glowFog, adaptation * .72);
       },
       feed(clientX, clientY) {
         if (settings.plantsOnly) return false;
@@ -209,8 +225,8 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
           }
         }
         drawFood?.();
-        lightEmitters(delta,glow);
-        colonyLights(delta,glow);
+        lightEmitters(delta,glow*lampPower);
+        colonyLights(delta,glow*lampPower);
         if (!editable) {
           camera.position.x = Math.sin(elapsed * .085) * Math.min(.60, width * .045);
           camera.lookAt(target);

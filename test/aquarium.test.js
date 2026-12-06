@@ -1089,21 +1089,64 @@ test('regenerating every habitat and previewing lighting preserve the saved habi
   assert.deepEqual(store.previewLighting(null), null);
 });
 
-test('saved habitat configurations are moved to a backup next to the settings and dropped from them', (t) => {
+test('configurations saved before 2.5.0 come back as saved habitats, once, from the settings and the backup', (t) => {
   const directory = tempDir(t, 'lastra-retired-habitats-');
   const file = path.join(directory, 'aquarium.json');
   const { normalizeAquarium } = require('../src/shared/aquarium');
   const active = normalizeAquarium({ environment: 'alien', gamma: 1.3 });
   const library = [{ name: 'Terrario', settings: normalizeAquarium({ environment: 'terrarium' }) }, { name: 'Pianeta', settings: active }];
+  fs.writeFileSync(path.join(directory, 'aquarium-configurations-backup.json'),
+    JSON.stringify({ version: 1, configurations: [{ name: 'Kelp', settings: normalizeAquarium({ preset: 'forest' }) }, library[0]] }));
   fs.writeFileSync(file, JSON.stringify({ version: 1, settings: active, configurations: library }));
   const store = new AquariumSettings(file);
   assert.deepEqual(store.current, active);
-  assert.equal(store.configurations, undefined);
-  const backup = JSON.parse(fs.readFileSync(path.join(directory, 'aquarium-configurations-backup.json'), 'utf8'));
-  assert.deepEqual(backup.configurations.map((entry) => entry.name), ['Terrario', 'Pianeta']);
+  assert.deepEqual(store.saved.map((entry) => [entry.name, entry.environment]), [['Terrario', 'terrarium'], ['Pianeta', 'alien'], ['Kelp', 'aquarium']]);
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(Object.hasOwn(saved, 'configurations'), false);
-  assert.deepEqual(new AquariumSettings(file).current, active);
+  assert.equal(saved.backupImported, true);
+  // A restored habitat that was deleted stays deleted, and the backup file is left in place.
+  store.deleteHabitat(store.saved.find((entry) => entry.name === 'Kelp').id);
+  const reopened = new AquariumSettings(file);
+  assert.deepEqual(reopened.saved.map((entry) => entry.name), ['Terrario', 'Pianeta']);
+  assert.ok(fs.existsSync(path.join(directory, 'aquarium-configurations-backup.json')));
+  assert.deepEqual(reopened.current, active);
+});
+
+test('habitats are saved under a name, replaced, renamed, deleted and recalled without touching graphics or behaviour', (t) => {
+  const directory = tempDir(t, 'lastra-saved-habitats-');
+  const file = path.join(directory, 'aquarium.json');
+  const { normalizeAquarium, applySavedHabitat, matchSavedHabitat, generateScenery, SAVED_LIMIT } = require('../src/shared/aquarium');
+  let state = 11;
+  const random = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const store = new AquariumSettings(file);
+  const desert = generateScenery(normalizeAquarium({ environment: 'terrarium', lightTone: 'warm', brightness: 120 }), random);
+  const entry = store.saveHabitat('  Deserto   rosso ', desert);
+  assert.equal(entry.name, 'Deserto rosso');
+  assert.equal(entry.environment, 'terrarium');
+  assert.throws(() => store.saveHabitat('   ', desert), /name/);
+  // The same name in another case replaces the entry, keeps its id and takes the name as typed.
+  const again = store.saveHabitat('DESERTO ROSSO', generateScenery(desert, random));
+  assert.equal(again.id, entry.id);
+  store.renameHabitat(again.id, 'Deserto rosso');
+  assert.equal(store.saved.length, 1);
+  const reef = store.saveHabitat('Reef', normalizeAquarium({ preset: 'reef', quality: 'high' }));
+  assert.throws(() => store.renameHabitat(reef.id, 'deserto rosso'), /already/);
+  store.renameHabitat(reef.id, 'Barriera');
+  assert.deepEqual(new AquariumSettings(file).saved.map((item) => item.name), ['Deserto rosso', 'Barriera']);
+  // Recalling keeps graphics, schedule and behaviour, and leaves the other environments alone.
+  const current = normalizeAquarium({ environment: 'alien', quality: 'eco', gamma: 1.4, smartAnimals: true, lighting: 'schedule', dawn: '06:30' });
+  const recalled = applySavedHabitat(current, store.find(again.id));
+  assert.equal(recalled.environment, 'terrarium');
+  assert.deepEqual([recalled.quality, recalled.gamma, recalled.smartAnimals, recalled.lighting, recalled.dawn], ['eco', 1.4, true, 'schedule', '06:30']);
+  assert.deepEqual([recalled.lightTone, recalled.brightness], ['warm', 120]);
+  assert.deepEqual(recalled.habitats.alien, current.habitats.alien);
+  assert.equal(matchSavedHabitat(recalled, store.saved)?.id, again.id);
+  assert.equal(matchSavedHabitat(current, store.saved), null);
+  store.deleteHabitat(reef.id);
+  assert.throws(() => store.deleteHabitat(reef.id), /no longer exists/);
+  for (let i = store.saved.length; i < SAVED_LIMIT; i++) store.saveHabitat('Habitat ' + i, desert);
+  assert.throws(() => store.saveHabitat('One too many', desert), /40/);
+  assert.equal(new AquariumSettings(file).saved.length, SAVED_LIMIT);
 });
 
 test('generated scenery varies the chosen environment and keeps its lighting, graphics and behaviour', () => {

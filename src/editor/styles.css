@@ -611,13 +611,31 @@ main {
 .habitat-preset-body, .habitat-library-fields { display: grid; gap: 9px; }
 .habitat-group-body details > summary { cursor: pointer; font-weight: 600; }
 .habitat-group-body details[open] > summary { margin-bottom: 8px; }
-#habitat-configurations {
+#habitat-saved {
   position-area: bottom span-left; position-try-fallbacks: flip-inline, flip-block;
-  margin: 5px 0; width: min(300px, calc(100vw - 24px)); max-height: 80vh; overflow: auto;
+  margin: 5px 0; width: min(380px, calc(100vw - 24px)); max-height: 80vh; overflow: auto;
   border: 1px solid var(--control-border); border-radius: 8px; padding: 12px;
   background: var(--panel); color: var(--ink); box-shadow: 0 8px 28px var(--editor-shadow);
 }
 .habitat-library-heading { justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+#habitat-saved > p.muted { margin: 0 0 10px; font-size: .86rem; }
+.habitat-saved-list { display: grid; gap: 4px; margin: 0 0 10px; padding: 0; list-style: none; }
+.habitat-saved-list:empty { display: none; }
+.habitat-saved-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px;
+  padding: 5px 6px 5px 9px; border: 1px solid var(--editor-border); border-radius: 6px;
+}
+.habitat-saved-list li[data-current] { border-color: var(--accent); background: var(--selected-surface); }
+.habitat-saved-label { display: grid; min-width: 0; }
+.habitat-saved-label strong { overflow-wrap: anywhere; font-weight: 600; }
+.habitat-saved-label span { color: var(--muted); font-size: .8rem; }
+.habitat-saved-label input { width: 100%; }
+.habitat-saved-actions { display: flex; gap: 2px; }
+#habitat-saved .habitat-saved-actions button { min-height: 28px; padding: 3px 6px; display: inline-flex; align-items: center; }
+.habitat-saved-form { display: flex; align-items: end; gap: 6px; }
+.habitat-saved-form .field { flex: 1; display: grid; gap: 3px; }
+.habitat-saved-form button { display: inline-flex; align-items: center; gap: 6px; }
+#habitat-saved-status:empty { display: none; }
 @container aquarium-controls (max-width: 600px) {
   #aquarium-controls .aquarium-decor-layout { grid-template-columns: minmax(0, 1fr); }
 }

@@ -116,6 +116,9 @@
     depth: { shallow: 'Shallow tank', standard: 'Standard depth', deep: 'Deep tank' },
     current: { calm: 'Still water', gentle: 'Gentle current', strong: 'Strong current' },
     lightTone: { neutral: 'Natural daylight', warm: 'Golden light', blue: 'Blue reef light' },
+    // Vivid: neon bioluminescence on plants, rock and animals, as in the aquarium. Realistic: only living lights glow,
+    // they light what is around them, and night vision turns blue and colourless away from them.
+    lightStyle: { vivid: 'Vivid glow', realistic: 'Realistic light' },
     feedType: { flakes: 'Floating flakes', pellets: 'Slow-sinking pellets', wafers: 'Bottom wafers' },
     lighting: { solar: 'Follow the sun', schedule: 'Local schedule' },
     // Showers in the humid land habitats: misting in the vivarium, rain over the paludarium and the rainforest.
@@ -239,6 +242,7 @@
       bubblePattern: choose(CHOICES.bubblePattern, value.bubblePattern, 'mixed'),
       turtleVisits: choose(CHOICES.turtleVisits, value.turtleVisits, 'occasional'),
       lightTone: choose(CHOICES.lightTone, value.lightTone, 'neutral'),
+      lightStyle: choose(CHOICES.lightStyle, value.lightStyle, 'vivid'),
       feedType: choose(CHOICES.feedType, value.feedType, 'flakes'),
       rocks: bounded(value.rocks, 0, 100, 58),
       plants: bounded(value.plants, 0, 100, 67),
@@ -373,8 +377,68 @@
     return { day: smooth(-6, 23, elevation), twilight: smooth(-11, -2, elevation) * (1 - smooth(1, 19, elevation)) };
   }
 
+  // Saved habitats keep what makes a habitat itself: the environment, its scenery, decorations and
+  // residents, the light tone, brightness and rain. Graphics, schedule, behaviour and touch settings stay
+  // as they are when one is recalled, and so do the other environments.
+  const SAVED_LIMIT = 40;
+  const NAME_LIMIT = 48;
+  const LOOK_FIELDS = ['lightTone', 'brightness', 'rain'];
+  const AQUARIUM_SCENE_FIELDS = ['preset', 'stock', 'layout', 'substrate', 'growth', 'water', 'tank', 'depth', 'current',
+    'algae', 'coralStyle', 'spongeStyle', 'rockStyle', 'bubblePattern', 'turtleVisits', 'rocks', 'plants', 'algaeDensity',
+    'coralDensity', 'spongeDensity', 'bubbleDensity', 'decorations', 'seed', 'plantsOnly', 'botanicalPlants',
+    'botanicalRocks', 'botanicalObjects'];
+  const pick = (source, keys) => Object.fromEntries(keys.filter((key) => Object.hasOwn(source, key)).map((key) => [key, source[key]]));
+
+  function captureHabitat(current) {
+    const settings = normalizeAquarium(current);
+    const { environment } = settings;
+    const scene = environment === 'aquarium' ? pick(settings, AQUARIUM_SCENE_FIELDS) : { ...settings.habitats[environment] };
+    delete scene.texturesEnabled;
+    return { environment, look: pick(settings, LOOK_FIELDS), scene };
+  }
+
+  function applySavedHabitat(current, saved) {
+    const settings = normalizeAquarium(current);
+    const environment = choose(ENVIRONMENTS, saved?.environment, null);
+    if (!environment) return settings;
+    const scene = saved.scene && typeof saved.scene === 'object' && !Array.isArray(saved.scene) ? saved.scene : {};
+    const look = saved.look && typeof saved.look === 'object' && !Array.isArray(saved.look) ? pick(saved.look, LOOK_FIELDS) : {};
+    if (environment === 'aquarium') {
+      return normalizeAquarium({ ...settings, ...look, ...pick(scene, AQUARIUM_SCENE_FIELDS), environment });
+    }
+    const habitat = { ...scene, texturesEnabled: settings.habitats[environment].texturesEnabled };
+    return normalizeAquarium({ ...settings, ...look, environment, habitats: { ...settings.habitats, [environment]: habitat } });
+  }
+
+  const savedName = (value) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, NAME_LIMIT) : '';
+
+  // A list of named habitats: names are unique regardless of case, and every entry is a valid habitat.
+  function normalizeSavedHabitats(input) {
+    if (!Array.isArray(input)) return [];
+    const seen = new Set(), ids = new Set(), list = [];
+    for (const entry of input) {
+      if (list.length >= SAVED_LIMIT) break;
+      const name = savedName(entry?.name);
+      if (!name || seen.has(name.toLocaleLowerCase()) || !Object.hasOwn(ENVIRONMENTS, entry?.environment)) continue;
+      const habitat = captureHabitat(applySavedHabitat(normalizeAquarium(), entry));
+      let id = typeof entry.id === 'string' && /^[a-z0-9-]{1,40}$/.test(entry.id) && !ids.has(entry.id) ? entry.id : '';
+      for (let n = list.length + 1; !id || ids.has(id); n++) id = 'habitat-' + n;
+      seen.add(name.toLocaleLowerCase()); ids.add(id);
+      list.push({ id, name, ...habitat });
+    }
+    return list;
+  }
+
+  // The saved habitat that the current settings show, if any.
+  function matchSavedHabitat(current, list) {
+    const signature = JSON.stringify(captureHabitat(current));
+    return (Array.isArray(list) ? list : []).find((entry) => JSON.stringify({ environment: entry.environment,
+      look: entry.look, scene: entry.scene }) === signature) ?? null;
+  }
+
   const aquarium = { SPECIES, PRESETS, CHOICES, DECORATIONS, DECORATION_LIMIT, STOCK_LIMIT, ENVIRONMENTS, activeHabitat,
-    normalizeAquarium, normalizeNightLighting, regenerateHabitats, applyAquariumPreset, generateScenery, aquariumLight, solarElevation };
+    normalizeAquarium, normalizeNightLighting, regenerateHabitats, applyAquariumPreset, generateScenery, aquariumLight, solarElevation,
+    SAVED_LIMIT, NAME_LIMIT, captureHabitat, applySavedHabitat, normalizeSavedHabitats, matchSavedHabitat, savedName };
   if (typeof module === 'object') module.exports = aquarium;
   else window.LastraAquariumSettings = aquarium;
 }

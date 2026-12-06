@@ -389,9 +389,22 @@ function createTrayMenu({ tray, electron, log, startup, opts, root, platform = p
     const current = state();
     const where = current.edge ? describeDisplay(current.edge) : t(opts.windowed ? 'Windowed mode' : 'XENEON EDGE not found');
     tray.setToolTip(`Lastra: ${where}`);
+    // Saved habitats: one click recalls a habitat and shows it on the deck.
+    const habitats = current.habitats;
+    const habitatMenu = habitats ? [{
+      label: t('Habitats'),
+      submenu: [
+        ...habitats.saved.map(({ id, name }) => ({
+          label: name.replace(/&/g, '&&'), type: 'radio', checked: id === habitats.current, click: () => actions.recallHabitat(id),
+        })),
+        ...(habitats.saved.length ? [{ type: 'separator' }] : [{ label: t('No saved habitats yet'), enabled: false }]),
+        { label: t('Manage saved habitats…'), click: () => actions.openEditor('habitats') },
+      ],
+    }] : [];
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Lastra', click: () => actions.openEditor() },
       { label: t('Reload deck'), click: actions.reloadDeck },
+      ...habitatMenu,
       ...(current.update ? [current.update] : []),
       platform === 'win32' ? loginMenuItem({ startup, dialog, log, refresh, t }) : { label: t('Start with Windows'), enabled: false },
       { label: t('About'), click: () => actions.showInfo(where) },

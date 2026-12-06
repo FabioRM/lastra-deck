@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('lastra', {
   onDeckPet: (callback) => subscribe('deck:pet', callback),
   onDeckPetOpen: (callback) => subscribe('deck:pet:open', callback),
   onAquarium: (callback) => subscribe('deck:aquarium', callback),
+  onSavedHabitats: (callback) => subscribe('deck:saved-habitats', callback),
   onAquariumLightingPreview: (callback) => subscribe('deck:aquarium-lighting-preview', callback),
   closeAquariumLightingPreview: () => ipcRenderer.send('deck:aquarium-lighting-preview:close'),
   interactWithPet: (action, automatic) => ipcRenderer.invoke('pet:interact', action, automatic),

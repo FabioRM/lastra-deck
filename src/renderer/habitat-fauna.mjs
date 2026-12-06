@@ -14,14 +14,18 @@ const NIGHT_RIM={terrarium:'#9fd7a8',vivarium:'#8ff0c0',paludarium:'#86e3e6',ali
 
 function animalMaterial(resources, habitat) {
   const night={value:0}, clock={value:0}, textured={value:1}, rim={value:new THREE.Color(NIGHT_RIM[habitat] ?? '#9fe3d0')};
+  // 1 with vivid glow: a neon outline and glowing pale markings at night. 0 with realistic light.
+  const neon={value:1};
   const material=resources.keep(new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,
     roughness:.74,metalness:.035}));
   material.userData.habitatFinish='animal';
+  material.userData.habitatNeon=neon;
   material.defines = {HABITAT_VARIANT: 1, ...(habitat === 'alien' ? {ALIEN_PIGMENT: 1} : {})};
   material.onBeforeCompile=(shader)=>{
     shader.uniforms.habitatGlow=night;
     shader.uniforms.habitatClock=clock;
     shader.uniforms.habitatNightRim=rim;
+    shader.uniforms.habitatNeon=neon;
     shader.vertexShader=shader.vertexShader.replace('#include <common>', /* glsl */`
       #include <common>
       uniform float habitatClock;
@@ -155,13 +159,17 @@ function animalMaterial(resources, habitat) {
     `);
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>', /* glsl */`
       #include <common>
-      uniform float habitatGlow;
+      uniform float habitatGlow, habitatNeon;
       uniform vec3 habitatNightRim;
       varying float animalGlowMask;
     `).replace('#include <emissivemap_fragment>', /* glsl */`
       #include <emissivemap_fragment>
       float nightEdge=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.4);
-      totalEmissiveRadiance+=habitatNightRim*habitatGlow*(.025+.2*nightEdge)*(.4+.6*sqrt(max(diffuseColor.rgb,vec3(0.))));
+      vec3 coatLight=sqrt(max(diffuseColor.rgb,vec3(0.)));
+      totalEmissiveRadiance+=habitatNightRim*habitatGlow*(.025+.2*nightEdge)*(.4+.6*coatLight)*(.4+.6*habitatNeon);
+      // Vivid glow: a neon outline and glowing pale markings, like the reef fish at night.
+      totalEmissiveRadiance+=habitatGlow*habitatNeon*(habitatNightRim*(.05+1.05*nightEdge)*(.55+.45*coatLight)
+        +coatLight*smoothstep(.42,.86,max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)))*.42);
       vec3 luminousPigment=mix(vec3(.25,.79,.64),sqrt(max(diffuseColor.rgb,vec3(0.))),.72);
       #ifdef ALIEN_PIGMENT
         // Photophores embedded in the tissue, with softer emission toward the limb.
@@ -310,5 +318,5 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
   // With surface textures off the animals keep their colours and identifying marks, without fine detail.
   function setTextures(enabled) { textured.value=enabled ? 1 : 0; }
   return {update,setWeather,setTextures,setPixelScale:traces.setScale,actors,emitters,receivers,contactShadows:contact,food:movement.food,
-    meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract};
+    meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract,probe:movement.probe};
 }

@@ -22,13 +22,17 @@ export function makeAquariumBloom(renderer, resources, quality) {
     depthWrite: false, depthTest: false, blending: THREE.NoBlending,
   }));
   const footprint = { value: new THREE.Vector2() };
-  const extract = material({ source: { value: frame.texture }, footprint }, /* glsl */`
+  // Vivid glow scatters everything bright into wide halos. Realistic light keeps the glare to the
+  // light sources themselves, tight around them, the way an eye or a lens sees it.
+  const threshold = { value: new THREE.Vector2(.32, .93) };
+  const glare = { value: new THREE.Vector2(.40, .32) };
+  const extract = material({ source: { value: frame.texture }, footprint, threshold }, /* glsl */`
     uniform sampler2D source;
-    uniform vec2 footprint;
+    uniform vec2 footprint, threshold;
     vec3 bright(vec2 offset) {
       vec3 c=texture2D(source,coord+offset).rgb;
       float peak=max(max(c.r,c.g),c.b);
-      return c*smoothstep(.32,.93,peak)*min(1.,3./max(.001,peak));
+      return c*smoothstep(threshold.x,threshold.y,peak)*min(1.,3./max(.001,peak));
     }
     void main() {
       gl_FragColor=vec4(.25*(bright(footprint)+bright(-footprint)
@@ -50,13 +54,15 @@ export function makeAquariumBloom(renderer, resources, quality) {
   `);
   const scratch = target(false);
   const amount = { value: 0 };
+  const scotopic = { value: 0 };
   const inverseGamma = { value: 1 };
   const composite = material({
-    source: { value: frame.texture }, nearGlow: { value: near.texture }, farGlow: { value: far.texture }, amount, inverseGamma,
+    source: { value: frame.texture }, nearGlow: { value: near.texture }, farGlow: { value: far.texture }, amount, inverseGamma, glare, scotopic,
     occlusion:{value:false}, sceneDepth:{value:null}, invProjection:{value:new THREE.Matrix4()}, focal:{value:new THREE.Vector2()},
   }, /* glsl */`
     uniform sampler2D source, nearGlow, farGlow, sceneDepth;
-    uniform float amount,inverseGamma;
+    uniform float amount,inverseGamma,scotopic;
+    uniform vec2 glare;
     uniform bool occlusion;
     uniform mat4 invProjection;
     uniform vec2 focal;
@@ -87,7 +93,14 @@ export function makeAquariumBloom(renderer, resources, quality) {
         float peak=max(sceneColour.r,max(sceneColour.g,sceneColour.b));
         sceneColour*=mix(visibility(),1.,smoothstep(.60,1.8,peak));
       }
-      if(amount>0.) sceneColour+=amount*(.40*texture2D(nearGlow,coord).rgb+.32*texture2D(farGlow,coord).rgb);
+      // Away from the lights, night vision runs on the rods: dim surfaces lose their colour and turn blue,
+      // while anything bright enough keeps its own.
+      if(scotopic>0.) {
+        float luminance=dot(sceneColour,vec3(.2126,.7152,.0722));
+        float rods=scotopic*(1.-smoothstep(.035,.38,luminance));
+        sceneColour=mix(sceneColour,luminance*vec3(.62,.80,1.18),rods*.82);
+      }
+      if(amount>0.) sceneColour+=amount*(glare.x*texture2D(nearGlow,coord).rgb+glare.y*texture2D(farGlow,coord).rgb);
       gl_FragColor=vec4(sceneColour,1.);
       #include <tonemapping_fragment>
       if(inverseGamma!=1.) gl_FragColor.rgb=pow(clamp(gl_FragColor.rgb,0.,1.),vec3(inverseGamma));
@@ -114,6 +127,13 @@ export function makeAquariumBloom(renderer, resources, quality) {
       scratch.setSize(nw,nh);
       footprint.value.set(.25/nw,.25/nh);
     },
+    // style: 'vivid' or 'realistic'; night: 0 by day to 1 at night, for the shift to night vision.
+    setStyle(style, night = 0) {
+      const realistic = style === 'realistic';
+      threshold.value.set(realistic ? .52 : .32, realistic ? 1.25 : .93);
+      glare.value.set(realistic ? .36 : .40, realistic ? .11 : .32);
+      scotopic.value = realistic ? Math.min(1, Math.max(0, night)) : 0;
+    },
     draw(scene, view, strength, gamma=1, measuring=false, occlusion=false) {
       amount.value = Math.min(1, strength);
       inverseGamma.value=1/gamma;
@@ -129,7 +149,7 @@ export function makeAquariumBloom(renderer, resources, quality) {
         composite.uniforms.focal.value.set(projection[0]*.5,projection[5]*.5);
       }
       if(measuring) {renderer.info.autoReset=false;renderer.info.reset();}
-      if (strength<=0 && gamma===1 && !occlusion) renderer.render(scene,view);
+      if (strength<=0 && gamma===1 && !occlusion && scotopic.value<=0) renderer.render(scene,view);
       else {
         renderer.setRenderTarget(frame);
         renderer.render(scene,view);

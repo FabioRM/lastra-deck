@@ -268,9 +268,24 @@
             <div class="aquarium-save-actions">
               <span id="aquarium-settings-status" class="settings-status" role="status"></span>
               <button id="aquarium-discard" type="button" class="quiet" form="aquarium-preferences" hidden>Discard changes</button>
+              <button type="button" id="habitat-saved-toggle" class="quiet" popovertarget="habitat-saved" title="Saved habitats: keep this habitat under a name and recall it from the deck or the tray"><svg class="habitat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5h6l2 2h10v12H3V7Z"/></svg><span>Saved habitats</span></button>
               <button type="button" id="habitat-generate" title="Generate new scenery: layout, plants, rocks, decorations and animals; lighting and graphics are kept"><svg class="habitat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg><span>Generate new scenery</span></button>
               <button id="aquarium-save" type="submit" form="aquarium-preferences" class="primary" data-settings-save aria-keyshortcuts="Control+S" title="Save configuration (Ctrl+S)" disabled><svg class="habitat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h12l4 4v13H3V3h2Zm2 0v6h9V3M7 20v-7h10v7"/></svg><span>Save</span></button>
             </div>
+          </div>
+          <div id="habitat-saved" popover role="dialog" aria-labelledby="habitat-saved-heading">
+            <div class="habitat-library-heading">
+              <strong id="habitat-saved-heading" tabindex="-1">Saved habitats</strong>
+              <button type="button" class="quiet" popovertarget="habitat-saved" popovertargetaction="hide" aria-label="Close">&#215;</button>
+            </div>
+            <p class="muted">Keep a habitat under a name, with its environment, scenery, decorations, animals and light. Recall it here, from the deck's quick tools or from the Lastra icon in the taskbar. Graphics, schedule and behaviour settings stay as they are.</p>
+            <ul id="habitat-saved-list" class="habitat-saved-list" aria-labelledby="habitat-saved-heading"></ul>
+            <p id="habitat-saved-empty" class="muted">No saved habitats yet.</p>
+            <form id="habitat-saved-form" class="habitat-saved-form">
+              <label class="field">Save this habitat as<input id="habitat-saved-name" name="name" maxlength="48" autocomplete="off" required></label>
+              <button type="submit" class="primary"><svg class="habitat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h12l4 4v13H3V3h2Zm2 0v6h9V3M7 20v-7h10v7"/></svg><span>Save</span></button>
+            </form>
+            <p id="habitat-saved-status" class="settings-status" role="status"></p>
           </div>
           <aside hidden id="aquarium-preview" class="deck-settings-card" aria-labelledby="aquarium-preview-heading">
             <div id="aquarium-preview-header">
@@ -465,6 +480,8 @@
                   <label class="field"><span>Day brightness <output data-aquarium-range="brightness"></output></span>
                     <input name="brightness" type="range" min="35" max="145"></label>
                 </div>
+                <label class="field">Light style<select name="lightStyle" aria-describedby="habitat-light-style-help"></select></label>
+                <p id="habitat-light-style-help" class="muted">Vivid glow lights up leaves, rock and animals at night, as in the aquarium. Realistic light keeps the glow to living lights, which light what is around them, and dims the night to blue, colourless moonlight away from them. Applies to every environment.</p>
                 <label class="check"><input name="nightBioluminescence" type="checkbox">Night bioluminescence</label>
                 <div class="aquarium-options">
                   <label class="field"><span>Night brightness <output data-aquarium-range="nightBrightness"></output></span>

@@ -80,6 +80,8 @@ function surface(resources, style, uniforms,textures) {
   material.customProgramCacheKey=()=> 'landscape-'+style+(uniforms.habitatMoss?'/paludarium':'')+(photo?'/surface':'');
   material.onBeforeCompile=(shader)=>{
     Object.assign(shader.uniforms,uniforms);
+    shader.uniforms.habitatNeon??={value:1}; shader.uniforms.habitatRealism??={value:0};
+    shader.uniforms.habitatNeonA??={value:new THREE.Color('#2cff8c')}; shader.uniforms.habitatNeonB??={value:new THREE.Color('#2a9bff')};
     if(photo) shader.uniforms.landSurface={value:photo};
     shader.vertexShader='attribute vec4 habitatStem; uniform vec4 habitatContacts[12]; varying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatTime,habitatWind;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>', `#include <begin_vertex>
@@ -178,7 +180,8 @@ function surface(resources, style, uniforms,textures) {
       diffuseColor.rgb*=mix(vec3(1.),vec3(.13,.22,.21),submersion*distanceInWater);
       `:'';
     const glowUniforms=receivesGlow?'uniform sampler2D habitatLightMap; uniform vec4 habitatLightUV;':'';
-    shader.fragmentShader=(mossy?'uniform float habitatMoss;':'')+glowUniforms+'\nvarying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatGlow;\nuniform vec3 habitatFluorescence;\n'+terrainUniforms+
+    shader.fragmentShader=(mossy?'uniform float habitatMoss;':'')+glowUniforms+'\nvarying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatGlow;\nuniform vec3 habitatFluorescence;\n'
+      +'uniform float habitatNeon, habitatRealism;\nuniform vec3 habitatNeonA, habitatNeonB;\n'+(style==='bed' ? '' : 'uniform float habitatTime;\n')+terrainUniforms+
       'uniform float habitatDay;\nuniform float habitatRain;\n'+(photo?'uniform sampler2D landSurface;\n':'')+organicNoise+'\n'+shader.fragmentShader
       .replace('#include <color_fragment>','#include <color_fragment>\n'+(detail[style] || '')+photoDetail+mossLayer+poolDepth)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
@@ -198,15 +201,138 @@ function surface(resources, style, uniforms,textures) {
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
         ${receivesGlow ? `vec3 pool=texture2D(habitatLightMap,landPoint.xz*habitatLightUV.xy+habitatLightUV.zw).rgb;
           float height=max(0.,landPoint.y-.38);
-          totalEmissiveRadiance+=pool*habitatGlow*(.025+.22*diffuseColor.rgb)/(1.+height*height);` : ''}
+          totalEmissiveRadiance+=pool*habitatGlow*(.025+.22*diffuseColor.rgb)*(1.+.8*habitatRealism)/(1.+height*height);` : ''}
         ${style==='accent'||style==='gem'||style==='bract' ? `float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),1.28);
           float fiber=pow(max(0.,cos(landLocal.y*33.+landLocal.x*9.+landLocal.z*4.)),13.);
-          totalEmissiveRadiance+=diffuseColor.rgb*habitatGlow*(.17+.80*edge+.27*fiber);` : ''}
+          totalEmissiveRadiance+=diffuseColor.rgb*habitatGlow*(.17+.80*edge+.27*fiber)${style==='bract' ? '*(1.-.85*habitatRealism)' : ''};` : ''}
         ${leaf ? `float veins=exp(-abs(landLocal.x)*104.)+.44*pow(max(0.,cos(landLocal.y*71.-abs(landLocal.x)*112.)),19.);
-          totalEmissiveRadiance+=habitatFluorescence*habitatGlow*veins*(.18+.32*landLocal.y);` : ''}
+          totalEmissiveRadiance+=habitatFluorescence*habitatGlow*veins*(.18+.32*landLocal.y)*(1.-.85*habitatRealism);` : ''}
         ${style==='stone' ? `float seam=abs(sin(landPoint.y*5.7+landPoint.x*.34+landNoise(landPoint.xz*1.17)*5.));
           float patina=smoothstep(.57,.84,landNoise(landPoint.xz*3.+landPoint.y));
-          totalEmissiveRadiance+=habitatFluorescence*habitatGlow*patina*exp(-seam*26.)*.54;` : ''}
+          totalEmissiveRadiance+=habitatFluorescence*habitatGlow*patina*exp(-seam*26.)*.54*(1.-.85*habitatRealism);` : ''}
+        ${leaf ? `
+        // Vivid night glow, as in the aquarium: neon veins and rims on leaves, crusts along the seams of
+        // rock, fungal strands on wood, mycelium in the soil and spores in the moss. Colonies come and go
+        // across the scenery, so not every plant lights up. Realistic light leaves this out.
+        if(habitatGlow>0. && habitatNeon>0.) {
+          float neon=habitatGlow*habitatNeon;
+          float hueMix=smoothstep(-.55,.75,sin(landPoint.x*.41+landPoint.z*.33+sin(landPoint.z*.57)*1.3));
+          vec3 neonHue=mix(habitatNeonA,habitatNeonB,hueMix)
+            *(.90+.10*sin(habitatTime*.57+landPoint.x*.43-landPoint.y*.87+landPoint.z*.34));
+          float colony=smoothstep(.18,.86,landNoise(landPoint.xz*.21+3.7));
+          float across=abs(landUv.x*2.-1.), along=landUv.y;
+          float blade=smoothstep(.025,.43,along);
+          float rib=(1.-smoothstep(.027,.16,across))*(1.-along*.33);
+          float rimLight=smoothstep(.82,.99,across)*smoothstep(.34,.96,along);
+          float ribs=abs(sin((along-.13*sqrt(across+.006))*27.));
+          float vein=(1.-smoothstep(.060,.28,ribs))*smoothstep(.02,.18,across)*(1.-across);
+          totalEmissiveRadiance+=neon*(.30+.70*colony)*blade*neonHue*(.04+1.10*rib+.30*vein+1.05*rimLight);
+        }` : ''}
+        ${style==='sprig'||style==='moss' ? `
+        // Vivid night glow, as in the aquarium: neon veins and rims on leaves, crusts along the seams of
+        // rock, fungal strands on wood, mycelium in the soil and spores in the moss. Colonies come and go
+        // across the scenery, so not every plant lights up. Realistic light leaves this out.
+        if(habitatGlow>0. && habitatNeon>0.) {
+          float neon=habitatGlow*habitatNeon;
+          float hueMix=smoothstep(-.55,.75,sin(landPoint.x*.41+landPoint.z*.33+sin(landPoint.z*.57)*1.3));
+          vec3 neonHue=mix(habitatNeonA,habitatNeonB,hueMix)
+            *(.90+.10*sin(habitatTime*.57+landPoint.x*.43-landPoint.y*.87+landPoint.z*.34));
+          float colony=smoothstep(.18,.86,landNoise(landPoint.xz*.21+3.7));
+          vec2 cellPoint=landPoint.xz*5.3+landPoint.y*2.1, cellIndex=floor(cellPoint);
+          vec2 cellSeed=fract(sin(vec2(dot(cellIndex,vec2(19.31,73.17)),dot(cellIndex,vec2(51.37,27.23))))*4375.41);
+          float spore=(1.-smoothstep(.05,.20,length(fract(cellPoint)-(.2+.6*cellSeed))))*step(.55,cellSeed.y);
+          totalEmissiveRadiance+=neon*neonHue*1.*(colony*.05+spore*1.6*(.8+.2*sin(habitatTime*(.5+cellSeed.x)+cellSeed.y*6.28)));
+        }` : ''}
+        ${style==='canopy' ? `
+        // Vivid night glow, as in the aquarium: neon veins and rims on leaves, crusts along the seams of
+        // rock, fungal strands on wood, mycelium in the soil and spores in the moss. Colonies come and go
+        // across the scenery, so not every plant lights up. Realistic light leaves this out.
+        if(habitatGlow>0. && habitatNeon>0.) {
+          float neon=habitatGlow*habitatNeon;
+          float hueMix=smoothstep(-.55,.75,sin(landPoint.x*.41+landPoint.z*.33+sin(landPoint.z*.57)*1.3));
+          vec3 neonHue=mix(habitatNeonA,habitatNeonB,hueMix)
+            *(.90+.10*sin(habitatTime*.57+landPoint.x*.43-landPoint.y*.87+landPoint.z*.34));
+          float colony=smoothstep(.18,.86,landNoise(landPoint.xz*.21+3.7));
+          vec2 cellPoint=landPoint.xz*5.3+landPoint.y*2.1, cellIndex=floor(cellPoint);
+          vec2 cellSeed=fract(sin(vec2(dot(cellIndex,vec2(19.31,73.17)),dot(cellIndex,vec2(51.37,27.23))))*4375.41);
+          float spore=(1.-smoothstep(.05,.20,length(fract(cellPoint)-(.2+.6*cellSeed))))*step(.55,cellSeed.y);
+          totalEmissiveRadiance+=neon*neonHue*.5*(colony*.05+spore*1.6*(.8+.2*sin(habitatTime*(.5+cellSeed.x)+cellSeed.y*6.28)));
+        }` : ''}
+        ${style==='stone'||style==='scanned' ? `
+        // Vivid night glow, as in the aquarium: neon veins and rims on leaves, crusts along the seams of
+        // rock, fungal strands on wood, mycelium in the soil and spores in the moss. Colonies come and go
+        // across the scenery, so not every plant lights up. Realistic light leaves this out.
+        if(habitatGlow>0. && habitatNeon>0.) {
+          float neon=habitatGlow*habitatNeon;
+          float hueMix=smoothstep(-.55,.75,sin(landPoint.x*.41+landPoint.z*.33+sin(landPoint.z*.57)*1.3));
+          vec3 neonHue=mix(habitatNeonA,habitatNeonB,hueMix)
+            *(.90+.10*sin(habitatTime*.57+landPoint.x*.43-landPoint.y*.87+landPoint.z*.34));
+          float colony=smoothstep(.18,.86,landNoise(landPoint.xz*.21+3.7));
+          vec3 rockPoint=landLocal;
+          float fold=rockPoint.x*2.8+rockPoint.z*2.3+rockPoint.y*3.9+sin(rockPoint.z*4.9-rockPoint.y*1.7)+.48*sin(rockPoint.x*7.4+rockPoint.z*3.1);
+          float crack=1.-smoothstep(.048,.22,abs(sin(fold*3.6)));
+          float crust=smoothstep(.35,.91,sin(rockPoint.x*4.3+rockPoint.z*2.2+sin(rockPoint.y*4.1))*.7+cos(rockPoint.y*4.8+rockPoint.z*3.6)*.52);
+          totalEmissiveRadiance+=neon*neonHue*crust*(.06+crack*1.15)*(.45+.55*colony);
+        }` : ''}
+        ${style==='wood' ? `
+        // Vivid night glow, as in the aquarium: neon veins and rims on leaves, crusts along the seams of
+        // rock, fungal strands on wood, mycelium in the soil and spores in the moss. Colonies come and go
+        // across the scenery, so not every plant lights up. Realistic light leaves this out.
+        if(habitatGlow>0. && habitatNeon>0.) {
+          float neon=habitatGlow*habitatNeon;
+          float hueMix=smoothstep(-.55,.75,sin(landPoint.x*.41+landPoint.z*.33+sin(landPoint.z*.57)*1.3));
+          vec3 neonHue=mix(habitatNeonA,habitatNeonB,hueMix)
+            *(.90+.10*sin(habitatTime*.57+landPoint.x*.43-landPoint.y*.87+landPoint.z*.34));
+          float colony=smoothstep(.18,.86,landNoise(landPoint.xz*.21+3.7));
+          vec3 grainPoint=landLocal;
+          float fibre=sin(grainPoint.x*7.3+grainPoint.z*8.6+grainPoint.y*.69+1.7*sin(grainPoint.y*1.2+grainPoint.x*.72));
+          float strand=1.-smoothstep(.064,.27,abs(fibre));
+          float growth=smoothstep(-.29,.82,sin(grainPoint.y*3.8+grainPoint.z*1.9)+.38*sin(grainPoint.x*4.1+grainPoint.y*.6));
+          totalEmissiveRadiance+=neon*neonHue*growth*(strand+.014)*(.40+.60*colony);
+        }` : ''}
+        ${style==='bed' ? `
+        // Vivid night glow, as in the aquarium: neon veins and rims on leaves, crusts along the seams of
+        // rock, fungal strands on wood, mycelium in the soil and spores in the moss. Colonies come and go
+        // across the scenery, so not every plant lights up. Realistic light leaves this out.
+        if(habitatGlow>0. && habitatNeon>0.) {
+          float neon=habitatGlow*habitatNeon;
+          float hueMix=smoothstep(-.55,.75,sin(landPoint.x*.41+landPoint.z*.33+sin(landPoint.z*.57)*1.3));
+          vec3 neonHue=mix(habitatNeonA,habitatNeonB,hueMix)
+            *(.90+.10*sin(habitatTime*.57+landPoint.x*.43-landPoint.y*.87+landPoint.z*.34));
+          float colony=smoothstep(.18,.86,landNoise(landPoint.xz*.21+3.7));
+          vec2 soil=landPoint.xz;
+          float shoal=sin(soil.y*1.15+soil.x*.38+2.2*sin(soil.x*.62)+.61*sin(soil.y*.82-soil.x*.28));
+          float hollow=smoothstep(-.53,.81,sin(soil.x*.43+soil.y*.19)*cos(soil.y*.37));
+          vec2 soilCell=soil*3.1, soilIndex=floor(soilCell);
+          vec2 soilSeed=fract(sin(vec2(dot(soilIndex,vec2(19.31,73.17)),dot(soilIndex,vec2(51.37,27.23))))*4375.41);
+          float pin=(1.-smoothstep(.039,.155,length(fract(soilCell)-(.18+.64*soilSeed))))*(.29+soilSeed.y);
+          float glint=.81+.19*sin(soilSeed.x*6.28+habitatTime*(.44+soilSeed.y*.36));
+          totalEmissiveRadiance+=neon*neonHue*smoothstep(.20,.93,shoal)*hollow*(.035+pin*glint*1.8)*(1.-smoothstep(-6.,-26.,landPoint.z));
+        }` : ''}
+        ${style==='cactus' ? `
+        // Vivid night glow, as in the aquarium: neon veins and rims on leaves, crusts along the seams of
+        // rock, fungal strands on wood, mycelium in the soil and spores in the moss. Colonies come and go
+        // across the scenery, so not every plant lights up. Realistic light leaves this out.
+        if(habitatGlow>0. && habitatNeon>0.) {
+          float neon=habitatGlow*habitatNeon;
+          float hueMix=smoothstep(-.55,.75,sin(landPoint.x*.41+landPoint.z*.33+sin(landPoint.z*.57)*1.3));
+          vec3 neonHue=mix(habitatNeonA,habitatNeonB,hueMix)
+            *(.90+.10*sin(habitatTime*.57+landPoint.x*.43-landPoint.y*.87+landPoint.z*.34));
+          float colony=smoothstep(.18,.86,landNoise(landPoint.xz*.21+3.7));
+          totalEmissiveRadiance+=neon*neonHue*(.03+1.3*rim)*(.5+.5*colony);
+        }` : ''}
+        ${style==='accent'||style==='gem'||style==='bract' ? `
+        // Vivid night glow, as in the aquarium: neon veins and rims on leaves, crusts along the seams of
+        // rock, fungal strands on wood, mycelium in the soil and spores in the moss. Colonies come and go
+        // across the scenery, so not every plant lights up. Realistic light leaves this out.
+        if(habitatGlow>0. && habitatNeon>0.) {
+          float neon=habitatGlow*habitatNeon;
+          float hueMix=smoothstep(-.55,.75,sin(landPoint.x*.41+landPoint.z*.33+sin(landPoint.z*.57)*1.3));
+          vec3 neonHue=mix(habitatNeonA,habitatNeonB,hueMix)
+            *(.90+.10*sin(habitatTime*.57+landPoint.x*.43-landPoint.y*.87+landPoint.z*.34));
+          float colony=smoothstep(.18,.86,landNoise(landPoint.xz*.21+3.7));
+          totalEmissiveRadiance+=neon*mix(diffuseColor.rgb*2.2,neonHue,.35)*(.25+1.1*edge);
+        }` : ''}
       `);
   };
   return material;
@@ -263,9 +389,12 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
         if(plant) plant.top=Math.max(plant.top,plant.y+height);
         else plant=plants.add(root.position.x,root.position.y,root.position.z,height);
       }
+      // Every rock an animal could be seen walking through is solid, chips and flat slates included:
+      // anything at least about 10 cm tall and 12 cm across. Only gravel and leaf litter stay underfoot.
       const solid=Boolean(obstacles && (
-        ['stone','scanned','cactus'].includes(style) && !['chip','crown','petal'].includes(shape) &&
-          Math.min(sx,sz)*scale>.18 && sy*scale>.24 ||
+        ['stone','scanned','cactus'].includes(style) && !['crown','petal'].includes(shape) &&
+          Math.min(sx,sz)*scale>.12 && sy*scale>.10 ||
+        style==='gem' && shape==='crystal' && Math.min(sx,sz)*scale>.09 && sy*scale>.2 ||
         style==='wood' && Math.min(sx,sz)*scale>.11 && sy*scale>.64));
       const id=shape+'/'+style+'/'+solid+'/'+Boolean(flexibility);
       if (!groups.has(id)) groups.set(id,{shape,style,parts:[],solid});
@@ -312,6 +441,7 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
           const stem=parts[0][2] ? new THREE.InstancedBufferAttribute(new Float32Array(parts.flatMap(p=>p[2])),4) : null;
           const geometry=withStem(geometries.get(shape),stem);
           const mesh=new THREE.InstancedMesh(geometry,getMaterial(style),parts.length);
+          mesh.name=shape+'/'+style;
           if (solid && style==='wood') mesh.userData.walkable='wood';
           if (solid && (style==='stone' || style==='scanned')) mesh.userData.walkable='rock';
           if (shape==='spray' || shape==='epiphyte') {

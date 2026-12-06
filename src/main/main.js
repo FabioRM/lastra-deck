@@ -21,7 +21,7 @@ const { restoreDeckWindow, watchDeckDisplay } = require('./display-lifecycle');
 const { DeckAppearance } = require('./deck-appearance');
 const { DeckPet } = require('./deck-pet');
 const { AquariumSettings } = require('./aquarium-settings');
-const { ENVIRONMENTS } = require('../shared/aquarium');
+const { ENVIRONMENTS, applySavedHabitat, matchSavedHabitat } = require('../shared/aquarium');
 const { SPECIES: PET_SPECIES, HABITATS: PET_HABITATS } = require('../shared/deck-pet');
 const { createWindowsStartup } = require('./windows-startup');
 const { readTouchDevices } = require('./touch-win32');
@@ -1568,6 +1568,13 @@ function prepareAgentPress({ id, page: expectedPage, gesture, revision }) {
   };
 }
 
+// Named habitats: the deck's quick tools and the tray list them and recall one with a touch.
+function savedHabitatState() {
+  return { saved: aquarium.saved.map(({ id, name, environment }) => ({ id, name, environment })),
+    current: matchSavedHabitat(aquarium.current, aquarium.saved)?.id ?? null };
+}
+let recallSavedHabitat = () => { throw new Error('Lastra is still starting.'); };
+
 function registerIpc() {
   function handle(channel, window, file, callback) {
     ipcMain.handle(channel, (event, ...args) => {
@@ -1785,10 +1792,32 @@ function registerIpc() {
   edit('editor:pet:set', configurePet);
   edit('editor:aquarium:get', () => aquarium.current);
   edit('editor:aquarium:lighting-preview', setAquariumLightingPreview);
+  function announceSavedHabitats() {
+    const state = savedHabitatState();
+    send('deck:saved-habitats', state);
+    if (editor && !editor.isDestroyed()) editor.webContents.send('editor:saved-habitats', state);
+    trayMenu?.refresh();
+  }
+  function recallHabitat(id, show = false) {
+    const entry = typeof id === 'string' ? aquarium.find(id) : null;
+    if (!entry) throw new Error('That saved habitat no longer exists.');
+    const current = configureAquarium(applySavedHabitat(aquarium.current, entry));
+    if (editor && !editor.isDestroyed()) editor.webContents.send('editor:aquarium-changed', current);
+    if (show && current.enabled) {
+      const display = deckDisplay();
+      if ((display || opts.windowed) && showDeck(display)) {
+        setDeckView('aquarium');
+        sendDeckNavigation();
+      }
+    }
+    return current;
+  }
+  recallSavedHabitat = recallHabitat;
   function configureAquarium(settings) {
     const wasEnabled = aquarium.current.enabled;
     const current = aquarium.configure(settings);
     send('deck:aquarium', current);
+    announceSavedHabitats();
     if (!current.enabled) setAquariumLightingPreview(null);
     else if (aquarium.lightingPreview) send('deck:aquarium-lighting-preview', aquarium.lightingPreview);
     if (current.enabled !== wasEnabled) {
@@ -1799,9 +1828,26 @@ function registerIpc() {
     return current;
   }
   edit('editor:aquarium:set', configureAquarium);
+  edit('editor:habitats:list', () => aquarium.saved);
+  // Expected refusals (no name, a taken name, a full list) come back as a message for the editor to show.
+  function changeSavedHabitats(change) {
+    try {
+      const entry = change();
+      announceSavedHabitats();
+      return { ok: true, entry, saved: aquarium.saved };
+    } catch (error) {
+      return { ok: false, message: error.message, saved: aquarium.saved };
+    }
+  }
+  edit('editor:habitats:save', (name, settings) => changeSavedHabitats(() => aquarium.saveHabitat(name, settings)));
+  edit('editor:habitats:rename', (id, name) => changeSavedHabitats(() => aquarium.renameHabitat(id, name) && aquarium.find(id)));
+  edit('editor:habitats:delete', (id) => changeSavedHabitats(() => { aquarium.deleteHabitat(id); return null; }));
   deck('tools:habitat:set', (field, value) => {
     if (typeof value !== 'string') throw new Error('Invalid habitat selection.');
-    if (field === 'environment' && Object.hasOwn(ENVIRONMENTS, value)) {
+    if (field === 'saved') {
+      if (!aquarium.find(value)) return { ok: false, message: 'That saved habitat no longer exists.' };
+      recallHabitat(value);
+    } else if (field === 'environment' && Object.hasOwn(ENVIRONMENTS, value)) {
       configureAquarium({ ...aquarium.current, environment: value });
     } else if ((field === 'species' && Object.hasOwn(PET_SPECIES, value)) || (field === 'habitat' && Object.hasOwn(PET_HABITATS, value))) {
       configurePet({ ...deckPet.current.settings, [field]: value });
@@ -2208,6 +2254,7 @@ function registerIpc() {
     send('deck:appearance', appearance.current);
     send('deck:pet', deckPet.current);
     send('deck:aquarium', aquarium.lightingPreview?.settings ?? aquarium.current);
+    send('deck:saved-habitats', savedHabitatState());
     send('deck:aquarium-lighting-preview', aquarium.lightingPreview);
     sendDeckNavigation();
     if (feeds) {
@@ -2919,7 +2966,7 @@ function start() {
     tray, electron: { Menu, dialog, clipboard, screen, shell }, log, startup, opts, root: ROOT,
     language: () => interfaceLanguage.language,
     state: () => ({ edge, store, activities, viewOnly, navigation, pages, monitoring, retainedTelemetry, deckReveal,
-      panelMeasurement, preferredDisplay, win, update: updater?.menuItem(
+      panelMeasurement, preferredDisplay, win, habitats: aquarium ? savedHabitatState() : null, update: updater?.menuItem(
         (label, values) => translate(interfaceLanguage.language, label, values),
         () => openEditor('updates'), restartToUpdate) ?? null, agent: agentAccess ? { access: agentAccess, service: agentService, drafts: agentDrafts,
         gestureFixtures: agentGestureFixtures, runs: agentRuns, apply: agentApply, projects: agentProjects } : null }),
@@ -2948,6 +2995,10 @@ function start() {
           translate(interfaceLanguage.language, result.message));
       },
       showDeck: () => showDeck(), revealDesktop: () => revealDesktop(), quit: () => app.quit(),
+      recallHabitat: (id) => {
+        try { recallSavedHabitat(id, true); }
+        catch (error) { dialog.showErrorBox(translate(interfaceLanguage.language, 'Saved habitats'), translate(interfaceLanguage.language, error.message)); }
+      },
     },
   });
   updater = createUpdater({ app, log, preview: Boolean(opts.preview), supported: process.platform === 'win32', onChange: () => {
