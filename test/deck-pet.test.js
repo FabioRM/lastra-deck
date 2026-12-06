@@ -203,13 +203,18 @@ test('care stations are selectable in every habitat and apply their action once 
         assert.equal(movement.activeStation, id);
         if (motion) {
           assert.equal(movement.effect, undefined);
-          draw(4);
-          movement = draw(4.9);
+          // The walk is simulated in small steps, so a long gap can already include the arrival and its effect.
+          movement = draw(4);
+          const later = draw(4.9);
+          if (!movement.effect) movement = later;
+          else assert.equal(later.effect, undefined, 'the effect fires once');
         }
         assert.deepEqual(movement.effect, { action, automatic: false });
         assert.equal(draw(5.1).effect, undefined);
         if (action === 'sleep') {
-          const asleep = draw(5.2, true);
+          // Falling asleep away from the bed, the pet walks there first and then settles exactly on it.
+          draw(5.2, true);
+          const asleep = draw(12, true);
           assert.deepEqual([asleep.x, asleep.z, asleep.elevation], [feature.x, feature.z, feature.elevation]);
         }
       }

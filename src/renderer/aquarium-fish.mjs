@@ -7,31 +7,35 @@ const FISH = {
   clown: { shape:[.45,.22,.42,.25,.37], palette:['#ef7925','#ffeac2','#1d1820'], size:.72, speed:1.32, pattern:0,
     head:.85, tail:'round', crest:'notched', pectoral:'round', edge:.95 },
   tang: { shape:[.55,.16,.40,.17,.47], palette:['#2875dc','#f6d743','#142648'], size:1.08, speed:.82, pattern:1,
-    head:.7, tail:'lunate', crest:'long', edge:.85 },
-  anthias: { shape:[.26,.11,.44,.19,.34], palette:['#df792a','#ffcb7f','#a6456b'], size:.49, speed:1.05, pattern:2 },
-  cardinal: { shape:[.35,.125,.42,.35,.40], palette:['#b2a48a','#e1dac2','#272234'], size:.59, speed:.79, pattern:3 },
+    head:.7, tail:'lunate', crest:'long', edge:.85, spine:true, snout:.05 },
+  anthias: { shape:[.26,.11,.44,.19,.34], palette:['#df792a','#ffcb7f','#a6456b'], size:.49, speed:1.05, pattern:2, lyre:.3 },
+  cardinal: { shape:[.35,.125,.42,.35,.40], palette:['#b2a48a','#e1dac2','#272234'], size:.59, speed:.79, pattern:3, crest:'split' },
   sardine: { shape:[.20,.11,.4,.14,.30], palette:['#75958d','#deebe6','#213e46'], size:.58, speed:1.24, pattern:4 },
-  rockfish: { shape:[.34,.175,.49,.33,.29], palette:['#a65c36','#de9d62','#312525'], size:1.07, speed:.64, pattern:5 },
-  tetra: { shape:[.22,.104,.35,.15,.27], palette:['#183e53','#5ce7ff','#d74753'], size:.50, speed:1.17, pattern:6 },
-  discus: { shape:[.59,.145,.28,.42,.42], palette:['#ce5634','#e99f58','#4f292d'], size:1.11, speed:.66, pattern:7 },
-  cory: { shape:[.27,.154,.42,.23,.29], palette:['#aa8f56','#ddd5aa','#364b42'], size:.57, speed:.62, pattern:8 },
-  blackClown: { shape:[.46,.225,.40,.26,.38], palette:['#251d21','#fff4da','#08070e'], size:.72, speed:1.22, pattern:0,
-    head:.85, tail:'round', crest:'notched', pectoral:'round', edge:.6 },
+  rockfish: { shape:[.34,.175,.49,.33,.29], palette:['#a65c36','#de9d62','#312525'], size:1.07, speed:.64, pattern:5,
+    opercle:true, pectoralScale:1.3, pectoral:'round' },
+  tetra: { shape:[.22,.104,.35,.15,.27], palette:['#183e53','#5ce7ff','#d74753'], size:.50, speed:1.17, pattern:6, adipose:true },
+  discus: { shape:[.59,.145,.28,.42,.42], palette:['#ce5634','#e99f58','#4f292d'], size:1.11, speed:.66, pattern:7, head:.6 },
+  cory: { shape:[.30,.16,.40,.25,.29], palette:['#aa8f56','#ddd5aa','#364b42'], size:.57, speed:.62, pattern:8,
+    head:.35, barbels:2, adipose:true, pectoral:'round' },
+  blackClown: { shape:[.48,.215,.37,.32,.36], palette:['#251d21','#fff4da','#08070e'], size:.70, speed:1.22, pattern:0,
+    head:.95, tail:'round', crest:'notched', pectoral:'round', edge:.6, pectoralScale:1.12 },
   yellowTang: { shape:[.55,.12,.32,.22,.40], palette:['#f7cd29','#fff197','#b6861a'], size:1.01, speed:.91, pattern:9,
-    head:.55, tail:'lunate', crest:'long' },
-  regal: { shape:[.37,.14,.31,.39,.32], palette:['#daa236','#b8dded','#353b79'], size:1.08, speed:.83, pattern:10 },
-  mandarin: { shape:[.26,.18,.35,.37,.35], palette:['#1b9a9c','#dfa636','#343b91'], size:.62, speed:.63, pattern:11 },
-  gramma: { shape:[.26,.128,.40,.27,.26], palette:['#aa379a','#f6be33','#3d195e'], size:.60, speed:.96, pattern:12 },
-  flame: { shape:[.41,.132,.33,.30,.31], palette:['#eb5b20','#f49b35','#302340'], size:.78, speed:.86, pattern:13 },
+    head:.55, tail:'lunate', crest:'long', spine:true, snout:.11 },
+  regal: { shape:[.37,.14,.31,.39,.32], palette:['#daa236','#b8dded','#353b79'], size:1.08, speed:.83, pattern:10, opercle:true, tail:'round' },
+  mandarin: { shape:[.26,.18,.35,.37,.35], palette:['#1b9a9c','#dfa636','#343b91'], size:.62, speed:.63, pattern:11,
+    head:.5, crest:'split', pectoral:'round', pectoralScale:1.6, tail:'round' },
+  gramma: { shape:[.26,.128,.40,.27,.26], palette:['#aa379a','#f6be33','#3d195e'], size:.60, speed:.96, pattern:12, tail:'round', pelvic:.55 },
+  flame: { shape:[.41,.132,.33,.30,.31], palette:['#eb5b20','#f49b35','#302340'], size:.78, speed:.86, pattern:13, opercle:true },
   butterfly: { shape:[.45,.106,.29,.34,.29], palette:['#efeee1','#dc8d41','#292432'], size:.91, speed:.81, pattern:14, fins:'beak' },
-  moorish: { shape:[.43,.109,.31,.46,.35], palette:['#eceadc','#efcf59','#242631'], size:1.00, speed:.80, pattern:15, fins:'streamer' },
+  moorish: { shape:[.43,.109,.31,.46,.35], palette:['#eceadc','#efcf59','#242631'], size:1.00, speed:.80, pattern:15, fins:'streamer', snout:.16 },
   guppy: { shape:[.23,.11,.52,.20,.54], palette:['#437fba','#f9a247','#37316c'], size:.46, speed:.93, pattern:16, fins:'fan' },
   betta: { shape:[.28,.13,.55,.35,.72], palette:['#4252c7','#d96093','#29306a'], size:.71, speed:.52, pattern:17, fins:'veil' },
-  rummy: { shape:[.19,.099,.39,.17,.25], palette:['#9bbab0','#db4b4a','#39454b'], size:.48, speed:1.21, pattern:18 },
-  goldfish: { shape:[.37,.20,.54,.33,.63], palette:['#ea6a29','#ffd3a2','#ae3828'], size:.91, speed:.72, pattern:19, fins:'veil' },
+  rummy: { shape:[.19,.099,.39,.17,.25], palette:['#9bbab0','#db4b4a','#39454b'], size:.48, speed:1.21, pattern:18, adipose:true, snout:.05 },
+  goldfish: { shape:[.41,.22,.52,.33,.6], palette:['#ea6a29','#ffd3a2','#ae3828'], size:.91, speed:.72, pattern:19, fins:'veil',
+    head:.55, twin:true },
   angel: { shape:[.62,.101,.36,.55,.46], palette:['#d2d1bd','#f2e0a6','#1f2322'], size:.86, speed:.64, pattern:20, fins:'filaments',
     head:.25, sail:.8 },
-  koi: { shape:[.28,.19,.46,.215,.34], palette:['#eee1cd','#e95335','#5e5456'], size:1.27, speed:.71, pattern:21 },
+  koi: { shape:[.28,.19,.46,.215,.34], palette:['#eee1cd','#e95335','#5e5456'], size:1.27, speed:.71, pattern:21, head:.45, barbels:2 },
 };
 
 // Paired fins (pectorals, and an angelfish's pelvic filaments) row on their own; other fins are part 2.
@@ -55,7 +59,7 @@ function fishGeometry(species, detailed) {
     return height*envelope*(below ? .88 : 1)+.065*(1-Math.min(t/.22,1));
   };
   for (let ring=0; ring<=ringCount; ring++) {
-    const t=ring/ringCount, x=-.74+1.68*t + (species.fins === 'beak' ? .19*t**7 : 0);
+    const t=ring/ringCount, x=-.74+1.68*t + (species.fins === 'beak' ? .19*t**7 : 0) + (species.snout ?? 0)*t**9;
     // The head rounds off for blunt-headed reef fish instead of tapering to a point.
     const taper = t>.5 ? .72*(1-(species.head ?? 0)*.55) : .72;
     const envelope = Math.pow(Math.max(.004, Math.sin(Math.PI*t)), taper)*(.63+t*.47);
@@ -86,7 +90,9 @@ function fishGeometry(species, detailed) {
       return [-.77 - Math.cos(angle) * tailLength * fold, Math.sin(angle) * tailWidth * fold,
         Math.sin(index * .76) * .065 * Math.cos(angle)];
     });
-    membrane([-.65,0,0], [[-.73,-.07,0],...fringe,[-.73,.07,0]], 1);
+    // A fantail goldfish has a double tail: two fans spread a little apart.
+    if (species.twin) for (const side of [-1,1]) membrane([-.65,0,side*.03], [[-.73,-.07,side*.03],...fringe.map(([x,y,z])=>[x,y*.92,z+side*.11]),[-.73,.07,side*.03]], 1);
+    else membrane([-.65,0,0], [[-.73,-.07,0],...fringe,[-.73,.07,0]], 1);
   } else if (species.tail === 'round') {
     const fan = Array.from({ length: 15 }, (_, index) => {
       const angle = (index / 14 - .5) * Math.PI * .92;
@@ -96,9 +102,13 @@ function fishGeometry(species, detailed) {
   } else if (species.tail === 'lunate') {
     membrane([-.65,0,0], [[-.74,.069,0],[end+.05,tailWidth*.96,0],[end-.03,tailWidth*1.04,0],[end+tailLength*.2,tailWidth*.42,.012],
       [end+tailLength*.27,0,.016],[end+tailLength*.2,-tailWidth*.42,.012],[end-.03,-tailWidth*1.04,0],[end+.05,-tailWidth*.96,0],[-.74,-.068,0]],1);
-  } else membrane([-.65,0,0], [[-.74,.069,0],[end+.12,tailWidth*.85,0],[end,tailWidth,0],
-    [end+.082,tailWidth*.49,.016],[end+tailLength*.51,0,.019],[end+.05,-tailWidth*.59,0],
-    [end,-tailWidth*.84,0],[end+.13,-tailWidth*.72,0],[-.74,-.068,0]],1);
+  } else {
+    // A lyretail's outer rays run on into long filaments.
+    const lyre=species.lyre ?? 0;
+    membrane([-.65,0,0], [[-.74,.069,0],[end+.12,tailWidth*.85,0],[end-lyre,tailWidth*(1+lyre*.6),0],
+      [end+.082,tailWidth*.49,.016],[end+tailLength*.51,0,.019],[end+.05,-tailWidth*.59,0],
+      [end-lyre,-tailWidth*(.84+lyre*.6),0],[end+.13,-tailWidth*.72,0],[-.74,-.068,0]],1);
+  }
 
   const dorsalCount=species.pattern===5 ? 18 : (detailed ? 15 : 9);
   const upper=[], lower=[];
@@ -106,7 +116,8 @@ function fishGeometry(species, detailed) {
     const t=i/dorsalCount, x=.61-t*1.28;
     const lobe=(from,to,power)=>Math.pow(Math.max(0,Math.sin(Math.PI*THREE.MathUtils.clamp((t-from)/(to-from),0,1))),power);
     // A clownfish's spiny and soft dorsal fins form two rounded lobes; a tang's runs long and low.
-    const shape=species.crest === 'notched' ? Math.max(lobe(0,.46,.7)*.66,lobe(.36,1,.55))
+    const shape=species.crest === 'split' ? Math.max(lobe(0,.34,.55)*1.3,lobe(.44,1,.7)*.72)
+      : species.crest === 'notched' ? Math.max(lobe(0,.46,.7)*.66,lobe(.36,1,.55))
       : species.crest === 'long' ? Math.pow(Math.max(0,Math.sin(Math.PI*t)),.3)*(1-.2*t)
       : Math.pow(Math.max(0,Math.sin(Math.PI*t)),.75)*(1-.41*t);
     const serration=species.pattern===5 ? (i%2 ? .72 : 1.18) : (i%2 ? .93 : 1);
@@ -128,13 +139,20 @@ function fishGeometry(species, detailed) {
   membrane([.18,height*.48,0],upper,2);
   membrane([-.16,-height*.51,0],lower,2);
   for (const side of [-1,1]) {
-    const base=thickness*.85*side;
-    if (species.pectoral === 'round') membrane([.37,-height*.33,base], [[.40,-height*.27,base],[.2,-height*.27,base*1.42],
-      [.03,-height*.45,base*1.88],[-.03,-height*.7,base*2.05],[.06,-height*.9,base*1.98],[.24,-height*.86,base*1.6],[.40,-height*.5,base]],PAIRED);
-    else membrane([.37,-height*.33,base], [[.40,-height*.27,base],[.16,-height*.34,base*1.47],[-.05,-height*.86,base*2.03],
-      [.07,-height*1.01,base*1.97],[.29,-height*.66,base*1.38],[.40,-height*.48,base]],PAIRED);
-    if (species.fins === 'filaments') membrane([.43,-.31,base], [[.44,-.34,base],[.40,-.64,base*.89],
-      [.13,-1.14,base*.8],[.15,-.76,base],[.30,-.39,base]], PAIRED);
+    const base=thickness*.85*side, pec=species.pectoralScale ?? 1;
+    const fin=(points)=>points.map(([x,y,z])=>[.40+(x-.40)*pec,-height*.33+(y+height*.33)*pec,base+(z-base)*pec]);
+    if (species.pectoral === 'round') membrane([.37,-height*.33,base], fin([[.40,-height*.27,base],[.2,-height*.27,base*1.42],
+      [.03,-height*.45,base*1.88],[-.03,-height*.7,base*2.05],[.06,-height*.9,base*1.98],[.24,-height*.86,base*1.6],[.40,-height*.5,base]]),PAIRED);
+    else membrane([.37,-height*.33,base], fin([[.40,-height*.27,base],[.16,-height*.34,base*1.47],[-.05,-height*.86,base*2.03],
+      [.07,-height*1.01,base*1.97],[.29,-height*.66,base*1.38],[.40,-height*.48,base]]),PAIRED);
+    if (species.fins === 'filaments' || species.pelvic) {
+      const reach=species.pelvic ?? 1;
+      membrane([.43,-.31*height/.62,base], [[.44,-.34*height/.62,base],[.40,-.31-(.33*reach),base*.89],
+        [.13,-.31-.83*reach,base*.8],[.15,-.31-.45*reach,base],[.30,-.39*height/.62,base]], PAIRED);
+    }
+    if (species.barbels) for (let j=0;j<species.barbels;j++) appendBall(.80+(species.snout ?? 0), -height*(.08+.07*j), side*(.03+.03*j), .085, .011, .011, 0);
+    if (species.opercle) appendBall(.44, -height*.12, side*thickness*.74, .075, .014, .016, 2);
+    if (species.spine) appendBall(-.64, .02, side*thickness*.34, .06, .013, .012, 5);
     // Cornea, iris and pupil use the same draw call and follow the body deformation.
     const eyeRadius = species.pattern===3 ? .103 : species.pattern===4 ? .079 : .075;
     const centerZ = thickness*.64*side;
@@ -142,6 +160,7 @@ function fishGeometry(species, detailed) {
     appendBall(.677, height*.35, centerZ+side*eyeRadius*.42, eyeRadius*.70, eyeRadius*.73, eyeRadius*.35, 4);
     appendBall(.700, height*.39, centerZ+side*eyeRadius*.67, eyeRadius*.22, eyeRadius*.23, eyeRadius*.10, 5);
   }
+  if (species.adipose) appendBall(-.43, height*.66, 0, .05, .04, .012, 2);
   function appendBall(x,y,z,sx,sy,sz,kind) {
     const shape=new THREE.SphereGeometry(1,10,6);
     const attr=shape.attributes.position, start=pieces.length;
@@ -193,6 +212,8 @@ const pigmentShader = /* glsl */`
       pigment=mix(pigment,paleColor,1.-smoothstep(-.71,-.63,x));
     #elif FISH_PATTERN == 2
       pigment=mix(baseColor,mix(paleColor,darkColor,smoothstep(-.05,.28,y)),.39 + .30*sin(x*2.3-y*3.));
+      // The violet stripe from the eye to the pectoral fin.
+      pigment=mix(pigment,vec3(.62,.30,.78),stripe(y+(x-.62)*.55,.0,.022)*smoothstep(.28,.42,x)*(1.-smoothstep(.62,.74,x)));
     #elif FISH_PATTERN == 3
       float a=x+y*.34;
       float bars=max(stripe(a,.57,.084),max(stripe(a,.07,.077),stripe(a,-.43,.094)));
@@ -203,6 +224,8 @@ const pigmentShader = /* glsl */`
       pigment=mix(paleColor,baseColor,smoothstep(-.1,.16,y));
       pigment=mix(pigment,darkColor,smoothstep(.04,.2,y)*.78);
       pigment=mix(pigment,paleColor,stripe(y,-.02,.034)*.48);
+      // A row of dark spots along the flank.
+      pigment=mix(pigment,darkColor,stripe(y,.075,.032)*pow(max(0.,sin(x*21.)),10.)*.85*(1.-smoothstep(.2,.5,x)));
       pigment*=1.+.23*pattern;
     #elif FISH_PATTERN == 5
       float mottling=sin(x*14.+sin(y*23.)+z*6.)*sin(y*18.-x*12.+z*15.);
@@ -218,6 +241,8 @@ const pigmentShader = /* glsl */`
     #elif FISH_PATTERN == 8
       float band=stripe(y,.078+sin(x*2.)*.13,.125);
       pigment=mix(mix(baseColor,paleColor,belly*.66),darkColor,band*.77);
+      // Two rows of bony plates catch the light as fine vertical seams.
+      pigment*=1.-.18*(1.-smoothstep(.0,.08,abs(fract(x*9.)-.5)-.38));
     #elif FISH_PATTERN == 9
       pigment=mix(baseColor,paleColor,.48*belly);
       pigment=mix(pigment,darkColor,smoothstep(.32,.49,y)*.58);
@@ -242,9 +267,14 @@ const pigmentShader = /* glsl */`
     #elif FISH_PATTERN == 15
       float band=max(stripe(x+y*.49,.66,.13),stripe(x+y*.62,-.14,.25));
       pigment=mix(mix(baseColor,paleColor,stripe(x+y*.2,-.49,.28)),darkColor,band);
-    #elif FISH_PATTERN == 16 || FISH_PATTERN == 17
+    #elif FISH_PATTERN == 16
+      // A guppy: a small olive-grey body; the colour is in the tail.
       float iridescence=.5+.5*cos(x*27.+y*17.+z*13.);
-      pigment=mix(baseColor,paleColor,(.25+.30*iridescence)*(1.-smoothstep(-.32,.63,x)));
+      pigment=mix(vec3(.46,.48,.40),baseColor,(.18+.25*iridescence)*smoothstep(-.6,-.2,-x));
+    #elif FISH_PATTERN == 17
+      // A betta: the whole body in its colour with a metallic sheen across the scales.
+      float sheen=pow(.5+.5*cos(x*31.+y*23.+z*9.),3.);
+      pigment=mix(baseColor*.82,mix(baseColor,paleColor,.35),sheen*.6);
     #elif FISH_PATTERN == 18
       pigment=mix(mix(baseColor,paleColor,smoothstep(.39,.71,x)),darkColor,
         (1.-smoothstep(-.66,-.49,x)) * pow(.5+.5*cos(y*47.),3.));
@@ -267,8 +297,13 @@ const pigmentShader = /* glsl */`
         fin = mix(darkColor,paleColor,pow(abs(sin(y*55.+x*23.)*cos(x*36.)),11.));
       #elif FISH_PATTERN == 0
         fin = baseColor*(.86+.14*rays);
-      #elif FISH_PATTERN == 16 || FISH_PATTERN == 17
-        fin=mix(mix(baseColor,paleColor,.6),darkColor,pow(abs(sin(y*29.+x*7.)),8.)*.63);
+      #elif FISH_PATTERN == 16
+        float dots=pow(max(0.,sin(x*40.+sin(y*30.))*sin(y*37.)),6.);
+        fin=mix(mix(baseColor,paleColor,.6),darkColor,max(pow(abs(sin(y*29.+x*7.)),8.)*.63,dots*.8));
+      #elif FISH_PATTERN == 17
+        // Long flowing fins: the body colour deepening along dark rays, paler at the trailing edge.
+        fin=mix(baseColor*.9,darkColor,pow(abs(sin(y*36.+x*5.)),10.)*.55);
+        fin=mix(fin,paleColor,smoothstep(-.9,-1.25,x)*.45);
       #endif
       pigment=fin;
     }
@@ -409,6 +444,19 @@ function fishMaterial(resources, species, uniforms, stroke) {
   return material;
 }
 
+// Thin decorations (filaments, barbels, a second tail, small spines) do not change how much room a
+// fish needs to swim: its clearance comes from the plain body and fins.
+const DECORATIONS = ['lyre','pelvic','barbels','twin','spine','opercle','adipose','snout','pectoralScale'];
+function clearanceGeometry(species, geometry) {
+  if (!DECORATIONS.some((key) => species[key])) return geometry;
+  const plain = { ...species };
+  for (const key of DECORATIONS) delete plain[key];
+  const reference = fishGeometry(plain, false);
+  reference.userData.disposable = true;
+  geometry.userData.clearanceBox = reference.boundingBox.clone();
+  return reference;
+}
+
 function swimClearance(geometry) {
   const vertices=geometry.attributes.position;
   let radius=0, height=0;
@@ -421,6 +469,7 @@ function swimClearance(geometry) {
   const {min,max}=geometry.boundingBox;
   const contact={center:(min.x+max.x)*.5,half:[(max.x-min.x)*.5,
     Math.max(-min.y,max.y)+.08,Math.max(-min.z,max.z)+.225]};
+  if (geometry.userData.disposable) geometry.dispose();
   return { radius:radius+.065, height, nose:.74, contact };
 }
 
@@ -443,7 +492,7 @@ export function makeFish(scene, resources, uniforms, settings, random, width, la
         radius:2.1*species.size,power:1.75*species.size,visible:()=>mesh.visible});
       return mesh;
     });
-    movement.add(id,species,meshes,random,swimClearance(geometry));
+    movement.add(id,species,meshes,random,swimClearance(clearanceGeometry(species,geometry)));
   }
   const rays=makeRays(scene,resources,uniforms,random,settings.stock.ray);
   if (!rays.length) return Object.assign((delta,day)=>movement.draw(delta,day),{ startle:movement.startle });

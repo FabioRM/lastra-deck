@@ -95,3 +95,13 @@ test('long-range charts are separate from current Stats reading values and unsup
   assert.equal(view.readings.find(({ id }) => id === 'cpu').chartWindow, undefined);
   assert.equal(view.overview.find(({ id }) => id === 'fps').chartWindow, undefined);
 });
+
+test('a CPU temperature from Intel IPF is retained on its own clock while the hardware source is stale', (t) => {
+  const file = path.join(directory(t), 'telemetry-history.json');
+  const now = NOW;
+  const store = new RetainedTelemetry(file, { hours: 1, now: () => now });
+  store.record({ sampledAt: now, hardwareAt: now - 10_000, hardwareStaleMs: 6_000, gpu: .5, cpuTemp: 88,
+    metricSources: { cpuTemp: { source: 'ipf', at: now - 1_000, staleMs: 6_000 } } });
+  assert.deepEqual(store.chart('cpuTemp', HOUR, now).points, [[now - 1_000, 88]]);
+  assert.deepEqual(store.chart('gpu', HOUR, now).points, [], 'the stale hardware sample is skipped');
+});

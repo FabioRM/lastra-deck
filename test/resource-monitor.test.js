@@ -121,3 +121,18 @@ test('the resources view updates refresh settings without forcing more process s
   advance(10_000);
   assert.equal(monitor.snapshot().rows[0].cpuStatus, 'ready');
 });
+
+test('the hardware row adds up every sensor helper process without counting them as Electron processes', () => {
+  const helpers = { hardware: [30, 31, undefined], media: null };
+  const monitor = new ResourceMonitor({
+    now: () => 100, cores: 4, helperPids: () => helpers,
+    readApp: () => [
+      { pid: 11, creationTime: 101, cpu: { cumulativeCPUUsage: 1 }, memory: { workingSetSize: 70 * 1024 } },
+      { pid: 31, creationTime: 104, cpu: { cumulativeCPUUsage: 1 }, memory: { workingSetSize: 20 * 1024 } },
+    ],
+    readHelper: (pid) => ({ started: BigInt(pid), cpuSeconds: 0.5, workingSetKiB: (pid === 30 ? 12 : 20) * 1024 }),
+  });
+  const [electron, hardware] = monitor.snapshot().rows;
+  assert.deepEqual([electron.count, electron.workingSetMiB], [1, 70]);
+  assert.deepEqual([hardware.count, hardware.status, hardware.workingSetMiB], [2, 'ready', 32]);
+});

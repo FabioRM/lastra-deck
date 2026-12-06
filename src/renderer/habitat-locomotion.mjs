@@ -12,6 +12,8 @@ const wrap=angle=>Math.atan2(Math.sin(angle),Math.cos(angle));
 const approach=(value,target,amount)=>value+clamp(target-value,-amount,amount);
 const flights=new Set(['flutter','hover','soar']);
 const nightAnimals=new Set(['gecko','snake','viper','rodent','salamander','newt','moth','firefly','scorpion','spider','orb']);
+// Sit-and-wait hunters that shoot out a tongue or raptorial legs at an insect passing in front of them.
+const CATCHERS=new Set(['frog','toad','chameleon','mantis','gecko','salamander']);
 // Forward speed, cadence at cruising speed, flying height, vertical motion.
 const gaits={
   walk:[.49,4.6,0,.020],amble:[.24,2.7,0,.012],scurry:[.81,8,0,.020],
@@ -124,7 +126,8 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     const channel=channelZ(x),distance=z-channel;
     if(actor.amphibious) return channel+clamp(distance,-4.75,4.75);
     if(actor.swims) return channel+clamp(distance,-2.36,2.36);
-    if(actor.info.movement==='wade') return channel+clamp(distance,-3.95,-3.55);
+    // Waders and crabs keep to the shore, a strip wide enough for two to pass each other.
+    if(actor.info.movement==='wade') return channel+clamp(distance,-4.35,-3.2);
     let bank=channel+clamp(distance,-7.40,-4.45);
     // Relief can leave a low pocket even on the inland side of the channel.
     for(let i=0;i<8 && floorAt(x,bank)<waterLevel+.065;i++) bank-=.32;
@@ -133,6 +136,9 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
   function inBounds(actor,x,z) {
     // Bank depth and the edges of the camera frustum depend on one another.
     // Resolve both during placement so the first simulation frame never snaps sideways.
+    // Destinations keep a little way off the front and back of the habitat, so animals do not end up
+    // turning against those limits.
+    if(!wet || actor.flies) z=clamp(z,-9.4,6.2);
     for(let i=0;i<3;i++) {
       z=lane(actor,x,z);
       const limit=visibleWidth(z)*.94;
@@ -341,7 +347,10 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     if(!ecology || clock<a.nextVisit || a.onSupport) return false;
     a.nextVisit=clock+4.5+random()*3.5;
     const grazer=a.info.form==='shrimp' || a.info.form==='catfish';
-    const hover=a.flies && a.info.group==='insects';
+    // Tortoises crop grass, prickly pear and living stones.
+    const cropper=a.info.form==='tortoise';
+    // Insects and hummingbirds hover at the flowers; a hummingbird never lands.
+    const hover=a.flies && (a.info.group==='insects' || a.info.form==='hummingbird');
     let site,score=Infinity,gx,gz;
     ecology.plants.nearby(a.x,a.z,5.7,(p,d2)=>{
       if(p===a.lastPlant || d2<.46 || d2>score+1.6) return;
@@ -349,7 +358,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       if(hover && p.top<waterLevel+.2) return;
       const yaw=Math.atan2(a.z-p.z,p.x-a.x);
       // Approach the edge of the clump, leaving room for the body to turn.
-      const offset=grazer?.23:.58+a.halfZ*.35;
+      const offset=grazer?.23:cropper?.34+a.halfX*.5:.58+a.halfZ*.35;
       const dest=inBounds(a,p.x-offset*Math.cos(yaw),p.z+offset*Math.sin(yaw));
       const x=dest.x,z=dest.y;
       if(Math.hypot(x-p.x,z-p.z)>offset+.45) return;
@@ -361,18 +370,73 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     });
     if(!site) return false;
     a.lastPlant=site;
+    // A butterfly or a moth often settles on the plant and fans its wings there.
+    if(hover && (a.info.form==='butterfly' || a.info.form==='moth') && random()<.6) {
+      if(!a.plantPerch) a.homeSupport=a.support;
+      a.support=plantPerch(site); a.plantPerch=true; a.returnIn=0;
+    }
     a.goalX=gx; a.goalZ=gz; a.thinkAt=clock+3.1;
-    a.intent=grazer?'graze':hover?'inspect foliage':'seek cover';
+    a.intent=grazer || cropper?'graze':hover?'inspect foliage':'seek cover';
     if(grazer || hover) {
       a.goalLevel=grazer?.035:Math.max(floorAt(gx,gz)+.5,site.top+.31);
       a.levelTime=3.1;
     }
     return true;
   }
+  // A perch on top of a plant, shaped like a support so that the landing and the take-off are the usual ones.
+  function plantPerch(site) {
+    const top=new THREE.Vector3(site.x,site.top,site.z);
+    return { center:top, points:Array.from({length:9},()=>top), length:.01, plant:true, taken:false };
+  }
+  // A strike at an insect passing in front of a resting hunter. The insect always gets away.
+  function huntInsect(a) {
+    a.huntAt=clock+.45;
+    population.near(a.x,a.z,1.6,a,sensed);
+    for(const b of sensed) {
+      if(!b.visible || !b.flies || b.info.group!=='insects' || b.scale>a.scale*1.3) continue;
+      const dx=b.x-a.x, dz=b.z-a.z, distance=Math.hypot(dx,dz);
+      if(distance>1.4 || distance<.05 || (dx*a.cos-dz*a.sin)/distance<.5 || Math.abs(b.base-a.base)>1.2) continue;
+      a.strikePending=true;
+      a.huntAt=clock+6+random()*5;
+      const p=inBounds(b,b.x+dx/distance*2.4,b.z+dz/distance*2.4);
+      b.goalX=p.x; b.goalZ=p.y; b.rest=0; b.planIn=0; b.thinkAt=clock+2; b.intent='escape';
+      if(b.onSupport) b.departing=true;
+      return true;
+    }
+    return false;
+  }
+  // Furniture with a use: water to drink from, dens to hide in by day (or from the rain).
+  const WATER=new Set(['clayBowl','springBowl','tapirPool','spring','clayLick']);
+  const DENS=new Set(['burrow','cork','limestoneCave','cocoHide','mudHollow','clayPot','eelTrap','termite','tangle','cocoaPods']);
+  // Warm stone to bask beside in the sun: the basking slab, the butte and the cairn.
+  const BASKING=new Set(['sunShelf','mesa','roadstone']);
+  function visitFurniture(a) {
+    if(clock<(a.nextFurniture ?? a.phase*9) || a.swims || a.onSupport) return false;
+    a.nextFurniture=clock+18+random()*24;
+    const dayAnimal=!a.nightActive, sleepy=dayAnimal ? daylight<.3 : daylight>.6;
+    const wantsDen=!a.flies && (sleepy || (rain>.3 && a.info.group!=='amphibians')) && random()<.7;
+    const basker=a.info.group==='reptiles' && !a.nightActive && daylight>.6;
+    const kind=wantsDen ? DENS : basker && random()<.5 ? BASKING : random()<.55 ? WATER : null;
+    if(!kind) return false;
+    let best=null, nearest=Infinity;
+    for(const node of decorations) {
+      if(!kind.has(node.name)) continue;
+      const d=Math.hypot(node.position.x-a.x,node.position.z-a.z);
+      if(d<nearest && d<14) { nearest=d; best=node; }
+    }
+    if(!best) return false;
+    const reach=(best.scale?.x ?? 1)*(kind===DENS ? .1 : kind===BASKING ? .9 : .75)+a.radius*.6;
+    const angle=Math.atan2(a.z-best.position.z,a.x-best.position.x);
+    const p=inBounds(a,best.position.x+Math.cos(angle)*reach,best.position.z+Math.sin(angle)*reach);
+    a.goalX=p.x; a.goalZ=p.y; a.intent=kind===DENS ? 'den' : kind===BASKING ? 'bask' : 'drink'; a.den=kind===DENS ? best : null;
+    return true;
+  }
   function destination(a) {
     if(visitPlant(a)) return;
     if(ecology) a.intent='explore';
-    if(smart() && chooseInterest(a)) return;
+    if(visitFurniture(a)) return;
+    // Cover, basking and company are chosen with or without Smart behaviour; Smart adds reactions and replanning.
+    if(chooseInterest(a)) return;
     if (a.info.group === 'fish') {
       // Carry momentum into the next waypoint. Widen the search only at a bank or obstacle.
       const bend = (random() - .5) * .85;
@@ -397,6 +461,8 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       const p=inBounds(a,aimX,aimZ);
       const x=p.x,z=p.y,base=baseHeight(a,floorAt(x,z));
       const heading=Math.atan2(a.z-z,x-a.x);
+      // Walkers first look for somewhere ahead, so they curve on rather than stop to turn round.
+      if(i<8 && !a.flies && Math.abs(wrap(heading-a.heading))>2.0) continue;
       if(!obstacleFree(a,x,z,base,x,z,base,heading) || Math.hypot(x-a.x,z-a.z)<.65) continue;
       if(obstacleFree(a,a.x,a.z,a.base,x,z,base,heading)) { a.goalX=x; a.goalZ=z; return; }
       if(!spare) spare={x,z};
@@ -411,7 +477,17 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
         a.goalX=p.x; a.goalZ=p.y; return;
       }
     }
-    a.goalX=spare?.x??a.x; a.goalZ=spare?.z??a.z;
+    if(spare) { a.goalX=spare.x; a.goalZ=spare.z; return; }
+    // Boxed in on every side: head somewhere anyway and pass through what is in the way, rather than
+    // take the current spot as a goal and rest there again and again.
+    for(const turn of [0,Math.PI,1.3,-1.3]) {
+      const yaw=a.heading+turn+(random()-.5)*.6;
+      const p=inBounds(a,a.x+Math.cos(yaw)*2.2,a.z-Math.sin(yaw)*2.2);
+      if(Math.hypot(p.x-a.x,p.y-a.z)<.8) continue;
+      a.goalX=p.x; a.goalZ=p.y; a.ghostUntil=Math.max(a.ghostUntil,clock+1.4);
+      return;
+    }
+    a.goalX=a.x; a.goalZ=a.z;
   }
   function locate(a,angle,distance) {
     const x=a.x+Math.cos(angle)*distance,z=lane(a,x,a.z-Math.sin(angle)*distance);
@@ -453,7 +529,9 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
   // rather than stand still. Water and the edges of the habitat always hold.
   function allowedPlace(a,x,z) {
     if(wet && !a.flies && !a.swims && !a.hops && a.info.movement!=='wade' && floorAt(x,z)<=waterLevel) return false;
-    return Math.abs(x)<=visibleWidth(z)*.951;
+    // The side of the view holds, but an animal right at it may always move along or back in from it:
+    // a step is refused only if it would take it further out than it already is.
+    return Math.abs(x)/visibleWidth(z)<=Math.max(.951,Math.abs(a.x)/visibleWidth(a.z)-1e-6);
   }
   function canAdvance(a,x,z,base,yaw) {
     if(!allowedPlace(a,x,z)) return false;
@@ -518,7 +596,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       a.returnIn=8+a.phase; a.goalLevel=a.homeLevel; a.levelTime=3;
     }
     let best=0, bestAngle, bestX, bestZ, bestSpan;
-    for(const offset of [0,Math.PI,.48,-.48,2.66,-2.66,.97,-.97,1.57,-1.57]) {
+    for(const offset of [0,.48,-.48,.97,-.97,1.57,-1.57,2.66,-2.66,Math.PI]) {
       const angle=a.heading+side*offset;
       // Follow the actual terrain profile. An endpoint across a dip can be
       // clear even when the first step of that same route hits a rock.
@@ -527,7 +605,8 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
         if(!permits(a,angle,span,.021,a.level,0,true,a.heading)) break;
         const p=locate(a,angle,span), distance=Math.hypot(p.x-a.x,p.y-a.z);
         if(distance<span*.65) break;
-        const score=distance*(.8+.2*Math.abs(Math.cos(offset)));
+        // Ways out ahead are preferred: the animal walks out forwards rather than backing away.
+        const score=distance*(.55+.45*Math.max(0,Math.cos(offset)));
         if(score>best) {
           best=score; bestAngle=angle; bestX=p.x; bestZ=p.y; bestSpan=span;
         }
@@ -535,9 +614,9 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     }
     if(best>.06) {
       a.goalX=bestX; a.goalZ=bestZ; a.touchX=null;
-      a.escapeYaw=bestAngle; a.reversing=Math.cos(bestAngle-a.heading)<0;
+      a.escapeYaw=bestAngle; a.reversing=false;
       a.maneuver=1; a.escapeTime=clamp(bestSpan/Math.max(.09,a.gait[0]*.63),1.1,4.0);
-      a.planIn=0; a.rest=0; a.turnRate=0; a.side=0;
+      a.planIn=0; a.rest=0; a.side=0;
       return;
     }
     a.planIn=0; a.touchX=null;
@@ -721,6 +800,8 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     if(a.hops) { rockHop(a); return; }
     if(a.flies) {
       // Land vertically over a real perch and open the wings before lifting off.
+      // A day bird settled at night stays asleep on its perch until morning.
+      if(!summoned && !a.departing && !a.nightActive && !a.plantPerch && daylight<.3 && a.supportWait===0) a.supportWait=4+a.phase;
       if(summoned || (a.supportWait===0 && a.fold>.995)) a.departing=true;
       const ground=at.y-a.sole, top=ground+a.scale*1.4;
       const fold=a.departing ? 0 : 1-THREE.MathUtils.smoothstep(a.base-ground,.02,a.scale*.48);
@@ -732,17 +813,22 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
         a.x=x; a.z=z; a.base=base; population.place(a);
       } else if(!a.departing) a.departing=true;
       a.y=a.base; a.beat+=dt*a.wingRate*(1-a.fold); a.wingPower=1-a.fold;
+      // Settled on the perch, the body levels out instead of keeping the attitude of its descent.
+      a.pitch=lerp(a.pitch,0,1-Math.exp(-dt*4)); a.roll=lerp(a.roll,0,1-Math.exp(-dt*4));
       if(a.departing && a.base>=top-.005) {
         a.onSupport=a.departing=false; a.returnIn=8+a.phase*1.7;
+        if(a.plantPerch) { a.support=a.homeSupport ?? null; a.plantPerch=false; }
         a.level=a.goalLevel=a.base; a.planIn=0; destination(a);
       }
       return;
     }
+    // At the end of a branch the animal comes to rest before it turns back, instead of sliding backwards.
+    if(a.flipPending && a.velocity<.02) { a.supportDirection*=-1; a.flipPending=false; }
     const next=sampleHabitatSupport(route,a.supportT+a.supportDirection*.025,tangent);
     const heading=Math.atan2(at.z-next.z,next.x-at.x),turn=wrap(heading-a.heading);
     const yaw=a.heading+clamp(turn,-dt*1.8,dt*1.8);
     const cruise=a.gait[0]*a.pace*(summoned?1.15:.76);
-    let speed=approach(a.velocity,a.supportWait || Math.abs(turn)>.85 ? 0 : cruise,dt*.95);
+    let speed=approach(a.velocity,a.supportWait || a.flipPending ? 0 : Math.abs(turn)>.85 ? cruise*.25 : cruise,dt*.95);
     const progress=clamp(a.supportT+a.supportDirection*speed*dt/route.length,.08,.92);
     const p=sampleHabitatSupport(route,progress,supportPoint);
     if(!supportRoom(a,p.x,p.z,p.y-a.sole,yaw)) {
@@ -758,7 +844,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       population.place(a);
     }
     if((a.supportDirection>0 && a.supportT>=.92) || (a.supportDirection<0 && a.supportT<=.08)) {
-      a.supportWait=1.2+a.phase*.30; a.supportDirection*=-1;
+      if(!a.flipPending) { a.supportWait=1.2+a.phase*.30; a.flipPending=true; }
     }
     a.velocity=speed; a.amplitude=lerp(a.amplitude,Math.min(1,speed/cruise),.18);
     a.beat+=TAU*speed*dt/(a.stride*a.scale); a.y=a.base;
@@ -789,8 +875,12 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     prev(a);
     const meal=forage(a);
     const dt=TICK, summoned=Boolean(meal) || (calling>0 && a.touchX!==null);
+    // Sitting still on the ground, a leaf or a branch, a hunter watches for insects.
+    if(CATCHERS.has(a.info.form) && clock>=(a.huntAt ?? 0) && !summoned
+      && (a.rest>.3 || (a.onSupport && (a.supportWait>.3 || a.jumpWait>.3)))) huntInsect(a);
     if(a.onSupport) { supportedStep(a,summoned); return; }
-    if(a.flies && a.support) a.returnIn-=dt;
+    // At night a day bird heads back to its perch soon and sleeps there.
+    if(a.flies && a.support) a.returnIn-=dt*(!a.nightActive && daylight<.3 ? 4 : 1);
     const perch=a.flies && !summoned && a.support && a.returnIn<=0 ? a.support.center : null;
     if(perch) {
       a.goalLevel=perch.y-a.sole+a.scale*1.40; a.levelTime=.5;
@@ -803,10 +893,14 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       if(clock>=a.noticeAt) reactToResident(a);
       if(clock>=a.thinkAt && !a.rest) { destination(a); a.planIn=0; }
     }
-    const destX=meal?.x ?? (summoned?a.touchX:perch?perch.x:a.goalX);
-    const destZ=meal?.z ?? (summoned?a.touchZ:perch?perch.z:a.goalZ);
+    const soaring=a.info.movement==='soar';
+    // Once there, a bird called by a touch circles the spot: it cannot hover in place.
+    const circling=summoned && !meal && soaring && clock>=a.fleeUntil && a.touchX!==null && Math.hypot(a.x-a.touchX,a.z-a.touchZ)<1.8;
+    const orbit=clock*.9+a.phase;
+    const destX=meal?.x ?? (circling?a.touchX+Math.cos(orbit)*1.15:summoned?a.touchX:perch?perch.x:a.goalX);
+    const destZ=meal?.z ?? (circling?a.touchZ+Math.sin(orbit)*1.15:summoned?a.touchZ:perch?perch.z:a.goalZ);
     let dx=destX-a.x,dz=destZ-a.z,distance=Math.hypot(dx,dz);
-    const cruising = a.info.group === 'fish' && !summoned;
+    const cruising = (a.info.group === 'fish' || soaring && !perch) && !summoned || circling;
     if(!a.maneuver && !summoned && !perch && a.intent==='graze' && distance<.38) {
       // A short picking bout animates the mouthparts on the plant; then the animal moves on.
       a.grazingUntil=clock+.65+.56*a.depth;
@@ -814,7 +908,14 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       destination(a); a.planIn=0;
       dx=a.goalX-a.x; dz=a.goalZ-a.z; distance=Math.hypot(dx,dz);
     } else if(!a.maneuver && !summoned && !perch && distance<(cruising ? 1.25 : .28) && a.rest<=0) {
-      a.rest=cruising || a.info.movement==='soar' ? 0 : a.flies?.24+random()*.54:.45+random()*2.2;
+      a.rest=cruising || soaring || a.info.movement==='flutter' ? 0 : a.flies?.24+random()*.54:.45+random()*2.2;
+      // Arriving somewhere it chose for a reason, the animal stays longer: asleep in cover or a den, basking, drinking.
+      if(!cruising && !soaring) {
+        if(a.intent==='den') a.rest=6+random()*6;
+        else if(a.intent==='shelter') a.rest=3+random()*4;
+        else if(a.intent==='bask') a.rest=2.5+random()*2.5;
+        else if(a.intent==='drink') { a.rest=2+random()*1.5; a.grazingUntil=clock+a.rest; }
+      }
       destination(a); a.side=0; a.planIn=0;
       dx=a.goalX-a.x; dz=a.goalZ-a.z; distance=Math.hypot(dx,dz);
     }
@@ -827,19 +928,35 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       }
     }
     if(a.levelTime>0) a.levelTime-=dt;
-    else a.goalLevel=a.homeLevel;
+    else if(Math.abs(a.goalLevel-a.homeLevel)<.05 || sceneryClear(a,a.heading,.9+a.radius,a.homeLevel)) a.goalLevel=a.homeLevel;
+    else a.levelTime=.5;
     if(a.maneuver && (a.escapeTime<=0 || distance<.10)) {
       a.maneuver=0; a.reversing=false; a.planIn=0;
       destination(a);
     }
-    const moving=a.rest<=0 && distance>.13, escaping=a.maneuver!==0;
+    let moving=a.rest<=0 && distance>.13;
+    // Into the den: the last stretch passes inside the furniture, which hides the animal while it rests.
+    if(a.intent==='den' && a.den && distance<1.4) a.ghostUntil=Math.max(a.ghostUntil,clock+.4);
+    const escaping=a.maneuver!==0;
     if(escaping) a.escapeTime=Math.max(0,a.escapeTime-dt);
     population.near(a.x,a.z,a.radius+largest+2.6,a,neighbors);
     const away=!a.onSupport && !a.hops ? overlapped(a) : null;
-    if(away && a.rest>0 && !summoned) {
-      // Resting on top of another animal: get up and move off it.
-      a.rest=0; a.goalX=a.x+away.x*2; a.goalZ=a.z+away.y*2;
+    if(away && (a.rest>0 || !moving) && !summoned) {
+      // Resting on top of another animal: get up and walk clear of it, far enough to count as moving.
+      // Walk off along the way out; where the edge of the habitat cuts that short, turn aside or go elsewhere.
+      const length=Math.max(.05,Math.hypot(away.x,away.y)), out=Math.atan2(away.y,away.x);
+      let gx=a.x, gz=a.z;
+      for(const turn of [0,.8,-.8,1.6,-1.6,2.6,-2.6]) {
+        const reach=Math.max(.9,(a.radius+.6)/length*length);
+        const clear=inBounds(a,a.x+Math.cos(out+turn)*reach,a.z+Math.sin(out+turn)*reach);
+        gx=clear.x; gz=clear.y;
+        if(Math.hypot(gx-a.x,gz-a.z)>.6) break;
+      }
+      a.rest=0;
+      if(Math.hypot(gx-a.x,gz-a.z)>.6) { a.goalX=gx; a.goalZ=gz; }
+      else destination(a);
       dx=a.goalX-a.x; dz=a.goalZ-a.z; distance=Math.hypot(dx,dz);
+      moving=distance>.13;
     }
     if((moving || away) && !escaping && (a.planIn<=0 || away)) {
       // Bend the course off any animal it has brushed into.
@@ -854,18 +971,21 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     }
     const activity=lerp(.63,1,a.nightActive?1-day:day), fleeing=summoned && clock<a.fleeUntil;
     const cruise=a.gait[0]*a.pace*activity*(summoned?(fleeing?2.5:1.32):smart() && a.intent==='retreat' && clock<a.noticeAt?1.40:1)*(a.amphibious ? .46+.54*a.immersion : 1);
-    const angle=moving && a.hasCourse && !escaping ? wrap(a.course-a.heading) : 0;
-    const turnLimit=(a.info.form==='tortoise' ? 1.12 : 2.35)*(fleeing?1.9:1);
+    const angle=escaping ? wrap(a.escapeYaw-a.heading) : moving && a.hasCourse ? wrap(a.course-a.heading) : 0;
+    const turnLimit=(a.info.form==='tortoise' ? 1.5 : 2.35)*(fleeing?1.9:1);
     const turnResponse=a.info.form==='orb' || a.info.form==='grazer' ? 1.65 : 3.2;
     const idealTurn=clamp(turnResponse*angle,-turnLimit,turnLimit);
     a.turnRate=approach(a.turnRate,idealTurn,(a.flies?5.5:6.4)*(fleeing?2.2:1)*dt);
-    const yaw=a.hops && a.jumpPhase<1 ? a.heading : a.heading+a.turnRate*dt;
+    // Hoppers keep turning gently in the air, so a turn is spread over the hops.
+    const yaw=a.hops && a.jumpPhase<1 ? a.heading+a.turnRate*dt*.6 : a.heading+a.turnRate*dt;
     // Walkers slow right down to turn; fliers bank through the turn and keep some airspeed.
-    const turnBrake=a.flies && a.info.movement!=='hover' ? clamp(.42+.58*Math.cos(angle),.38,1) : clamp((Math.cos(angle)+.07)/.89,0,1);
+    const turnBrake=a.flies && a.info.movement!=='hover' ? clamp(.42+.58*Math.cos(angle),.38,1)
+      : clamp((Math.cos(angle)+.07)/.89,.2,1);
     let target=moving && a.hasCourse ? (cruising ? cruise*(.38+.62*turnBrake) : Math.min(cruise,Math.max(0,distance-.12)*1.7)*turnBrake) : 0;
     if(a.info.form==='orb') target*=.70+.64*Math.max(0,Math.cos(a.beat-.48));
-    let travelYaw=escaping?a.escapeYaw:yaw;
-    if(escaping) target=Math.min(.55,cruise*.85,Math.max(.05,distance)*1.7);
+    // While escaping, the body turns towards the way out and only then walks it at full pace.
+    let travelYaw=escaping && Math.abs(angle)>.9 ? a.escapeYaw : yaw;
+    if(escaping) target=Math.min(.55,cruise*.85,Math.max(.05,distance)*1.7)*(.3+.7*Math.max(0,Math.cos(angle)));
     if(!escaping && target>0 && a.velocity>.09 && clock>=a.ghostUntil && !permits(a,travelYaw,.16+a.velocity*.37+a.velocity*a.velocity/(2.4+cruise),.095,a.level,.34,true,yaw)) {
       // Ease off for what lies ahead and turn, but never come to a standstill.
       target=Math.min(target,cruise*(a.flies && a.hasCourse && permits(a,a.course,.16+a.velocity*.3,.075) ? .5 : .28));
@@ -873,13 +993,35 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     let speed=approach(a.velocity,target,dt*(target>a.velocity?.66+cruise*.83:1.04+cruise*1.40)*(fleeing?3:1));
     if(a.hops) {
       a.jumpWait=Math.max(0,a.jumpWait-dt);
-      if(a.jumpPhase===1 && !a.jumpWait && target>.08 && Math.abs(angle)<.78) {
-        const launch=Math.min(target*1.75, distance/a.flightTime);
+      if(a.jumpPhase===1 && !a.jumpWait && target>.02) {
+        // Facing well away from its way, a hopper turns in a short hop to that side instead of on the spot.
+        const misaligned=Math.abs(angle)>=.78;
+        const aim=misaligned ? a.heading+Math.sign(angle)*.75 : travelYaw;
+        const launch=Math.min(target*1.75, distance/a.flightTime)*(misaligned ? .5 : 1);
         // A hopper held up jumps on regardless, passing over or through what stood in its way.
-        if(clock<a.ghostUntil || permits(a,travelYaw,launch*a.flightTime,escaping?.021:.04,a.level,escaping?0:.20,true,yaw)) {
-          a.launchYaw=travelYaw;
-          a.launchSpeed=launch; a.jumpPhase=0;
+        let launchYaw=null;
+        for(const offset of [0,.42,-.42,.8,-.8]) {
+          const candidate=aim+offset;
+          if(clock<a.ghostUntil || permits(a,candidate,launch*a.flightTime,escaping?.021:.04,a.level,escaping?0:.20,true,yaw+offset)) {
+            launchYaw=candidate; break;
+          }
         }
+        // Nothing clear at full length: a shorter hop to either side, and failing that a hop on through.
+        let length=launch;
+        for(const offset of [0,.6,-.6,1.2,-1.2,1.7,-1.7]) {
+          if(launchYaw!==null) break;
+          const candidate=aim+offset;
+          if(permits(a,candidate,launch*.5*a.flightTime,.03,a.level,.12,true,yaw+offset)) { launchYaw=candidate; length=launch*.5; }
+        }
+        // Hopping on through: along the course to the goal, which always lies inside the habitat, never into its edge.
+        if(launchYaw===null) {
+          launchYaw=a.hasCourse ? a.course : aim;
+          const reach=locate(a,launchYaw,length*a.flightTime);
+          if(Math.hypot(reach.x-a.x,reach.y-a.z)<length*a.flightTime*.5) { destination(a); a.planIn=0; launchYaw=Math.atan2(a.z-a.goalZ,a.goalX-a.x); }
+          a.ghostUntil=Math.max(a.ghostUntil,clock+a.flightTime+.25);
+        }
+        a.launchYaw=launchYaw;
+        a.launchSpeed=length; a.jumpPhase=0;
       }
       const oldPhase=a.jumpPhase;
       if(oldPhase<1) travelYaw=a.launchYaw;
@@ -888,7 +1030,25 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       a.beat+=TAU*(a.jumpPhase-oldPhase);
       if(oldPhase<1 && a.jumpPhase===1) a.jumpWait=(a.info.form==='toad'?.52:.16)+.28*a.depth;
     }
-    const p=locate(a,travelYaw,speed*dt),nx=p.x,nz=p.y;
+    // Caught just outside the side of the view (the view narrows towards the front): drift back in at once.
+    if(!a.swims && Math.abs(a.x)>visibleWidth(a.z)*.951) {
+      a.x-=Math.sign(a.x)*Math.min(Math.abs(a.x)-visibleWidth(a.z)*.945,Math.max(.03,a.gait[0]*.6)*dt);
+      population.place(a);
+    }
+    // Pressed against the front or back of the habitat, it eases off that limit, where steering cannot work.
+    if((!wet || a.flies) && !a.onSupport && (a.z>6.55 || a.z<-9.75)) {
+      const target=a.z>6.55 ? 6.45 : -9.65;
+      a.z+=clamp(target-a.z,-Math.max(.03,a.gait[0]*.5)*dt,Math.max(.03,a.gait[0]*.5)*dt);
+      population.place(a);
+    }
+    let p=locate(a,travelYaw,speed*dt);
+    // Facing out of its lane or the habitat's edge, an animal follows the edge towards its goal while it
+    // turns, instead of treading on the spot against the boundary.
+    if(speed>.015 && a.hasCourse && !a.hops && Math.hypot(p.x-a.x,p.y-a.z)<speed*dt*.5) {
+      travelYaw=a.course;
+      p=locate(a,travelYaw,speed*dt);
+    }
+    const nx=p.x,nz=p.y;
     // Following a diagonal riverbank must not amplify a step or shift a resident to a far edge.
     const length=Math.hypot(nx-a.x,nz-a.z),fraction=length>speed*dt && length>0 ? speed*dt/length : 1;
     let x=lerp(a.x,nx,fraction),z=lerp(a.z,nz,fraction),floor=floorAt(x,z);
@@ -900,6 +1060,26 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     let level=nextLevel;
     let base=baseHeight(a,floor,level), acceptedYaw=yaw;
     let allowed=canAdvance(a,x,z,base,yaw);
+    // Tried before turning on the spot: at the side of the view an animal moves back in rather than spin in place.
+    if(!allowed && a.hasCourse && !allowedPlace(a,nx,nz)) {
+      // At the side of the view: step along its course back into the habitat while the body turns.
+      // The step keeps at least a share of cruising pace, so a slow turn never leaves it treading on the spot.
+      const back=locate(a,a.course,Math.max(speed,a.gait[0]*.45)*dt);
+      const bx=back.x, bz=back.y, bFloor=floorAt(bx,bz), bBase=baseHeight(a,bFloor,a.level);
+      if(canAdvance(a,bx,bz,bBase,yaw)) {
+        x=bx; z=bz; floor=bFloor; level=a.level; base=bBase; acceptedYaw=yaw; allowed=true;
+      } else {
+        // Still against the side: step straight back into view, which is always open.
+        const ix=a.x-Math.sign(a.x)*Math.max(speed,a.gait[0]*.3)*dt, iz=a.z, iFloor=floorAt(ix,iz), iBase=baseHeight(a,iFloor,a.level);
+        if(allowedPlace(a,ix,iz)) { x=ix; z=iz; floor=iFloor; level=a.level; base=iBase; acceptedYaw=yaw; allowed=true; a.ghostUntil=Math.max(a.ghostUntil,clock+.3); }
+      }
+      if(allowed && (clock>=a.edgeReplan || a.edgeReplan===undefined)) {
+        a.edgeReplan=clock+1;
+        // Head for somewhere well inside the view.
+        const p2=inBounds(a,a.x*.55,a.z+(random()-.5)*3);
+        a.goalX=p2.x; a.goalZ=p2.y; a.planIn=0; a.intent='explore'; a.noticeAt=clock+2; a.thinkAt=clock+2;
+      }
+    }
     // A passing resident can block a climb or a pivot while the horizontal corridor
     // remains open. Accept the safe components separately before declaring a stall.
     if(!allowed && level!==a.level) {
@@ -909,7 +1089,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     if(!allowed && yaw!==a.heading) {
       acceptedYaw=a.heading;
       allowed=canAdvance(a,x,z,base,acceptedYaw);
-      if(allowed) a.turnRate=0;
+      if(allowed) a.turnRate*=.5;
     }
     if(!allowed && a.flies && nextLevel!==a.level && canAdvance(a,a.x,a.z,baseHeight(a,a.floor,nextLevel),a.heading)) {
       x=a.x; z=a.z; floor=a.floor; level=nextLevel; base=baseHeight(a,floor,level);
@@ -932,7 +1112,9 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       a.cos=Math.cos(acceptedYaw); a.sin=Math.sin(acceptedYaw);
       population.place(a);
     } else {
-      a.velocity=0; a.turnRate=0; a.planIn=Math.min(a.planIn,.05);
+      // Only water or the edge of the habitat can hold an animal: it turns for somewhere else at once.
+      a.velocity*=.4; a.turnRate*=.5; a.planIn=0;
+      if(!allowedPlace(a,nx,nz) && !summoned && !perch) destination(a);
     }
     if(a.amphibious) a.immersion=THREE.MathUtils.smoothstep(waterLevel-a.floor,.04,a.maxY-a.minY+.12);
     if(ecology && onContact && clock>=a.senseAt) {
@@ -954,9 +1136,9 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
       }
     }
     const progress=Math.hypot(a.x-a.checkX,a.z-a.checkZ,a.base-a.checkBase);
-    if(progress>clamp(a.gait[0]*.44,.09,.38)) {
+    if(progress>clamp(cruise*.44,.035,.38)) {
       a.checkX=a.x; a.checkZ=a.z; a.checkBase=a.base; a.stuck=0;
-    } else if((moving || perch) && !escaping) a.stuck+=dt;
+    } else if(perch || moving && !escaping && (target>cruise*.3 || Math.abs(angle)<.6)) a.stuck+=dt;
     if(!escaping && a.stuck>1.2) {
       a.stuck=0;
       if(clock>=a.ghostUntil) a.ghostUntil=clock+1.2;
@@ -1023,6 +1205,7 @@ export function habitatLocomotion({actors,random,width,visibleWidth,habitat,chan
     const surprise=calling<=0;
     calling=6.5;
     for(const a of actors) {
+      if(clock<a.fleeUntil && a.touchX!==null) continue;
       a.touchX=null;
       if(!surprise || !a.visible || !skittish.has(a.info.form) || Math.hypot(a.x-x,a.z-z)>1.6+a.radius*1.8) continue;
       const p=fleeSpot(a,x,z);

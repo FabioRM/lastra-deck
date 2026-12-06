@@ -75,6 +75,7 @@ const { StatsSelection, readingChoices } = require('./stats-selection');
 const { SensorWidgetSamples, checkedSensorIds } = require('./sensor-widget-samples');
 const { IncidentTimeline } = require('./incident-timeline');
 const { HardwareMonitor } = require('./hardware-monitor');
+const { IntelThermalMonitor } = require('./intel-thermal');
 const { createLogger, guarded } = require('./logger');
 const { setSecretStorage } = require('./sealed-secret');
 const { disposeSharedPowerShell } = require('./powershell-worker');
@@ -222,6 +223,7 @@ let incidentTimeline = null;
 let monitoring = null;
 let retainedTelemetry = null;
 let hardware = null;
+let thermal = null;
 let runner = null;
 let obs = null;
 let productionTimers = null;
@@ -2500,6 +2502,7 @@ function start() {
     settings: monitoring,
     onSettingsChanged(next) {
       hardware?.setIntervalMs(next.hardware);
+      thermal?.setIntervalMs(next.hardware);
       sensors?.setHardwareIntervals({ managed: next.hardware, http: next.http });
       nowPlaying.setPollInterval(next.media);
       send('monitoring', next);
@@ -2509,7 +2512,7 @@ function start() {
       readHelperProcess ??= createProcessReader();
       return readHelperProcess(pid);
     },
-    helperPids: () => ({ hardware: hardware?.child?.pid, media: nowPlaying?.child?.pid }),
+    helperPids: () => ({ hardware: [hardware?.child?.pid, thermal?.child?.pid], media: nowPlaying?.child?.pid }),
     embedUsage: () => webEmbedHost.usage(),
   });
   if (opts.measureDeck) {
@@ -2975,6 +2978,9 @@ function start() {
   if (!opts.windowed) {
     hardware = new HardwareMonitor(path.join(app.getPath('userData'), 'hardware-monitor'), log, { intervalMs: intervals.hardware, onSample });
     disposables.add('hardware monitor', () => hardware.stop());
+    // Started by the sensor poller only when LibreHardwareMonitor reports no CPU temperature.
+    thermal = new IntelThermalMonitor(path.join(app.getPath('userData'), 'intel-thermal'), log, { intervalMs: intervals.hardware, onSample });
+    disposables.add('Intel thermal monitor', () => thermal.stop());
     for (const event of /** @type {const} */ (['display-added', 'display-removed', 'display-metrics-changed'])) {
       screen.on(/** @type {any} */ (event), () => displayBacklight.invalidate());
     }
@@ -2990,7 +2996,7 @@ function start() {
   if (opts.editor) openEditor('profile');
   else if (opts.settings) openEditor();
 
-  sensors = new SensorPoller({ hardware, fetchImpl: opts.windowed ? null : globalThis.fetch,
+  sensors = new SensorPoller({ hardware, thermal, fetchImpl: opts.windowed ? null : globalThis.fetch,
     managedIntervalMs: intervals.hardware, httpIntervalMs: intervals.http, onSample });
   disposables.add('sensors', () => sensors.stop());
   stats = new StatsMonitor({
@@ -3029,6 +3035,7 @@ function start() {
     clearInterval(foregroundTimer);
     clearInterval(feedsTimer);
     hardware?.stop();
+    thermal?.stop();
     sensors.stop();
     telemetryThresholds.stop();
     serviceHealth.stop();

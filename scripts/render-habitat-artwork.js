@@ -37,7 +37,7 @@ async function paintSheet(rootUrl, environment) {
   scene.add(new THREE.HemisphereLight('#f0fbff', '#a29987', 1.8), sun);
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .01, 500);
   const animalMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  animalMaterial.onBeforeCompile = shadeAnimalSurface;
+  animalMaterial.onBeforeCompile = (shader) => shadeAnimalSurface(shader);
   const sharedResources = aquariumResources();
   try {
     const textures = await loadHabitatTextures(sharedResources, environment, 'balanced');

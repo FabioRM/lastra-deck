@@ -5,6 +5,7 @@
   const { SENSOR_READOUTS, DEFAULT_READOUTS } = node ? require('../shared/key-readouts') : window.LastraKeyReadouts;
   const { timerSummary, formatTimer } = node ? require('../shared/timers') : window.LastraTimers;
   const { soundReading } = node ? require('../shared/sounds') : window.LastraSounds;
+  const { readingClock } = node ? require('./reading-time') : window.LastraReadingTime;
   const { position, time } = node ? (() => {
     const { mediaPosition, mediaTime } = require('./now-playing');
     return { position: mediaPosition, time: mediaTime };
@@ -98,9 +99,7 @@
       return { text: time(spotify.durationMs - at + 999) + ' left', sampledAt, stale };
     }
     if (!Object.hasOwn(SENSOR_READOUTS, readout) || !Number.isFinite(sensors?.[readout])) return null;
-    const hardware = readout !== 'cpu' && readout !== 'ram';
-    const sampledAt = hardware ? sensors.hardwareAt : sensors.sampledAt;
-    const maxAge = hardware ? (sensors.hardwareStaleMs ?? 6000) : 3000;
+    const { at: sampledAt, maxAge } = readingClock(sensors, readout);
     if (!Number.isFinite(sampledAt)) return null;
     const value = sensors[readout];
     const reading = readout.endsWith('Temp') ? `${Math.round(value)} °C` : percent(value * 100);

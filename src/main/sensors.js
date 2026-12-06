@@ -3,11 +3,15 @@
 
 // Node supplies CPU and RAM data. Lastra reads GPU and temperature data
 // from its managed monitor or a locally configured LibreHardwareMonitor server.
+// When neither reports a CPU temperature, Intel IPF supplies it on Intel PCs.
 
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
 const { TelemetryHistory } = require('../renderer/telemetry-history');
 const { DEFAULTS } = require('./monitoring-settings');
+
+// How long LibreHardwareMonitor may take to deliver its first sample before Intel IPF starts anyway.
+const THERMAL_GRACE_MS = 20_000;
 
 /** Parse "62,0 °C" and "45.3 %". LibreHardwareMonitor follows the system locale. */
 function parseLhmValue(value) {
@@ -89,17 +93,19 @@ function cpuTimes() {
 
 class SensorPoller extends EventEmitter {
   /**
-   * @param {{ intervalMs?: number, hardware?: any, lhmUrl?: string, fetchImpl?: typeof fetch,
+   * @param {{ intervalMs?: number, hardware?: any, thermal?: any, lhmUrl?: string, fetchImpl?: typeof fetch,
    *   managedIntervalMs?: number, httpIntervalMs?: number, onSample?: (source: string, sampledAt: number) => void }} [options]
    */
-  constructor({ intervalMs = 1000, hardware = null, lhmUrl = 'http://127.0.0.1:8085/data.json', fetchImpl = globalThis.fetch,
+  constructor({ intervalMs = 1000, hardware = null, thermal = null, lhmUrl = 'http://127.0.0.1:8085/data.json', fetchImpl = globalThis.fetch,
     managedIntervalMs = DEFAULTS.hardware, httpIntervalMs = DEFAULTS.http, onSample } = {}) {
     super();
     this.intervalMs = intervalMs;
     this.lhmUrl = lhmUrl;
     this.fetch = fetchImpl;
     this.hardware = hardware;
+    this.thermal = thermal;
     this.onSample = onSample;
+    this.startedAt = Date.now();
     this.setHardwareIntervals({ managed: managedIntervalMs, http: httpIntervalMs });
     this.prev = cpuTimes();
     this.lhm = { gpu: null, cpuTemp: null, gpuTemp: null };
@@ -117,6 +123,7 @@ class SensorPoller extends EventEmitter {
 
   start() {
     if (this.timer) return;
+    this.startedAt = Date.now();
     this.timer = setInterval(() => this.tick(), this.intervalMs);
     this.tick();
   }
@@ -179,12 +186,33 @@ class SensorPoller extends EventEmitter {
       hardwareStaleMs: (useManaged ? this.managedIntervalMs : this.httpIntervalMs) * 3,
       lhmReady: hardwareAt !== null,
     };
+    this.addCpuTemperature(sample);
     this.history.record(sample);
     this.emit('data', sample);
   }
 
+  /**
+   * Fill a missing CPU temperature from Intel IPF. Its helper starts once LibreHardwareMonitor has answered without one,
+   * or has not answered within the grace period, so PCs where LibreHardwareMonitor reads the CPU never start it.
+   */
+  addCpuTemperature(sample) {
+    const thermal = this.thermal;
+    if (!thermal || Number.isFinite(sample.cpuTemp)) return;
+    if (sample.lhmReady || sample.sampledAt - this.startedAt >= THERMAL_GRACE_MS) void thermal.start();
+    const cpuTemp = thermal.latest?.cpuTemp;
+    if (!Number.isFinite(cpuTemp) || !Number.isFinite(thermal.latestAt)) return;
+    sample.cpuTemp = cpuTemp;
+    sample.metricSources = { cpuTemp: { source: 'ipf', at: thermal.latestAt, staleMs: this.managedIntervalMs * 3 } };
+  }
+
+  /** Detailed sensors: Intel IPF readings, which carry their own clock, followed by those of the hardware source. */
   detail(source) {
-    return source === 'managed' ? this.hardware?.readings : source === 'http' ? this.lhmReadings : null;
+    const hardware = source === 'managed' ? this.hardware?.readings : source === 'http' ? this.lhmReadings : null;
+    const at = this.thermal?.latestAt;
+    const thermal = this.thermal?.readings;
+    if (!Array.isArray(thermal) || !thermal.length || !Number.isFinite(at)) return hardware;
+    const maxAge = this.managedIntervalMs * 3;
+    return [...thermal.map((reading) => ({ ...reading, provider: 'ipf', at, maxAge })), ...(Array.isArray(hardware) ? hardware : [])];
   }
 }
 

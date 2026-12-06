@@ -30,11 +30,29 @@
   const DIM_LEVELS = Object.freeze({ 35: '35%', 55: '55%', 80: '80%', 100: 'Off' });
   const TELEMETRY_READOUTS = Object.freeze({ cpuReadout: 'CPU', ramReadout: 'RAM', gpuReadout: 'GPU' });
   const READOUT_FORMATS = Object.freeze({ number: 'Number', gauge: 'Gauge' });
+  // Which measure leads the CPU and GPU readings: the gauge and the large number follow it, the other one sits beside the label.
+  const TELEMETRY_MAIN = Object.freeze({ cpuMain: 'CPU', gpuMain: 'GPU' });
+  const MAIN_READINGS = Object.freeze({ load: 'Load', temperature: 'Temperature' });
+  // Where a reading turns from normal to elevated and to high: load in percent, temperature in °C.
+  const TELEMETRY_LEVELS = Object.freeze({ load: Object.freeze([60, 85]), temperature: Object.freeze([70, 85]) });
+
+  /**
+   * @param {'load' | 'temperature'} kind
+   * @param {number} value Percent for a load, °C for a temperature.
+   * @returns {'normal' | 'elevated' | 'high' | ''}
+   */
+  function telemetryLevel(kind, value) {
+    const limits = TELEMETRY_LEVELS[kind];
+    if (!limits || typeof value !== 'number' || !Number.isFinite(value)) return '';
+    return value >= limits[1] ? 'high' : value >= limits[0] ? 'elevated' : 'normal';
+  }
   const DEFAULT_APPEARANCE = Object.freeze({
     showPercentSigns: true,
     cpuReadout: 'number',
     ramReadout: 'number',
     gpuReadout: 'number',
+    cpuMain: 'load',
+    gpuMain: 'load',
     showClockSeconds: false,
     theme: 'system',
     accent: '',
@@ -58,6 +76,7 @@
     if (setting === 'idleScreenSeconds') return Number.isInteger(value) && Object.hasOwn(IDLE_SCREEN_TIMES, value);
     if (setting === 'screenDim') return Number.isInteger(value) && Object.hasOwn(DIM_LEVELS, value);
     if (Object.hasOwn(TELEMETRY_READOUTS, setting)) return typeof value === 'string' && Object.hasOwn(READOUT_FORMATS, value);
+    if (Object.hasOwn(TELEMETRY_MAIN, setting)) return typeof value === 'string' && Object.hasOwn(MAIN_READINGS, value);
     return Object.hasOwn(DEFAULT_APPEARANCE, setting) && typeof value === 'boolean';
   }
 
@@ -88,7 +107,7 @@
   }
 
   const api = { THEMES, PLAIN_THEMES, plainLook, KEY_STYLES, BACKDROPS, KEY_SHAPES, ICON_WEIGHTS, LOOK_CHOICES, LOOK_PRESETS, ACCENT_PRESETS, TEXT_SCALES, IDLE_SCREEN_TIMES, DIM_LEVELS, TELEMETRY_READOUTS, READOUT_FORMATS,
-    DEFAULT_APPEARANCE, validAppearanceSetting, normalizeAppearance, applyAppearance };
+    TELEMETRY_MAIN, MAIN_READINGS, TELEMETRY_LEVELS, telemetryLevel, DEFAULT_APPEARANCE, validAppearanceSetting, normalizeAppearance, applyAppearance };
   if (typeof module === 'object') module.exports = api;
   else window.LastraAppearance = api;
 }

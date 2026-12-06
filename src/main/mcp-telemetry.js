@@ -36,7 +36,7 @@ const FIXED_METRICS = {
   cpuPower: ['power', 'CPU package power'], gpuPower: ['power', 'GPU measured power'],
 };
 const SOURCES = { Windows: 'windows', LibreHardwareMonitor: 'hardware', 'LibreHardwareMonitor HTTP': 'hardware-http',
-  PresentMon: 'presentmon', 'Sample data': 'sample' };
+  'Intel IPF': 'intel-ipf', PresentMon: 'presentmon', 'Sample data': 'sample' };
 const MEASURES = { '%': 'load', '°C': 'temperature', GiB: 'capacity', MiB: 'memory', 'MiB/s': 'throughput', 'MT/s': 'speed',
   MHz: 'clock', Hz: 'refresh rate', FPS: 'frame rate', ms: 'latency', W: 'power', RPM: 'fan speed', ns: 'timing' };
 const VOLUME_LABELS = { busy: 'Disk active time', capacity: 'Volume capacity', free: 'Free space', read: 'Disk read rate', write: 'Disk write rate' };

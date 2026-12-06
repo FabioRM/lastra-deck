@@ -40,7 +40,7 @@ function cloudBanks(model, scene, random) {
   });
   const mists = Array.from({ length: 6 }, (_, index) =>
     mesh(scene, 'disc', mist, [0, 0, 0], [1.8 + random() * .65, .22 + index * .035, 1]));
-  return (time, camera, sky, cloudDensity, wind) => {
+  return (time, camera, sky, cloudDensity, wind, cloudTravel = time * (.13 + wind * .20), mistTravel = time * (.24 + wind * .37)) => {
     mist.opacity = (sky.fog ?? 0) * .57;
     mist.color.copy(fogColor).lerp(warmFogColor, sky.warm ?? 0);
     cloud.opacity = cloudDensity * .62;
@@ -48,14 +48,14 @@ function cloudBanks(model, scene, random) {
     for (const { bank, x, y, z } of clouds) {
       bank.visible = cloudDensity > .03;
       if (!bank.visible) continue;
-      bank.position.set(THREE.MathUtils.euclideanModulo(x + time * (.13 + wind * .20) + 7, 14) - 7,
+      bank.position.set(THREE.MathUtils.euclideanModulo(x + cloudTravel + 7, 14) - 7,
         y - cloudDensity * .20, z);
       bank.quaternion.copy(camera.quaternion);
     }
     mists.forEach((bank, index) => {
       bank.visible = mist.opacity > .01;
       if (!bank.visible) return;
-      bank.position.set(THREE.MathUtils.euclideanModulo(index * 2.65 - time * (.24 + wind * .37), 14) - 7,
+      bank.position.set(THREE.MathUtils.euclideanModulo(index * 2.65 - mistTravel, 14) - 7,
         .20 + (index % 3) * .25 + Math.sin(time * .43 + index) * .07, -.16 + (index % 2) * 2.06);
       bank.quaternion.copy(camera.quaternion);
     });
@@ -121,13 +121,23 @@ export function makePetWeather(model, scene, random, layout) {
   const paintBanks = cloudBanks(model, scene, random);
   const paintEffects = makeWeatherEffects(model, scene, random, layout);
 
+  // Particles, clouds and mist travel by accumulated distance, so a change of wind changes their pace
+  // without making them jump; the wind itself eases to each new reading.
+  let last, wind, fall = 0, cloudTravel = 0, mistTravel = 0;
   return (climate, time, motion, camera, scale) => {
     const sky = SKIES[climate?.kind] ?? SKIES.clear;
     const cloud = Math.max(sky.cloud, Math.min(1, (climate?.cloudCover ?? 0) / 100) * .89);
-    const wind = Math.max(sky.gust ?? 0, Math.min(1, (climate?.wind ?? 0) / 65));
+    const reading = Math.max(sky.gust ?? 0, Math.min(1, (climate?.wind ?? 0) / 65));
+    const dt = last === undefined ? 0 : Math.min(.1, Math.max(0, time - last));
+    last = time;
+    wind = wind === undefined ? reading : wind + (reading - wind) * (1 - Math.exp(-dt * .7));
+    fall += dt * (1 + wind * .43);
+    cloudTravel += dt * (.13 + wind * .20);
+    mistTravel += dt * (.24 + wind * .37);
+    if (dt === 0 && fall === 0) fall = time;
     const intensity = climate?.intensity ?? 1;
-    for (const [kind, field] of fields) field(time * (1 + wind * .43), scale, (sky[kind] ?? 0) * intensity);
-    paintBanks(time, camera, sky, cloud, wind);
+    for (const [kind, field] of fields) field(fall, scale, (sky[kind] ?? 0) * intensity);
+    paintBanks(time, camera, sky, cloud, wind, cloudTravel, mistTravel);
     const flash = paintEffects(time, motion, camera, sky);
     // Wet and cold weather reach the ground and the pet: puddles shine, and frost or snow makes it shiver.
     const wet = (sky.wet ?? 0) * Math.min(1, .4 + .6 * intensity);

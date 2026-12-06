@@ -12,13 +12,19 @@ const STYLES = {
   archive: { bed: 'cushion', bath: 'shell', food: 'berries', textile: '#a692c7', dish: '#976d62' },
 };
 
-export function careStations(habitat, layout, side) {
+export const ROBOTS = new Set(['robodog', 'drone', 'rover']);
+
+export function careStations(habitat, layout, side, species) {
   const look = STYLES[habitat];
+  // A robot charges instead of sleeping in a nest and takes energy cells instead of berries: in the
+  // natural habitats it gets a charging pad lit like a lantern or a crystal.
+  const charger = ROBOTS.has(species) && look.bed !== 'pod';
   return [
-    { id: 'bed', action: 'sleep', label: 'Bed', x: -side * layout.rx * .63, z: .68,
-      height: .36, width: .69, form: 'rest', style: look.bed, color: look.textile, elevation: .23 },
+    { id: 'bed', action: 'sleep', label: charger ? 'Charger' : 'Bed', x: -side * layout.rx * .63, z: .68,
+      height: charger ? .62 : .36, width: .69, form: 'rest', style: charger ? 'charger' : look.bed, color: look.textile,
+      elevation: charger ? .09 : .23 },
     { id: 'food', action: 'feed', label: 'Food bowl', x: -side * .33, z: 1.38,
-      height: .32, width: .34, form: 'food', style: look.food, color: look.dish },
+      height: .32, width: .34, form: 'food', style: ROBOTS.has(species) ? 'cubes' : look.food, color: look.dish },
     { id: 'bath', action: 'wash', label: 'Bath', x: side * layout.rx * .42, z: 1.31,
       height: look.bath === 'rinse' ? .56 : .30, width: .49, form: 'bath', style: look.bath, color: '#7fe8e3' },
   ];
@@ -26,6 +32,17 @@ export function careStations(habitat, layout, side) {
 
 function buildBed(model, base, { style, color }, theme) {
   const { mesh } = model;
+  if (style === 'charger') {
+    // A low pad with a glowing ring, and a post topped with a lit crystal, like a lantern.
+    mesh(base, 'column', theme.soil, [0, .035, 0], [.62, .07, .40]);
+    mesh(base, 'column', theme.rim, [0, .078, 0], [.55, .02, .35]);
+    const ring = mesh(base, 'ring', theme.light, [0, .092, 0], [.47, .30, 1], 'glow');
+    ring.rotation.x = -Math.PI / 2;
+    mesh(base, 'column', theme.soil, [-.52, .27, -.26], [.045, .48, .045]);
+    mesh(base, 'crystal', theme.light, [-.52, .56, -.26], [.09, .16, .09], 'glow');
+    mesh(base, 'cap', theme.rim, [-.52, .66, -.26], [.16, .12, .16]);
+    return;
+  }
   if (style === 'pod') {
     mesh(base, 'box', theme.soil, [0, .089, 0], [1.41, .17, .83]);
     mesh(base, 'box', color, [0, .178, .025], [1.19, .104, .64]);

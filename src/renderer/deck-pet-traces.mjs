@@ -85,6 +85,21 @@ export function makeTraces(model, scene, habitat, species) {
       prints.push({ print, at: -Infinity });
     }
   }
+  // Small animals on the ground leave tiny prints in sand and snow.
+  const small = [];
+  if (ground.print && ground.depth >= .5) {
+    const map = printTexture(model, false);
+    for (let index = 0; index < 24; index++) {
+      const material = model.track(new THREE.MeshBasicMaterial({ color: ground.print, map, transparent: true, depthWrite: false, opacity: 0 }));
+      const print = model.mesh(scene, 'disc', material, [0, 0, 0], [1, 1, 1]);
+      print.rotation.order = 'YXZ';
+      print.renderOrder = 1;
+      print.visible = false;
+      small.push({ print, at: -Infinity });
+    }
+  }
+  const walked = new WeakMap();
+  let nextSmall = 0;
   const puffs = Array.from({ length: 16 }, () => {
     const puff = model.mesh(scene, 'disc', model.track(model.radial('step puff', ground.puff, .55).clone()), [0, 0, 0], [1, 1, 1]);
     puff.visible = false;
@@ -96,7 +111,7 @@ export function makeTraces(model, scene, habitat, species) {
   let height = 0;
   let falling = 0;
 
-  function press(time, x, z, facing, side, elevation) {
+  function press(time, x, z, facing, side, elevation, shape) {
     if (!prints.length) return;
     const slot = prints[nextPrint];
     nextPrint = (nextPrint + 1) % prints.length;
@@ -106,7 +121,7 @@ export function makeTraces(model, scene, habitat, species) {
       z - Math.sin(facing) * lateral + Math.cos(facing) * forward);
     // Laid flat, the texture's toes would point away from the camera; turn them the way the pet faces.
     slot.print.rotation.set(-Math.PI / 2, facing + Math.PI, 0);
-    const size = species === 'rover' ? [.17, .2] : robot ? [.11, .12] : species === 'penguin' ? [.13, .12] : [.105, .12];
+    const size = shape ?? (species === 'rover' ? [.17, .2] : robot ? [.11, .12] : species === 'penguin' ? [.13, .12] : [.105, .12]);
     slot.print.scale.set(size[0], size[1], 1);
     slot.at = time;
   }
@@ -119,21 +134,56 @@ export function makeTraces(model, scene, habitat, species) {
     }
   }
 
-  // `pet` is the posed companion; `movement` comes from the interaction model.
-  function update(time, motion, pet, movement, camera) {
+  function pressSmall(time, x, z, facing, side, size) {
+    const slot = small[nextSmall];
+    nextSmall = (nextSmall + 1) % small.length;
+    const lateral = side * .035 * size;
+    slot.print.position.set(x + Math.cos(facing) * lateral, .012 + nextSmall * .0002, z - Math.sin(facing) * lateral);
+    slot.print.rotation.set(-Math.PI / 2, facing + Math.PI, 0);
+    slot.print.scale.set(.04 * size, .045 * size, 1);
+    slot.at = time;
+  }
+
+  function critterPrints(time, critters = []) {
+    if (!small.length) return;
+    for (const critter of critters) {
+      const { x, y, z } = critter.root.position;
+      if ((critter.airborne && !critter.spec?.walker) || y > .08) {
+        walked.delete(critter);
+        continue;
+      }
+      const last = walked.get(critter);
+      if (!last) {
+        walked.set(critter, { x, z, side: 1 });
+        continue;
+      }
+      const size = critter.size ?? 1;
+      if (Math.hypot(x - last.x, z - last.z) < .085 * size) continue;
+      Object.assign(last, { x, z, side: -last.side });
+      pressSmall(time, x, z, critter.root.rotation.y, last.side, size);
+    }
+  }
+
+  // `pet` is the posed companion; `movement` comes from the interaction model; `critters` the fauna.
+  function update(time, motion, pet, movement, camera, critters) {
+    // With motion off time stands still: prints and puffs stay as they are rather than vanishing.
     if (!motion) {
       travelled = undefined;
-      for (const { print } of prints) print.visible = false;
-      for (const { puff } of puffs) puff.visible = false;
       return;
     }
-    const { x, z, elevation = 0, running = 0, stride } = movement;
+    const { x, z, elevation = 0, running = 0, stride, slide = 0 } = movement;
     const facing = pet.root.rotation.y;
     const strideLength = (species === 'rabbit' ? .62 : .36) * (1 + running * .55);
     const onBed = elevation > .02;
     for (const side of footfalls(travelled, stride, strideLength, together || species === 'rover')) {
+      // Sliding on its belly, the penguin smooths a wide furrow and throws up a little snow.
+      if (slide > .5) {
+        if (!onBed) press(time, x, z, facing, 0, elevation, [.34, .2]);
+        kick(time, x + Math.sin(facing) * .3, elevation, z + Math.cos(facing) * .3, 1, .14);
+        continue;
+      }
       if (!onBed && !hover) press(time, x, z, facing, side, elevation);
-      if (running > .3 && side > 0) kick(time, x - Math.sin(facing) * .2, elevation, z - Math.cos(facing) * .2, 2, .18);
+      if (running > .3 && side > 0 && !hover) kick(time, x - Math.sin(facing) * .2, elevation, z - Math.cos(facing) * .2, 2, .18);
     }
     travelled = stride;
     // A landing after a hop or a pounce throws up a ring of dust.
@@ -141,7 +191,8 @@ export function makeTraces(model, scene, habitat, species) {
     falling = above < height ? falling + (height - above) : 0;
     if (!hover && above < .015 && height > .05 && falling > .1) kick(time, x, elevation, z, 6, .34);
     height = above;
-    for (const slot of prints) {
+    critterPrints(time, critters);
+    for (const slot of [...prints, ...small]) {
       const age = time - slot.at;
       const visible = age >= 0 && age < ground.fade;
       slot.print.visible = visible;

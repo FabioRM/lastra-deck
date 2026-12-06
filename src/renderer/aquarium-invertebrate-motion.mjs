@@ -42,8 +42,23 @@ function leavesRoom(position,from,other,gap) {
 }
 
 export function aquariumInvertebrateMotion(random,width,landmarks,food,options={}) {
-  const {obstacles,visibleWidth=z=>width*(1-z/17.5),waterline=7.25,swimmers=[],current=.74,
-    visitors,swimmingContacts}=options;
+  const {obstacles,visibleWidth=z=>width*(1-z/17.5),viewCentre=()=>0,waterline=7.25,swimmers=[],current=.74,
+    visitors,swimmingContacts,cleaners,puff,shelters=[]}=options;
+  // Dens among the decorations: the octopus in an amphora or the ruins, the lobster and the crayfish
+  // under the wreck, the ruins or the driftwood.
+  const DENS={ octopus:['jar','ruins','wreck'], lobster:['wreck','ruins','driftwood'], crayfish:['driftwood','ruins','wreck'] };
+  function denFor(animal) {
+    const kinds=DENS[animal.id];
+    if (!kinds) return null;
+    let best=null, nearest=Infinity;
+    for (const node of shelters) {
+      if (!kinds.includes(node.userData?.decoration)) continue;
+      const distance=node.position.distanceToSquared(animal.node.position);
+      if (distance<nearest) { nearest=distance; best=node; }
+    }
+    return best && { x:best.position.x, z:best.position.z, size:.45 };
+  }
+  const touched=new THREE.Vector3();
   const residents=[];
   const candidate=new THREE.Vector3(), middle=new THREE.Vector3(), a=new THREE.Vector3(), b=new THREE.Vector3();
   const best=new THREE.Vector3(), step=new THREE.Vector3(), mouth=new THREE.Vector3();
@@ -54,8 +69,9 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
 
   function fit(position, animal, x, z, altitude=0) {
     z=THREE.MathUtils.clamp(z,-18.3,9.1);
-    const edge=Math.max(.30,visibleWidth(z)*.95-animal.radius*.32);
-    x=THREE.MathUtils.clamp(x,-edge,edge);
+    // The view is off-centre: keep animals within what the camera actually sees, on both sides.
+    const edge=Math.max(.30,visibleWidth(z)*.95-animal.radius*.32), middle=viewCentre(z);
+    x=THREE.MathUtils.clamp(x,middle-edge,middle+edge);
     return position.set(x,Math.min(waterline-animal.height*2,floorAt(x,z)+GROUND+Math.max(0,altitude)),z);
   }
 
@@ -104,13 +120,14 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     const profile=PROFILES[id];
     if (!profile) return false;
     const scale=node.scale.x;
-    const animal={profile,node,pose,shadow,phase:random()*TAU,
+    if (id==='cleaner') cleaners?.push(node.position);
+    const animal={id,profile,node,pose,shadow,phase:random()*TAU,
       radius:profile.radius*scale,height:profile.height*scale*.5,speed:profile.speed*(.86+random()*.29),
       bearing:random()*TAU, turnRate:0, pace:0, clearance:Infinity, time:random()*2, rest:random()*(profile.hop ? 5 : 1.1),
       goal:new THREE.Vector3(), detour:new THREE.Vector3(), anchor:new THREE.Vector3(), bypass:0,
       trail:[], mode:'rest', idea:'roam', piece:null, seek:random()*.32, bite:0,
       span:0, timer:0, stalled:0, nearbyTime:0, observe:.28+random()*.34, warning:0,
-      side:random()<.5 ? -1 : 1, attention:null,
+      side:random()<.5 ? -1 : 1, attention:null, size:scale, appear:1, hover:random()*TAU,
     };
     const body={center:0,half:[animal.radius*.82,animal.height,animal.radius*.82]};
     animal.contact=fishContact(body,1);
@@ -130,7 +147,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     for (let i=0; !placed && i<160; i++) {
       const depth=8.7-26.2*((animal.phase/TAU+i*.618034)%1);
       const across=2*((animal.phase/TAU*.41+i*.414214)%1)-1;
-      fit(position,animal,across*visibleWidth(depth)*.89,depth,altitude);
+      fit(position,animal,viewCentre(depth)+across*visibleWidth(depth)*.89,depth,altitude);
       placed=clear(animal,position,position) && room(animal,position,[]);
     }
     node.visible=placed;
@@ -150,9 +167,10 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     animal.trail.push(position.clone());
     if (animal.trail.length>5) animal.trail.shift();
     const preferCover=random()<profile.cover*(1+(1-day)*.65);
+    const den=preferCover ? denFor(animal) : null;
     let highest=-Infinity, idea='roam';
     for (let trial=0; trial<24; trial++) {
-      const bank=preferCover && landmarks.length && trial<7 ? landmarks[Math.floor(random()*landmarks.length)] : null;
+      const bank=den && trial<5 ? den : preferCover && landmarks.length && trial<7 ? landmarks[Math.floor(random()*landmarks.length)] : null;
       const angle=animal.bearing+(trial+1)*2.39996+(random()-.5)*.8;
       const short=trial>=16;
       const distance=short ? .79+random()*1.33 : profile.stride*(.48+random()*.71);
@@ -174,7 +192,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
           crowd+=1/(.4+other.node.position.distanceToSquared(candidate));
         }
       }
-      const score=-2*crowd+length*.28+Math.cos(approach-animal.bearing)*.37+random()*.45+(bank ? .46 : 0)-recent*.71;
+      const score=-2*crowd+length*.28+Math.cos(approach-animal.bearing)*.37+random()*.45+(bank===den && den ? .9 : bank ? .46 : 0)-recent*.71;
       if (score<=highest) continue;
       highest=score;
       best.copy(candidate);
@@ -393,14 +411,16 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     const rate=THREE.MathUtils.clamp(turn*4.7,-3.8,3.8);
     animal.turnRate=THREE.MathUtils.damp(animal.turnRate,rate,8.5,delta);
     animal.bearing+=animal.turnRate*delta;
-    const movingSideways=animal.mode==='roam' || animal.mode==='retreat';
+    // Crabs keep to their sideways scuttle whatever they are doing, so the body does not swing round each time.
+    const movingSideways=Boolean(profile.sideways) && animal.mode!=='clean' && animal.mode!=='display';
     const facing=-animal.bearing+(movingSideways ? (profile.sideways ?? 0)*animal.side : 0);
     node.rotation.y+=Math.atan2(Math.sin(facing-node.rotation.y),Math.cos(facing-node.rotation.y))*Math.min(1,delta*4.8);
     const distance=position.distanceTo(goal);
     const driving=animal.speed*(.72+day*.28)*(animal.mode==='retreat' ? 1.85 : animal.mode==='feed' ? 1.31 : 1);
     const turning=1-Math.min(.37,Math.abs(turn)*.19);
     const braking=Math.sqrt(driving*5.0*Math.max(.016,animal.clearance-.06));
-    const pace=Math.min(driving*turning,Math.max(driving*.32,braking),distance*3.5);
+    // A floor on the approach speed: the animal reaches its spot instead of creeping ever slower towards it.
+    const pace=Math.min(driving*turning,Math.max(driving*.32,braking),Math.max(distance*3.5,driving*.22));
     animal.pace=THREE.MathUtils.damp(animal.pace,pace,4.2,delta);
     const travel=Math.min(distance,animal.pace*delta);
     const tangent=(oldBearing+animal.bearing)*.5;
@@ -469,7 +489,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
             Math.max(0,origin.y-floorAt(origin.x,origin.z)-GROUND));
           if(!clear(animal,candidate,candidate) || !room(animal,candidate,others)) continue;
           origin.copy(candidate); animal.anchor.copy(candidate); animal.goal.copy(candidate);
-          animal.node.visible=true; animal.timer=0; break;
+          animal.node.visible=true; animal.timer=0; animal.appear=0; break;
         }
       }
       if (!animal.node.visible) {
@@ -478,16 +498,21 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
         animal.retryIn=2.7+animal.phase*.3;
         for(let i=0;i<24;i++) {
           const z=8.7-random()*26.2;
-          fit(candidate,animal,(random()*2-1)*visibleWidth(z)*.89,z,cruisingHeight(animal.profile));
+          fit(candidate,animal,viewCentre(z)+(random()*2-1)*visibleWidth(z)*.89,z,cruisingHeight(animal.profile));
           if(!clear(animal,candidate,candidate) || !room(animal,candidate,others)) continue;
           animal.node.position.copy(candidate); animal.anchor.copy(candidate);
           animal.goal.copy(candidate); poseBody(animal,animal.contact,candidate);
-          animal.node.visible=true; break;
+          animal.node.visible=true; animal.appear=0; break;
         }
         if(!animal.node.visible) continue;
       }
       const {node,profile,pose,goal,shadow}=animal;
       const position=node.position;
+      // An animal that reappears grows in over half a second instead of popping into view.
+      if (animal.appear<1) {
+        animal.appear=Math.min(1,animal.appear+delta*2.2);
+        node.scale.setScalar(animal.size*animal.appear*animal.appear*(3-2*animal.appear));
+      }
       animal.timer-=delta;
       animal.bypass-=delta;
       animal.rest-=delta;
@@ -538,6 +563,14 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
           const turn=Math.atan2(Math.sin(-angle-node.rotation.y),Math.cos(-angle-node.rotation.y));
           node.rotation.y+=turn*Math.min(1,delta*4.8);
         }
+        if (profile.swim) {
+          // Swimmers tread water at rest: a slow bob (and, for jellies, a drift with the current) instead of hanging still.
+          animal.hover+=delta;
+          const bob=Math.cos(animal.hover*1.4)*.045*delta;
+          const x=position.x+(profile.drift ? current*delta*.09 : 0), z=position.z;
+          fit(step,animal,x,z,Math.max(profile.drift ? 1.32 : profile.lift ? .08 : .32,position.y+bob-floorAt(x,z)-GROUND));
+          if (clear(animal,position,step) && clear(animal,step,step)) position.copy(step);
+        }
         if (!profile.swim && position.y>floorAt(position.x,position.z)+GROUND) {
           fit(step,animal,position.x,position.z,Math.max(0,position.y-floorAt(position.x,position.z)-GROUND-delta*.91));
           if (clear(animal,position,step) && clear(animal,step,step) && room(animal,step,others,position)) position.copy(step);
@@ -551,10 +584,25 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
         animal.velocity.subVectors(animal.contact.center,animal.velocity).multiplyScalar(delta>0 ? 1/delta : 0);
       }
       animal.time+=delta*(.49+Math.min(1.7,animal.pace)*1.08);
+      animal.alarm=Math.max(0,(animal.alarm ?? 0)-delta);
       pose(animal.time+animal.phase,day,animal.bite>0 || (profile.hop&&Boolean(animal.piece)),animal.mode,
-        Math.min(1,animal.pace/animal.speed));
+        Math.min(1,animal.pace/animal.speed),animal.alarm>0);
     }
   }
 
-  return {add,animate};
+  // A touch close by: crabs, shrimps and the cephalopods back away from it; the octopus squirts ink
+  // and the cuttlefish blanches as it goes.
+  function startle(x, z, radius=2.8) {
+    for (const animal of residents) {
+      const position=animal.node.position;
+      if (!animal.node.visible || Math.hypot(position.x-x,position.z-z)>radius) continue;
+      touched.set(x,position.y,z);
+      backAway(animal,{position:touched},residents);
+      animal.rest=0;
+      animal.alarm=1.6;
+      if (animal.id==='octopus') puff?.(position.x,position.z,1.6,'#20182a',position.y+.45*animal.node.scale.y);
+    }
+  }
+
+  return {add,animate,startle};
 }

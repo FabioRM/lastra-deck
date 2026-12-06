@@ -275,17 +275,20 @@ test('default rainforest residents keep covering ground between rocks and perche
   const THREE=await import('../node_modules/three/build/three.module.js');
   const {normalizeAquarium,activeHabitat}=require('../src/shared/aquarium');
   const {aquariumResources,seededRandom}=await import('../src/renderer/aquarium-materials.mjs');
-  const {makeHabitatScenery}=await import('../src/renderer/habitat-scenery.mjs');
+  const {makeHabitatScenery,habitatChannelZ,HABITAT_WATER_LEVEL}=await import('../src/renderer/habitat-scenery.mjs');
   const {makeHabitatFauna}=await import('../src/renderer/habitat-fauna.mjs');
-  const value=normalizeAquarium({environment:'rainforest'}), settings={...value,...activeHabitat(value)};
   const visibleWidth=z=>(17.5-z)*Math.tan(Math.PI/10)*(32/9);
+  // Every land habitat, not only the rainforest: nobody holds still in one spot for twelve seconds.
+  for(const habitat of ['rainforest','terrarium','vivarium','paludarium','alien'])
   for(const smart of [false,true]) {
+    const value=normalizeAquarium({environment:habitat}), settings={...value,...activeHabitat(value),plantsOnly:false};
     const scene=new THREE.Scene(), resources=aquariumResources();
     t.after(()=>{scene.traverse(node=>{if(node.isInstancedMesh) node.dispose();});resources.dispose();});
     const terrain=makeHabitatScenery(scene,resources,{...settings,plantDensity:settings.plants,rockDensity:settings.rocks},visibleWidth);
-    const sim=makeHabitatFauna({scene,resources,habitat:'rainforest',species:SPECIES.rainforest,stock:settings.stock,
+    const sim=makeHabitatFauna({scene,resources,habitat,species:SPECIES[habitat],stock:settings.stock,
       width:visibleWidth(0),visibleWidth,floorAt:terrain.floorAt,staticObstacles:terrain.staticObstacles,
-      decorations:terrain.nodes,quality:settings.quality,random:seededRandom(settings.seed^82717),smart:()=>smart});
+      decorations:terrain.nodes,quality:settings.quality,random:seededRandom(settings.seed^82717),smart:()=>smart,
+      ...(habitat==='paludarium' ? {channelZ:habitatChannelZ,waterLevel:HABITAT_WATER_LEVEL,ecology:terrain.ecology,onContact:terrain.contact} : {})});
     const tracks=sim.meshes.flatMap(mesh=>Array.from({length:mesh.count},(_,index)=>({
       mesh,index,anchor:new THREE.Vector3(),still:0
     })));
@@ -296,10 +299,12 @@ test('default rainforest residents keep covering ground between rocks and perche
       for(const track of tracks) {
         track.mesh.getMatrixAt(track.index,matrix);
         point.setFromMatrixPosition(matrix);
+        // An animal still waiting for room to appear is not on screen, so it cannot look stuck.
+        if(Math.abs(matrix.determinant())<1e-9) { track.still=0; continue; }
         if(point.distanceToSquared(track.anchor)>.075**2) {
           track.anchor.copy(point); track.still=0;
         } else track.still+=6;
-        assert.ok(track.still<360,track.mesh.name+' stalled with Smart '+smart);
+        assert.ok(track.still<360,habitat+' '+track.mesh.name+' stalled with Smart '+smart);
       }
     }
   }

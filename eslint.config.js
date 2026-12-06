@@ -45,6 +45,11 @@ module.exports = [
     languageOptions: { sourceType: 'module', globals: globals.browser },
   },
   {
+    // Node scripts written as ES modules.
+    files: ['scripts/fauna-motion-audit.mjs'],
+    languageOptions: { sourceType: 'module', globals: globals.node },
+  },
+  {
     files: ['src/preload/**/*.js'],
     languageOptions: { sourceType: 'commonjs', globals: { ...globals.browser, ...globals.node } },
   },

@@ -77,3 +77,18 @@ test('slower hardware refresh can sustain a threshold using its own freshness wi
   record(now);
   assert.equal(monitor.snapshot().rules[0].state, 'active');
 });
+
+test('a CPU temperature threshold follows the clock of the provider that measured it', (t) => {
+  let monitor;
+  t.after(() => monitor?.stop());
+  const file = path.join(tempDir(t, 'lastra-thresholds-'), 'rules.json');
+  fs.writeFileSync(file, JSON.stringify(config([{ id: 'cpu-hot', name: 'Hot CPU', metric: 'cpuTemp', limit: 90, holdSeconds: 2 }])));
+  const now = 60_000;
+  monitor = new TelemetryThresholds(file, { now: () => now, onResult: () => {} });
+  monitor.start();
+  const ipf = (at) => ({ source: 'ipf', at, staleMs: 6_000 });
+  monitor.observe({ sampledAt: now, hardwareAt: now - 30_000, cpuTemp: 95, metricSources: { cpuTemp: ipf(now - 1_000) } });
+  assert.equal(monitor.snapshot().rules[0].state, 'pending');
+  monitor.observe({ sampledAt: now, hardwareAt: now, cpuTemp: 95, metricSources: { cpuTemp: ipf(now - 30_000) } });
+  assert.equal(monitor.snapshot().rules[0].state, 'unavailable');
+});

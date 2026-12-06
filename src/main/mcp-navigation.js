@@ -3,7 +3,8 @@
 
 const { VIEWS } = require('./deck-navigation');
 const { GROUPS } = require('./stats');
-const { DEFAULT_APPEARANCE, THEMES, TELEMETRY_READOUTS, READOUT_FORMATS, validAppearanceSetting } = require('../shared/appearance');
+const { DEFAULT_APPEARANCE, THEMES, TELEMETRY_READOUTS, READOUT_FORMATS, TELEMETRY_MAIN, MAIN_READINGS,
+  validAppearanceSetting } = require('../shared/appearance');
 
 const SURFACE = 'deck';
 const STATS_TABS = ['overview', ...Object.keys(GROUPS)];
@@ -50,6 +51,7 @@ const navigationOutput = {
       largeKeys: { type: 'boolean' },
       showClockSeconds: { type: 'boolean' }, showPercentSigns: { type: 'boolean' },
       ...Object.fromEntries(Object.keys(TELEMETRY_READOUTS).map((setting) => [setting, { enum: Object.keys(READOUT_FORMATS) }])),
+      ...Object.fromEntries(Object.keys(TELEMETRY_MAIN).map((setting) => [setting, { enum: Object.keys(MAIN_READINGS) }])),
       screenDim: { type: 'integer' },
     } },
   },

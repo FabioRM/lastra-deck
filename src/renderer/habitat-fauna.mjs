@@ -13,11 +13,11 @@ const animationStyles={crab:1,turtle:2,newt:3,fish:4,catfish:4,shrimp:5,orb:6,pe
 const NIGHT_RIM={terrarium:'#9fd7a8',vivarium:'#8ff0c0',paludarium:'#86e3e6',alien:'#c49bff',rainforest:'#93f2ae'};
 
 function animalMaterial(resources, habitat) {
-  const night={value:0}, clock={value:0}, rim={value:new THREE.Color(NIGHT_RIM[habitat] ?? '#9fe3d0')};
+  const night={value:0}, clock={value:0}, textured={value:1}, rim={value:new THREE.Color(NIGHT_RIM[habitat] ?? '#9fe3d0')};
   const material=resources.keep(new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,
     roughness:.74,metalness:.035}));
   material.userData.habitatFinish='animal';
-  if (habitat === 'alien') material.defines = {ALIEN_PIGMENT: 1};
+  material.defines = {HABITAT_VARIANT: 1, ...(habitat === 'alien' ? {ALIEN_PIGMENT: 1} : {})};
   material.onBeforeCompile=(shader)=>{
     shader.uniforms.habitatGlow=night;
     shader.uniforms.habitatClock=clock;
@@ -173,15 +173,15 @@ function animalMaterial(resources, habitat) {
         totalEmissiveRadiance+=luminousPigment*animalGlowMask*habitatGlow*2.3;
       #endif
     `);
-    shadeAnimalSurface(shader);
+    shadeAnimalSurface(shader,textured);
   };
-  return {material,night,clock};
+  return {material,night,clock,textured};
 }
 
 export function makeHabitatFauna({scene,resources,habitat,species=globalThis.LastraHabitatFauna?.SPECIES[habitat],
   stock,width,visibleWidth=(z)=>width*THREE.MathUtils.clamp((17.5-z)/17.5,.57,1.65),floorAt,random,
   quality='balanced',channelZ,waterLevel=.38,decorations=[],staticObstacles=[],smart,onContact,foodRandom,ecology}) {
-  const {material,night,clock}=animalMaterial(resources,habitat);
+  const {material,night,clock,textured}=animalMaterial(resources,habitat);
   const actors=[],batches=[],pose=new THREE.Object3D();
   const supports=habitatSupports(staticObstacles,visibleWidth,floorAt);
   const movement=habitatLocomotion({actors,random,width,visibleWidth,habitat,channelZ,waterLevel,floorAt,decorations,staticObstacles,onContact,foodRandom,supports,smart,ecology});
@@ -221,6 +221,8 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       movement.start({mesh,beats,actions,idle,style,index:i,info,movement:info.movement,x,z,bank,heading,scale},shape);
     }
   }
+  // Each individual differs a little in tint and in where its markings fall.
+  for(const a of actors) a.variant=Math.floor(random()*256)*256+Math.floor(random()*256);
   const receivers=actors.map(actor=>(actor.renderPosition=new THREE.Vector3()));
   const emitters=[];
   for(const a of actors) {
@@ -247,7 +249,7 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
   }
   const {lerp,clamp}=THREE.MathUtils;
   const contact=makeContactShadows(scene,resources,actors.length);
-  const traces=makeHabitatTraces(scene,resources,{habitat,floorAt,quality});
+  const traces=makeHabitatTraces(scene,resources,{habitat,floorAt,quality,waterLevel:habitat==='paludarium' ? waterLevel : undefined});
   let rain=0;
 
   function update(time,delta,day,glow) {
@@ -272,8 +274,10 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       if(a.visible) contact.set(shadowIndex,x,ground+.025,z,yaw+(a.facingOffset??0),a.halfX*.9*(1+lift*.18),a.halfZ*.8*(1+lift*.18),Math.exp(-lift*.75));
       else contact.hide(shadowIndex);
       a.mesh.setMatrixAt(a.index,pose.matrix);
+      // The tail bends with a smoothed turn rate, so a turn that eases or stops never flicks it.
+      a.shownBend=(a.shownBend ?? a.turnRate)+(a.turnRate-(a.shownBend ?? a.turnRate))*(1-Math.exp(-Math.max(0,delta)*7));
       a.beats.setXYZW(a.index,lerp(a.oldBeat,a.beat,blend),lerp(a.oldAmplitude,a.amplitude,blend),
-        a.hops ? -1 : a.stride,clamp(a.turnRate,-1.7,1.7));
+        a.hops ? -1 : a.stride,clamp(a.shownBend,-1.7,1.7));
       // Flying fireflies use the immersion channel for their abdominal flash.
       // Drive both the pigment and the light on nearby leaves from this pulse.
       let actionLevel=a.immersion;
@@ -288,7 +292,7 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       const [gesture,amount,age]=stepGesture(a,time,delta,{night:1-day,rain});
       let fold=lerp(a.oldFold,a.fold,blend);
       if(gesture===GESTURE_KINDS.fan) fold=fannedFold(fold,amount,age);
-      a.idle.setXYZW(a.index,gesture,amount,age,0);
+      a.idle.setXYZW(a.index,gesture,amount,age,a.variant ?? 0);
       a.actions.setXYZW(a.index,a.sidewinding?9:a.style,actionLevel,fold,lerp(a.oldWingPower,a.wingPower,blend));
     }
     for(const {mesh,beats,actions,idle} of batches) {
@@ -303,6 +307,8 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
     movement.setWeather(rain);
   }
   update(0,0,1,0);
-  return {update,setWeather,setPixelScale:traces.setScale,actors,emitters,receivers,contactShadows:contact,food:movement.food,
+  // With surface textures off the animals keep their colours and identifying marks, without fine detail.
+  function setTextures(enabled) { textured.value=enabled ? 1 : 0; }
+  return {update,setWeather,setTextures,setPixelScale:traces.setScale,actors,emitters,receivers,contactShadows:contact,food:movement.food,
     meshes:batches.map(batch=>batch.mesh),isAttracted:movement.isAttracted,attract:movement.attract};
 }

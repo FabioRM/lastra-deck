@@ -112,7 +112,11 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
     const calmFog = scene.fog?.density;
 
     return {
-      ratio, ...placement, dispose, setTextures: texturesControl.setEnabled,
+      ratio, ...placement, dispose,
+      setTextures(enabled) {
+        fauna.setTextures?.(enabled);
+        return texturesControl.setEnabled(enabled);
+      },
       configure(value) {
         appearance = value;
         shadows.configure(value.shadows);

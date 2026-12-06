@@ -730,7 +730,8 @@ test('mixed schools keep clear of each other and keep moving when feeding by a r
   try {
     const swimmers=fish.map(({mesh})=>{
       assert.ok(mesh.visible);
-      const {min,max}=mesh.geometry.boundingBox;
+      // Thin filaments, barbels and a second tail may brush the scenery: the body and fins may not.
+      const {min,max}=mesh.geometry.userData.clearanceBox ?? mesh.geometry.boundingBox;
       const shape={center:(min.x+max.x)*.5,
         half:[(max.x-min.x)*.5,Math.max(-min.y,max.y),Math.max(-min.z,max.z)]};
       return {mesh,volume:fishContact(shape,mesh.scale.x),anchor:mesh.position.clone(),previous:mesh.position.clone(),since:0};

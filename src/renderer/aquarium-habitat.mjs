@@ -324,6 +324,7 @@ function makeReef(scene, resources, uniforms, ridges, random, quality, style, de
     const base = floorAt(px,pz);
     addLight?.(px,pz,2.1,.29,'coral',base+.65);
     const anemone = new THREE.Group();
+    anemone.name = 'anemone';
     anemone.position.set(px,base,pz);
     scene.add(anemone);
     const foot = waterLit(resources, uniforms, { color:'#947b58', roughness:.72 });

@@ -103,6 +103,20 @@ export const CLIPS = {
   howl: { effect: 'howl', frames: [[0], [.36, { lift: .04, squash: -.08, pitch: -.22 }], [.76, { pitch: -.62, open: .66, eyes: .70, arms: .10 }],
     [2.12, { pitch: -.66, open: .82, eyes: .76 }], [2.52, { pitch: -.30, open: .20 }], [2.92]] },
   pant: { effect: 'none', frames: [[0], [.30, { open: .48, pant: 1, eyes: .20 }], [1.62, { open: .55, pant: 1, wag: .72 }], [2.02]] },
+  // Species habits: the cat sharpens its claws on a trunk or a plank, the red panda climbs a little way up
+  // a tree, the axolotl paddles about in the water and the rabbit drums its hind feet when alarmed.
+  claw: { effect: 'debris', frames: [[0], [.30, { lift: .16, squash: -.12, pitch: -.18, arms: 1.12, paw: 1.18 }],
+    [.55, { lift: .19, arms: 1.22, paw: .56, eyes: .35 }], [.80, { lift: .19, arms: 1.18, paw: 1.3, eyes: .55 }],
+    [1.05, { lift: .19, arms: 1.22, paw: .5, eyes: .6 }], [1.30, { lift: .17, arms: 1.1, paw: 1.24, eyes: .5 }], [1.68, { tilt: .14 }], [2.02]] },
+  climb: { effect: 'none', frames: [[0], [.35, { lift: .14, squash: -.15, pitch: -.34, arms: 1.25 }],
+    [.82, { lift: .36, pitch: -.40, arms: 1.40, paw: .8 }], [1.32, { lift: .48, pitch: -.38, arms: 1.35, paw: -.8 }],
+    [1.84, { lift: .42, pitch: -.30, arms: 1.30, eyes: .4 }], [2.32, { lift: .12, squash: .12 }], [2.72]] },
+  swim: { effect: 'bubbles', frames: [[0], [.36, { lift: -.20, squash: .08, arms: .5 }],
+    [.82, { lift: -.24, lean: .12, arms: .9, paw: .7, wag: .8 }], [1.32, { lift: -.24, lean: -.12, arms: .9, paw: -.7, wag: .8 }],
+    [1.82, { lift: -.24, lean: .12, arms: .9, paw: .7, wag: .8, eyes: .4 }], [2.32, { lift: -.22, lean: -.1, arms: .8, paw: -.6, wag: .7 }],
+    [2.80, { lift: -.08 }], [3.12]] },
+  thump: { effect: 'dust', frames: [[0], [.18, { lift: .2, open: .6, arms: .6, eyes: .1 }], [.40, { squash: .22 }], [.55, { lift: .06, paws: .6 }],
+    [.70, { squash: .2 }], [.85, { lift: .06 }], [1.00, { squash: .2 }], [1.48, { tilt: -.2 }], [1.90]] },
 };
 
 const BUTTONS = {
@@ -238,6 +252,15 @@ export function chooseActivity(needs, previous, random = Math.random, context = 
     if (context.night) candidates.push('howl', 'stargaze');
     if (context.cold) candidates.push('shiver', 'shiver');
     if (context.critter) candidates.push('stalk');
+    // The scenery beyond the main feature, a butterfly to chase, and the species' own pleasures.
+    if (context.scenery) candidates.push('scenery', 'scenery');
+    if (context.flier) candidates.push('chaseFlier');
+    if (context.slide) candidates.push('slide', 'slide');
+    if (context.swim) candidates.push('swim', 'swim');
+    // The habitat's own rain, snow or sand counts too, more lightly than real weather.
+    if (context.drizzle) candidates.push('shelter', 'shake');
+    if (context.flurry) candidates.push('shiver');
+    if (context.sandy) candidates.push('shake', 'sneeze');
   }
   const fresh = candidates.filter((value) => value !== previous);
   return fresh[Math.floor(random() * fresh.length)];

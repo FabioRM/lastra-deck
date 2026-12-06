@@ -3,7 +3,7 @@
 {
   const { element, button } = window.LastraDom;
   const states = { up: 'Available', down: 'Down', retrying: 'Retrying', waiting: 'Waiting', measuring: 'Measuring…' };
-  const providers = { managed: 'LibreHardwareMonitor', http: 'LibreHardwareMonitor HTTP', preview: 'Preview' };
+  const providers = { managed: 'LibreHardwareMonitor', http: 'LibreHardwareMonitor HTTP', ipf: 'Intel IPF', preview: 'Preview' };
   const decimal = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
   const clock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short' });
 
@@ -12,9 +12,9 @@
       const system = tile.metric === 'cpu' || tile.metric === 'ram';
       const temperature = tile.metric.endsWith('Temp');
       const value = sample[tile.metric];
-      const at = system ? sample.sampledAt : sample.hardwareAt;
-      const stale = Number.isFinite(at) && Date.now() - at >= (system ? 3_000 : sample.hardwareStaleMs ?? 6_000);
-      const source = system ? 'Operating system' : providers[sample.hardwareSource] ?? 'No source';
+      const { at, maxAge, provider } = window.LastraReadingTime.readingClock(sample, tile.metric);
+      const stale = Number.isFinite(at) && Date.now() - at >= maxAge;
+      const source = system ? 'Operating system' : providers[provider] ?? 'No source';
       return [Number.isFinite(value) ? `${Math.round(temperature ? value : value * 100)}${temperature ? ' °C' : '%'}` : 'Unavailable',
         source + (stale ? ' · Stale' : '')];
     }

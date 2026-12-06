@@ -30,7 +30,7 @@ try {
   }
   for (const portrait of [false,true]) {
     const image = path.join(directory,portrait?'portrait.png':'landscape.png');
-    run(['.','--preview='+image,'--verify-deck-swipe','--profile='+profile,...(portrait?['--preview-portrait']:[])]);
+    run(['.','--preview='+image,'--verify-deck-swipe','--verify-telemetry-temperatures','--profile='+profile,...(portrait?['--preview-portrait']:[])]);
     const png=fs.readFileSync(image);
     assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],portrait?[720,2560]:[2560,720]);
   }

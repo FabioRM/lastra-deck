@@ -37,16 +37,25 @@ const CLIP_CARE = {
   nibble: 'forage', pounce: 'frolic', dance: 'frolic', boing: 'frolic', glee: 'frolic', dig: 'frolic',
   inspect: 'observe', listen: 'observe', wonder: 'observe', startled: 'observe', sniff: 'observe',
   scratch: 'groom', roll: 'frolic', chase: 'frolic', catch: 'frolic', sunbathe: 'rest', lookout: 'observe', howl: 'observe',
+  claw: 'frolic', climb: 'frolic', swim: 'splash', skyHop: 'frolic',
 };
+// What each pet does beside a tree, a post or a piece of furniture: the cat sharpens its claws on wood,
+// the red panda climbs a tall trunk, the robots scan, the others sniff.
+const SCENERY_CLIPS = { cat: ['claw', 'sniff'], panda: ['climb', 'sniff'], fox: ['sniff', 'sniff'], rabbit: ['sniff', 'sniff'],
+  axolotl: ['sniff', 'sniff'], penguin: ['inspect', 'inspect'], robodog: ['inspect', 'inspect'], drone: ['inspect', 'inspect'],
+  rover: ['inspect', 'inspect'] };
+// After a dip, a furry pet or the penguin shakes itself dry.
+const WET_CLIPS = new Set(['sip', 'splash', 'rinse', 'scrub', 'swim']);
+const SHAKERS = new Set(['fox', 'rabbit', 'cat', 'panda', 'penguin', 'robodog']);
 
-function featureLayout(habitat, layout) {
+function featureLayout(habitat, layout, species) {
   const [px, z, height, width, form] = PRIMARY[habitat];
   const [label, kind, color] = LANDMARKS[habitat];
   const sign = Math.sign(px);
   const primary = { id: 'primary', x: px * layout.scenery, z, height, width: width * layout.scenery, form };
   const landmark = { id: 'landmark', x: -sign * layout.rx * .65, z: -.32, height: kind === 'scan' ? .79 : .48,
     width: .40, form: kind, color, label };
-  return [primary, landmark, ...careStations(habitat, layout, sign)];
+  return [primary, landmark, ...careStations(habitat, layout, sign, species)];
 }
 
 function ring(model, scene, color, opacity) {
@@ -133,8 +142,8 @@ function makeFeatureEffects(model, scene, feature, theme) {
   };
 }
 
-export function makeWorldInteraction(model, scene, habitat, theme, layout, random = Math.random) {
-  const features = featureLayout(habitat, layout).map((feature) => {
+export function makeWorldInteraction(model, scene, habitat, theme, layout, random = Math.random, start, { species = 'fox' } = {}) {
+  const features = featureLayout(habitat, layout, species).map((feature) => {
     if (feature.action) buildCareStation(model, scene, feature, theme);
     else if (feature.id !== 'primary') sculptLandmark(model, scene, feature, theme);
     const { x, z, width, height } = feature;
@@ -144,6 +153,9 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     return { ...feature, box, paint: makeFeatureEffects(model, scene, feature, theme) };
   });
   const [primary, landmark, bed, food, bath] = features;
+  // Where the axolotl can swim: the pool or spring of the habitat, otherwise a spring or shell bath.
+  const pool = primary.form === 'water' ? primary : bath.style === 'rinse' ? undefined : bath;
+  const flying = species === 'drone';
   const stations = new Map([[bed.action, bed], [food.action, food], [bath.action, bath]]);
   const stationPoint = new THREE.Vector3();
   const chooseClip = shuffleClips(random);
@@ -168,9 +180,15 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
   let yawRate = 0;
   let lastUpdate;
   let stride = 0;
+  // Walking speed along the route. It changes gradually, so the pet sets off, slows down and stops
+  // without a jolt, keeps its pace when given a new destination mid-walk, and coasts to a stop
+  // instead of halting when a walk is cut short.
+  let speed = 0;
+  let coast;
   let attention;
   let noticeAt = 0;
   let lastVisitor;
+  let slide = 0;
 
   function pick(relativeX, relativeY, camera, pet, celestial, wildlife) {
     pointer.set(relativeX * 2 - 1, 1 - relativeY * 2);
@@ -225,11 +243,13 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     if (Math.abs(safe.x - px) > 1e-6 || Math.abs(safe.z - pz) > 1e-6) return true;
     const clearance = PET_RADIUS * room;
     for (const box of obstacles) {
+      if (flying && box.maxY < .55) continue;
       const dx = Math.max(box.minX - px, 0, px - box.maxX), dz = Math.max(box.minZ - pz, 0, pz - box.maxZ);
       if (dx * dx + dz * dz < clearance * clearance) return true;
     }
     for (const feature of features) {
       if (feature === target || feature === bed || !Number.isFinite(feature.x) || !Number.isFinite(feature.z)) continue;
+      if (flying && feature.height < .55) continue;
       const radius = Math.max(.2, (feature.width ?? .3) * .55) + clearance * .8;
       if (Math.hypot(px - feature.x, pz - feature.z) < radius) return true;
     }
@@ -376,14 +396,13 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     for (let i = 1; i < route.length; i++) lengths.push(lengths[i - 1] + Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z));
     const distance = lengths[lengths.length - 1];
     const tired = (needs?.energy ?? 80) < 38 || (needs?.health ?? 100) < 42;
-    const duration = fast ? THREE.MathUtils.clamp(distance * .27, .5, 5.2) : THREE.MathUtils.clamp(distance * (tired ? .76 : .56), .32, 3.2);
-    // Turn on the spot before setting off when the first leg lies behind.
-    const first = route[1] ?? to;
-    const bearing = Math.abs(wrap(Math.atan2(first.x - x, first.z - z) - facing));
-    const delay = distance < .13 ? 0 : THREE.MathUtils.clamp((bearing - .8) * .16, 0, .3);
-    trip = { from, to, route, lengths, at: time, delay: fast ? 0 : delay, duration, arrival, mark, fast };
+    // A steady cruising pace for the pet rather than a fixed duration, so long walks are not rushed.
+    const cruise = fast ? 3.3 : tired ? 1.25 : 1.75;
+    trip = { from, to, route, lengths, at: time, travelled: 0, cruise: arrival.slide ? 2.5 : cruise, arrival, mark, fast,
+      toBed: arrival.toBed, slide: arrival.slide };
+    coast = undefined;
     activity = undefined;
-    if (!motion || distance < .13) finishTrip(time);
+    if (!motion || distance < 1e-3) finishTrip(time);
   }
 
   function finishTrip(time) {
@@ -412,15 +431,21 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     walk(point, time, motion, { feature, clip: pose, care, needs, automatic, action: stationAction });
   }
 
-  function arrive(time, { clip, feature, care, automatic = true, action, critter }) {
-    activity = { clip, at: time, feature, care, automatic, action, critter };
+  function arrive(time, { clip, feature, care, automatic = true, action, critter, face, look }) {
+    activity = { clip, at: time, feature, care, automatic, action, critter, face, look };
     if (feature) signal = { feature, at: time + .24, clip };
+  }
+
+  // A walk cut short ends in a few quick steps rather than a dead stop.
+  function interrupt() {
+    if (trip && speed > .05) coast = { dx: Math.sin(facing), dz: Math.cos(facing), cruise: trip.cruise };
+    trip = undefined;
   }
 
   function react(reaction, time, motion, needs) {
     const { action, target, part, touch } = reaction;
     attention = touch ? { ...touch, from: time, until: time + 2.6 } : undefined;
-    trip = undefined;
+    interrupt();
     activity = undefined;
     signal = undefined;
     nextAutonomous = Math.max(nextAutonomous, time + 4.8);
@@ -437,14 +462,18 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     }
   }
 
-  function act(time, needs, wildlife, context = {}) {
+  function act(time, needs, wildlife, context = {}, forced) {
     const earlyVisit = lastChoice === undefined && (!needs || Object.values(needs).every((value) => value >= 49));
     const critter = !earlyVisit && lastChoice !== 'wildlife' && random() < .34 ? wildlife.nearby(x, z) : undefined;
     // A small animal on the ground nearby can be stalked and pounced on; it scurries off as the pet comes close.
     const prey = wildlife.critters?.find((entry) => !entry.airborne && entry.retreat < .05
       && Math.hypot(entry.root.position.x - x, entry.root.position.z - z) < 2.6);
-    const choice = earlyVisit ? 'visit' : critter ? 'wildlife'
-      : chooseActivity(needs, lastChoice, random, { ...context, critter: Boolean(prey) });
+    const flier = wildlife.critters?.find((entry) => entry.airborne && entry !== wildlife.perched?.() && entry.retreat < .05
+      && Math.hypot(entry.root.position.x - x, entry.root.position.z - z) < 2.8);
+    const spot = scenerySpot();
+    const choice = forced ?? (earlyVisit ? 'visit' : critter ? 'wildlife'
+      : chooseActivity(needs, lastChoice, random, { ...context, critter: Boolean(prey), flier: Boolean(flier) && species !== 'rover',
+        scenery: Boolean(spot), slide: species === 'penguin' && habitat === 'aurora', swim: species === 'axolotl' && Boolean(pool) }));
     lastChoice = choice;
     nextAutonomous = time + 4.65 + random() * 3.20;
     if (critter) {
@@ -477,6 +506,22 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
       const distance = Math.hypot(px - x, pz - z) || 1;
       walk({ x: px - (px - x) / distance * .55, z: pz - (pz - z) / distance * .55 }, time, true,
         { clip: 'pounce', care: 'frolic', critter: prey, needs });
+    } else if (choice === 'scenery' && spot) {
+      walk(spot.point, time, true, { clip: spot.clip, care: CLIP_CARE[spot.clip] ?? 'explore', needs, face: spot.face, look: spot.look });
+    } else if (choice === 'chaseFlier' && flier) {
+      // A short dash after a butterfly or a bird, which always stays out of reach, and a hop at the end.
+      const { x: fx, z: fz } = flier.root.position;
+      const distance = Math.hypot(fx - x, fz - z) || 1;
+      const reach = Math.min(distance, 1.7);
+      walk({ x: x + (fx - x) / distance * reach, z: z + (fz - z) / distance * reach }, time, true,
+        { fast: true, clip: 'skyHop', care: 'frolic', critter: flier, needs, chase: flier });
+    } else if (choice === 'slide') {
+      // The penguin flops on its belly and slides across the snow.
+      const side = x > 0 ? -1 : 1;
+      walk({ x: side * layout.rx * (.30 + random() * .12), z: .85 + random() * .35 }, time, true,
+        { slide: true, clip: 'shake', care: 'frolic', needs });
+    } else if (choice === 'swim' && pool) {
+      walk({ x: pool.x, z: pool.z + .04 }, time, true, { feature: pool, clip: 'swim', care: 'splash', needs });
     } else if (choice === 'shelter') {
       visit(bed, time, true, needs, { clip: 'shake' });
     } else if (choice === 'sunbathe') {
@@ -489,19 +534,47 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     }
   }
 
-  // A clap of thunder makes an idle pet jump.
+  // Beside a tree, a post, a shelf or a lamp, on the side facing the pet, turned towards it.
+  function scenerySpot() {
+    const choices = [];
+    for (const box of obstacles) {
+      const width = box.maxX - box.minX, depth = box.maxZ - box.minZ;
+      if (box.maxY < .3 || width > 1.3 || depth > 1.3) continue;
+      const cx = (box.minX + box.maxX) / 2, cz = (box.minZ + box.maxZ) / 2;
+      if (Math.hypot(cx - x, cz - z) > 3) continue;
+      const side = cx > x ? -1 : 1;
+      const wanted = { x: (side < 0 ? box.minX : box.maxX) + side * (PET_RADIUS + .06), z: THREE.MathUtils.clamp(z, box.minZ, box.maxZ) };
+      const point = reachable(safePoint(wanted));
+      const gap = Math.hypot(Math.max(box.minX - point.x, 0, point.x - box.maxX), Math.max(box.minZ - point.z, 0, point.z - box.maxZ));
+      if (gap > PET_RADIUS + .3 || Math.hypot(point.x - x, point.z - z) < .3) continue;
+      const [habit, plain] = SCENERY_CLIPS[species] ?? SCENERY_CLIPS.fox;
+      const clip = box.wood && (habit !== 'climb' || box.maxY > .7) ? habit : plain;
+      choices.push({ point, clip, face: Math.atan2(cx - point.x, cz - point.z), look: { x: cx, y: Math.min(box.maxY, 1.1) * .7, z: cz } });
+    }
+    return choices.length ? choices[Math.floor(random() * choices.length)] : undefined;
+  }
+
+  // A clap of thunder makes an idle pet jump; the rabbit drums its hind feet.
   function startle(time) {
     if (trip || wasSleeping || activity?.action) return;
-    arrive(time, { clip: 'startled' });
+    arrive(time, { clip: species === 'rabbit' ? 'thump' : 'startled' });
     nextAutonomous = Math.max(nextAutonomous, time + 3);
   }
 
   function update(time, motion, sleeping, needs, camera, celestial, wildlife, context = {}) {
-    if (activity && motion && !activity.care && time - activity.at >= clipLength(activity.clip)) activity = undefined;
+    if (activity && motion && !activity.care && time - activity.at >= clipLength(activity.clip)) {
+      const ended = activity;
+      activity = undefined;
+      if (WET_CLIPS.has(ended.clip) && SHAKERS.has(species) && !sleeping && random() < .75) arrive(time, { clip: 'shake' });
+    }
     if (sleeping && !wasSleeping) {
       if (activity?.action !== 'sleep') activity = undefined;
-      trip = undefined;
-      ({ x, z } = bed);
+      // Off to bed on foot; a pet already there settles straight in.
+      if (Math.hypot(x - bed.x, z - bed.z) > .02 && motion) walk({ x: bed.x, z: bed.z }, time, motion, { feature: bed, toBed: true });
+      else {
+        trip = undefined;
+        ({ x, z } = bed);
+      }
     }
     wasSleeping = sleeping;
     // A butterfly, moth, bird or drone resting on the pet's head holds its attention; when it flies off,
@@ -513,44 +586,75 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     if (!sleeping && motion && !trip && !activity && time >= nextAutonomous) act(time, needs, wildlife, context);
 
     let walking = 0;
-    const step = THREE.MathUtils.clamp(time - (lastUpdate ?? time), 0, .1);
+    const elapsed = THREE.MathUtils.clamp(time - (lastUpdate ?? time), 0, 10);
     lastUpdate = time;
-    let heading = REST_FACING;
     marker.visible = false;
-    if (trip && motion && !sleeping) {
-      const age = time - trip.at - trip.delay;
-      const progress = easeInOut(age, 0, trip.duration);
-      const { route, lengths } = trip;
-      const total = lengths[lengths.length - 1];
-      const before = { x, z };
-      const place = along(route, lengths, progress * total);
-      x = place.x;
-      z = place.z;
-      stride += Math.hypot(x - before.x, z - before.z);
-      walking = easeInOut(age, 0, .16) * (1 - easeInOut(age, trip.duration - .20, trip.duration));
-      // Face along the route, looking slightly ahead so corners are anticipated.
-      const ahead = along(route, lengths, Math.min(total, progress * total + .18));
-      const tx = ahead.x - x || place.dx, tz = ahead.z - z || place.dz;
-      heading = Math.hypot(tx, tz) > .02 && age < trip.duration - .12 ? Math.atan2(tx, tz) : facing;
-      if (trip.mark && age + trip.delay < .62) {
-        marker.visible = true;
-        marker.position.set(trip.to.x, .067, trip.to.z);
-        const shown = age + trip.delay;
-        const size = .085 + shown * .50;
-        marker.scale.set(size, size, .65);
-        marker.material.opacity = .61 * (1 - shown / .62);
+    // Small fixed steps, so a long gap between frames still carries the pet the right distance.
+    const steps = Math.max(1, Math.ceil(elapsed * 30 - 1e-9));
+    const step = elapsed / steps;
+    for (let index = 0; index < steps; index++) {
+      const now = time - elapsed + step * (index + 1);
+      let heading = activity?.face ?? REST_FACING;
+      if (trip && motion && (!sleeping || trip.toBed)) {
+        const age = now - trip.at;
+        const { route, lengths } = trip;
+        const total = lengths[lengths.length - 1];
+        const accel = trip.fast ? 6.5 : 4.2, decel = trip.fast ? 5.5 : 3.6;
+        // Look slightly ahead along the route so corners are anticipated, and slow down while turning.
+        const lookAhead = along(route, lengths, Math.min(total, trip.travelled + .18));
+        const tx = lookAhead.x - x || lookAhead.dx, tz = lookAhead.z - z || lookAhead.dz;
+        const bearing = Math.hypot(tx, tz) > .02 ? Math.atan2(tx, tz) : facing;
+        const misaligned = Math.abs(wrap(bearing - facing));
+        const remaining = total - trip.travelled;
+        const target = Math.min(trip.cruise * THREE.MathUtils.clamp(.25 + .75 * Math.cos(misaligned), .22, 1),
+          Math.sqrt(2 * decel * Math.max(0, remaining)) + .05);
+        speed += THREE.MathUtils.clamp(target - speed, -decel * 1.6 * step, accel * step);
+        const before = { x, z };
+        trip.travelled = Math.min(total, trip.travelled + Math.max(0, speed) * step);
+        const place = along(route, lengths, trip.travelled);
+        x = place.x;
+        z = place.z;
+        stride += Math.hypot(x - before.x, z - before.z);
+        heading = total - trip.travelled > .06 ? bearing : facing;
+        if (trip.mark && age < .62) {
+          marker.visible = true;
+          marker.position.set(trip.to.x, .067, trip.to.z);
+          const size = .085 + age * .50;
+          marker.scale.set(size, size, .65);
+          marker.material.opacity = .61 * (1 - age / .62);
+        }
+        if (trip.travelled >= total - 1e-4) {
+          speed = Math.min(speed, .3);
+          finishTrip(now);
+        }
+      } else if (trip && (!sleeping || trip.toBed)) finishTrip(now);
+      else if (coast && motion && !sleeping) {
+        speed = Math.max(0, speed - 7.5 * step);
+        const nx = x + coast.dx * speed * step, nz = z + coast.dz * speed * step;
+        if (speed > 0 && !blocked(nx, nz, undefined, .5)) {
+          stride += Math.hypot(nx - x, nz - z);
+          x = nx;
+          z = nz;
+        } else speed = 0;
+        heading = facing;
+        if (speed === 0) coast = undefined;
       }
-      if (age >= trip.duration) finishTrip(time);
-    } else if (trip && !sleeping) finishTrip(time);
-    // The body turns with a limited rate and settles back to its resting angle without snapping.
-    if (!motion || sleeping) {
-      facing = REST_FACING;
-      yawRate = 0;
-    } else {
-      const wanted = THREE.MathUtils.clamp(wrap(heading - facing) * 7.5, -5.4, 5.4);
-      yawRate += THREE.MathUtils.clamp(wanted - yawRate, -30 * step, 30 * step);
-      facing = wrap(facing + yawRate * step);
+      if (!trip && !coast) speed = Math.max(0, speed - 9 * step);
+      // The body turns with a limited rate and settles back to its resting angle without snapping.
+      if (!motion) {
+        facing = REST_FACING;
+        yawRate = 0;
+      } else {
+        let error = wrap(heading - facing);
+        // Right behind: keep turning the way it already turns instead of hesitating between the two.
+        if (Math.abs(error) > 2.7 && Math.abs(yawRate) > .2 && Math.sign(error) !== Math.sign(yawRate)) error += Math.sign(yawRate) * Math.PI * 2;
+        const wanted = THREE.MathUtils.clamp(error * 7.5, -5.4, 5.4) * (sleeping && !trip ? .4 : 1);
+        yawRate += THREE.MathUtils.clamp(wanted - yawRate, -30 * step, 30 * step);
+        facing = wrap(facing + yawRate * step);
+      }
     }
+    const pace = trip?.cruise ?? coast?.cruise ?? 1.75;
+    walking = motion ? THREE.MathUtils.clamp(speed / (pace * .55), 0, 1) : 0;
     const turn = wrap(facing - REST_FACING);
     for (const feature of features) {
       const fired = motion && signal?.feature === feature && time >= signal.at && time - signal.at < 1.52;
@@ -581,6 +685,8 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     } else if (activity?.critter) {
       const { x, y, z } = activity.critter.root.position;
       gaze = { x, y, z, weight };
+    } else if (activity?.look) {
+      gaze = { ...activity.look, weight };
     } else if (activity?.feature && activity.feature !== bed) {
       const { x, height, z } = activity.feature;
       gaze = { x, y: height * .83, z, weight: weight * (activity.action === 'feed' ? .63 : 1) };
@@ -594,8 +700,14 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     const elevation = bed.elevation * (1 - easeInOut(bedDistance, .35, 1.06));
     const activeStation = sleeping ? bed.id : (trip?.arrival.feature ?? activity?.feature)?.id;
     const landmarkPulse = motion && signal?.feature === primary ? pulse(time - signal.at, 0, .32, 1.52) : 0;
-    const running = trip?.fast ? walking : 0;
-    return { x, z, elevation, walking, running, turn, yawRate, stride, gaze, sleeping, clip: activity?.clip, action: activity?.action, age, activeStation,
+    const running = trip?.fast || coast?.cruise > 2 && !trip ? walking : 0;
+    // The belly slide eases in once under way and out just before the end.
+    const sliding = trip?.slide && motion ? (trip.lengths.at(-1) - trip.travelled > .6 ? 1 : 0) : 0;
+    slide += (sliding - slide) * (motion ? 1 - Math.exp(-elapsed * 5) : 1);
+    // On its way to bed the pet is not lying down yet.
+    const lying = sleeping && !trip?.toBed;
+    return { x, z, elevation, walking, running, turn, yawRate, stride, gaze, sleeping: lying, clip: activity?.clip, action: activity?.action, age, activeStation,
+      slide, chase: trip?.arrival.chase, swimming: activity?.clip === 'swim',
       landmarkPulse, foodBowl: activity?.feature === food ? food : undefined, skyPulse: gaze?.sky ? weight : 0, effect };
   }
 
@@ -606,5 +718,21 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     }
   }
 
-  return { features, pick, walk, react, startle, update, projectStations, setObstacles, blocked };
+  // Where the pet stands, so a rebuilt scene (a resize, say) can put it back in the same place.
+  function state() {
+    return { x, z, facing, rx: layout.rx };
+  }
+  if (start && [start.x, start.z].every(Number.isFinite)) {
+    const scale = start.rx ? layout.rx / start.rx : 1;
+    ({ x, z } = safePoint({ x: start.x * scale, z: start.z }));
+    if (Number.isFinite(start.facing)) facing = start.facing;
+  }
+
+  // For previews and diagnostics: start a given activity now, as if the pet had chosen it.
+  function perform(choice, time, needs, wildlife, context) {
+    interrupt();
+    act(time, needs, wildlife, context, choice);
+  }
+
+  return { features, pick, walk, react, startle, update, projectStations, setObstacles, blocked, state, perform };
 }

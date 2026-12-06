@@ -41,6 +41,7 @@ const SURFACE_GLSL = /* glsl */`
   uniform sampler2D petField;
   uniform vec4 petFieldBounds;
   uniform float petWet;
+  uniform float petLivery;
   // Sky hidden by a sphere, seen from a point with this normal (zero behind or beside it).
   float petSphereShade(vec3 p, vec3 n, vec4 sphere) {
     if (sphere.w <= 0.) return 0.;
@@ -236,6 +237,10 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
   const wet = { value: 0 };
   const push = { value: new THREE.Vector3() };
   const sway = { value: new THREE.Vector2() };
+  // Each pet surface's own frame (the part it belongs to), so its pattern runs on across the
+  // pieces of that part, and the species' markings (tabby stripes, gold speckles, panel seams).
+  const frames = new Map();
+  const petLivery = { value: 0 };
   const patched = new Set();
   const halos = [];
   scene.traverse((node) => {
@@ -255,6 +260,9 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
   function patch(material) {
     const finish = FINISHES[material.userData.habitatFinish] ?? 0;
     const companion = COMPANION.has(finish);
+    const petBody = material.userData.petBody === true && finish !== 9;
+    const frame = { value: new THREE.Matrix4() };
+    if (petBody) frames.set(material, frame);
     const bendy = !companion && BENDY.has(finish) && material.userData.bend !== false;
     const luminous = material.userData.nightGlow ?? LUMINOUS[finish] ?? 0;
     // Companions keep a faint silhouette at night; scenery glows only where it is luminous.
@@ -262,19 +270,20 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
     const original = material.onBeforeCompile;
     const key = material.customProgramCacheKey;
     const originalKey = key === THREE.Material.prototype.customProgramCacheKey ? () => original.toString() : () => key.call(material);
-    material.customProgramCacheKey = () => `${originalKey()}|pet-surface-3:${finish}:${luminous}:${companion}:${bendy}`;
+    material.customProgramCacheKey = () => `${originalKey()}|pet-surface-4:${finish}:${luminous}:${companion}:${bendy}:${petBody}`;
     material.onBeforeCompile = function (shader, renderer) {
       original.call(this, shader, renderer);
       if (!shader.fragmentShader) return;
       Object.assign(shader.uniforms, { petTextured: textured, petGlow: glow, petGlowColor: color, petOcclusion: occlusion,
-        petSpheres: spheres, petField: field, petFieldBounds: fieldBounds, petWet: wet, petPush: push, petSway: sway });
+        petSpheres: spheres, petField: field, petFieldBounds: fieldBounds, petWet: wet, petPush: push, petSway: sway,
+        petFrame: frame, petLivery });
       const position = /* glsl */`
         vec4 petPlace = vec4(transformed, 1.);
         #ifdef USE_INSTANCING
           petPlace = instanceMatrix * petPlace;
         #endif
         petWorld = (modelMatrix * petPlace).xyz;
-        petPoint = ${companion ? 'position' : 'petWorld'};`;
+        petPoint = ${petBody ? '(petFrame * vec4(petWorld, 1.)).xyz * 2.4' : companion ? 'position' : 'petWorld'};`;
       // Low leaves are anchored at the root: they bend away from the pet and sway with the wind,
       // more towards the tip. Only the drawn position moves; lighting keeps the resting shape.
       const bend = /* glsl */`
@@ -292,7 +301,7 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
         vec4 mvPosition = viewMatrix * petBent;
         gl_Position = projectionMatrix * mvPosition;`;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 petPoint;\nvarying vec3 petWorld;\nuniform vec3 petPush;\nuniform vec2 petSway;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 petPoint;\nvarying vec3 petWorld;\nuniform vec3 petPush;\nuniform vec2 petSway;\nuniform mat4 petFrame;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${position}`);
       if (bendy) shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', bend);
       shader.fragmentShader = shader.fragmentShader
@@ -308,6 +317,21 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
             diffuseColor.rgb = mix(diffuseColor.rgb, petAlbedo, petTextured);
             petHeight *= petTextured;
           }
+          ${petBody ? /* glsl */`
+          // The species' markings belong to the pet whether or not surface textures are on.
+          if (petLivery > .5 && petLivery < 1.5 && ${finish} == 1) {
+            float tabby = smoothstep(.52, .78, sin(petPoint.y * 9. + sin(petPoint.x * 3.1 + petPoint.z * 2.) * 1.6));
+            diffuseColor.rgb *= 1. - .34 * tabby * smoothstep(-.2, .4, petPoint.y);
+          } else if (petLivery > 1.5 && petLivery < 2.5 && ${finish} == 3) {
+            vec3 cell = floor(petPoint * 5.);
+            float speck = step(.72, petHash(cell)) * (1. - smoothstep(.12, .2, length(fract(petPoint * 5.) - .5)));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.98, .80, .42), speck * .85);
+          } else if (petLivery > 2.5 && ${finish} == 4) {
+            vec3 q = petPoint * vec3(2.2, 3., 2.2);
+            float seam = max(petLine(abs(fract(q.y) - .5) - .47, q.y, .0), petLine(abs(fract(q.x + .5 * floor(q.y)) - .5) - .48, q.x, .0));
+            float rivet = 1. - smoothstep(.04, .07, length(fract(q.xy + .5) - .5));
+            diffuseColor.rgb *= 1. - .22 * seam - .12 * rivet;
+          }` : ''}
         `)
         .replace('#include <roughnessmap_fragment>', /* glsl */`
           #include <roughnessmap_fragment>
@@ -376,5 +400,9 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
       for (const halo of halos) halo.material.opacity = Math.min(1, halo.opacity * (1 + glow.value * 1.25));
     },
     setGlowColor(value) { color.value.set(value); },
+    setPet(parts, livery) {
+      for (const { material, frame } of parts) frames.get(material)?.value.copy(frame.matrixWorld).invert();
+      petLivery.value = livery;
+    },
   };
 }

@@ -27,6 +27,8 @@ export function footfallsBetween(previousBeat, beat) {
 // How an animal marks the ground, or null if it leaves no trace where it is now.
 export function traceStyle(a) {
   if (!a.visible || a.flies || a.swims || a.onSupport || a.rockHop || (a.immersion ?? 0) > .2) return null;
+  // A snail leaves a glistening trail of slime, not footprints.
+  if (a.info.form === 'snail') return 'slime';
   if (a.info.movement === 'slither') return a.sidewinding ? 'sidewind' : 'groove';
   if (a.hops) return 'hop';
   return LEGGED.has(a.info.movement) || a.info.movement === 'creep' ? 'feet' : null;
@@ -54,7 +56,9 @@ function traceMaterial(color) {
         float mask = traceState.y < .5 ? 1. - smoothstep(.26, .5, length(p * vec2(1., 1.45)))
           : (1. - smoothstep(.3, .5, abs(p.x))) * (1. - smoothstep(.1, .5, abs(p.y)));
         if (mask * traceState.x < .004) discard;
-        gl_FragColor = vec4(traceColor, mask * traceState.x);
+        // Slime glistens pale instead of darkening the ground.
+        bool slime = traceState.y > 1.5;
+        gl_FragColor = vec4(slime ? vec3(.80, .86, .78) : traceColor, mask * traceState.x * (slime ? .7 : 1.));
         #include <colorspace_fragment>
       }`,
   });
@@ -89,7 +93,7 @@ function dustMaterial(color) {
   });
 }
 
-export function makeHabitatTraces(scene, resources, { habitat, floorAt, quality = 'balanced' }) {
+export function makeHabitatTraces(scene, resources, { habitat, floorAt, quality = 'balanced', waterLevel }) {
   const ground = TRACE_GROUNDS[habitat];
   if (!ground) return { update() {}, setScale() {} };
   const total = quality === 'eco' ? 120 : quality === 'high' ? 320 : 220;
@@ -129,6 +133,8 @@ export function makeHabitatTraces(scene, resources, { habitat, floorAt, quality 
   let nextPuff = 0;
 
   function press(time, x, z, yaw, width, length, kind) {
+    // Nothing is printed under water: waders and crabs mark only the emerged bank.
+    if (waterLevel !== undefined && floorAt(x, z) < waterLevel - .01) return;
     const slot = slots[next];
     const index = next;
     next = (next + 1) % total;
@@ -182,6 +188,13 @@ export function makeHabitatTraces(scene, resources, { habitat, floorAt, quality 
         if (a.traceDistance >= spacing) {
           a.traceDistance %= spacing;
           press(time, at.x, at.z, yaw, .075 * a.scale, (style === 'sidewind' ? .5 : .24) * a.scale, 1);
+        }
+      } else if (style === 'slime') {
+        a.traceDistance = (a.traceDistance ?? 0) + Math.hypot(at.x - (a.traceX ?? at.x), at.z - (a.traceZ ?? at.z));
+        const spacing = .07 * a.scale;
+        if (a.traceDistance >= spacing) {
+          a.traceDistance %= spacing;
+          press(time, at.x - c * a.halfX * .4, at.z + s * a.halfX * .4, yaw, .06 * a.scale, .14 * a.scale, 2);
         }
       } else if (style === 'hop') {
         // Landing: the jump phase returns to rest.

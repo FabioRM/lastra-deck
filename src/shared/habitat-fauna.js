@@ -51,6 +51,15 @@
     stalker: ['alienCrawlers','scurry',1.19,7],
   };
 
+  // Species whose way of moving differs from the rest of their form: sprinting lizards, slow
+  // tarantulas and heavy beetles, a hovering hawk moth, tree frogs and harlequins that walk.
+  const GAITS = {
+    zebraTail: 'scurry', collaredLizard: 'scurry', blondTarantula: 'walk', redKnee: 'walk', blueBeetle: 'amble',
+    sphinxMoth: 'hover', milkFrog: 'amble', redEye: 'amble', tomatoFrog: 'amble', hornedFrog: 'amble',
+    fireSalamander: 'amble', tigerSalamander: 'amble', pinkToe: 'walk', orchidMantis: 'amble', flowerMantis: 'amble',
+    sunBeetle: 'amble', flowerChafer: 'amble', rainbowStag: 'amble', regalJumping: 'hop', basilisk: 'walk',
+    harlequinFrog: 'walk', splendidLeaf: 'amble', goldenOrb: 'amble', hercules: 'amble', goliath: 'amble', scarab: 'amble',
+  };
   const SPECIES = {};
   const STOCK = {};
   // One row per species: stable id, English and Italian names, palette, markings, optional relative scale.
@@ -60,7 +69,7 @@
       const [group, movement, scale, max] = forms[form];
       for (const [id,label,it,palette,pattern = 'plain',relativeSize = 1] of rows) {
         const [color,accent] = palettes[palette];
-        species[id] = { id,label,it,group,max,form,movement,color,accent,pattern,size: scale * relativeSize };
+        species[id] = { id,label,it,group,max,form,movement: GAITS[id] ?? movement,color,accent,pattern,size: scale * relativeSize };
       }
     }
     SPECIES[habitat] = species;
@@ -70,7 +79,7 @@
   register('terrarium', {
     gecko: [
       ['leopardGecko','Leopard gecko','Geco leopardino','gold','rosettes'],
-      ['bandedGecko','Western banded gecko','Geco fasciato occidentale','sand','bands'],
+      ['bandedGecko','Western banded gecko','Geco fasciato occidentale','sand','bands',.82],
       ['knobtail','Knob-tailed gecko','Geco dalla coda a pomello','russet','spots'],
       ['helmetGecko','Helmeted gecko','Geco dall’elmo','ochre','flecks'],
     ],
@@ -110,7 +119,7 @@
       ['kangarooRat','Merriam’s kangaroo rat','Ratto canguro di Merriam','ivory','mask'],
     ],
     hare: [['jackrabbit','Black-tailed jackrabbit','Lepre dalla coda nera','ash','mask']],
-    fox: [['fennec','Fennec fox','Fennec','sand','mask']],
+    fox: [['fennec','Fennec fox','Fennec','sand','mask',.72]],
     bird: [
       ['finch','Zebra finch','Diamante mandarino','ash','chevrons'],
       ['wheatear','Desert wheatear','Monachella del deserto','dune','mask'],
@@ -141,7 +150,7 @@
       ['blueDart','Blue poison dart frog','Dendrobate azzurro','cobalt','spots'],
       ['goldDart','Golden poison frog','Rana dorata','gold','plain'],
       ['bumblebeeDart','Bumblebee poison frog','Dendrobate giallonero','poison','bands'],
-      ['strawberryDart','Strawberry poison frog','Rana fragola','scarlet','spots'],
+      ['strawberryDart','Strawberry poison frog','Rana fragola','scarlet','spots',.72],
       ['milkFrog','Amazon milk frog','Raganella del latte','mint','bands'],
       ['redEye','Red-eyed tree frog','Raganella dagli occhi rossi','leaf','stripes'],
     ],
@@ -155,7 +164,7 @@
     ],
     gecko: [
       ['dayGecko','Giant day gecko','Geco diurno gigante','leaf','spots'],
-      ['electricGecko','Electric blue day gecko','Geco blu elettrico','cobalt','mask'],
+      ['electricGecko','Electric blue day gecko','Geco blu elettrico','cobalt','mask',.62],
       ['crestedGecko','Crested gecko','Geco crestato','amber','chevrons'],
       ['leafGecko','Leaf-tailed gecko','Geco dalla coda a foglia','umber','flecks'],
     ],
@@ -166,7 +175,7 @@
     ],
     chameleon: [
       ['pantherChameleon','Panther chameleon','Camaleonte pantera','teal','bands'],
-      ['carpetChameleon','Carpet chameleon','Camaleonte tappeto','lime','rosettes'],
+      ['carpetChameleon','Carpet chameleon','Camaleonte tappeto','lime','rosettes',.8],
     ],
     snake: [
       ['greenPython','Green tree python','Pitone verde arboricolo','leaf','spots'],
@@ -226,7 +235,7 @@
     ],
     turtle: [
       ['paintedTurtle','Painted turtle','Testuggine palustre dipinta','fire','stripes'],
-      ['spottedTurtle','Spotted turtle','Testuggine palustre punteggiata','poison','spots'],
+      ['spottedTurtle','Spotted turtle','Testuggine palustre punteggiata','poison','spots',.8],
       ['muskTurtle','Common musk turtle','Tartaruga del muschio','olive','mask'],
     ],
     lizard: [
@@ -241,7 +250,7 @@
     fish: [
       ['pearlDanio','Celestial pearl danio','Danio perla celeste','lapis','spots'],
       ['ricefish','Japanese rice fish','Medaka giapponese','gold','plain',.82],
-      ['mosquitoRasbora','Chili rasbora','Rasbora peperoncino','ruby','stripes',.85],
+      ['mosquitoRasbora','Chili rasbora','Rasbora peperoncino','ruby','stripes',.62],
       ['rainbowfish','Forktail rainbowfish','Pesce arcobaleno coda forcuta','lemon','mask'],
       ['killifish','Blue lyretail killifish','Killifish coda a lira','teal','spots'],
     ],
@@ -362,7 +371,7 @@
     ],
     bird: [['cotinga','Spangled cotinga','Cotinga stellata','azure','spots'],['pitta','Blue-winged pitta','Pitta dalle ali blu','lapis','mask']],
     monkey: [
-      ['marmoset','Common marmoset','Uistitì dai pennacchi bianchi','ash','bands'],
+      ['marmoset','Common marmoset','Uistitì dai pennacchi bianchi','ash','bands',.66],
       ['tamarin','Golden lion tamarin','Leontocebo rosalia','marigold','plain'],
       ['squirrelMonkey','Squirrel monkey','Scimmia scoiattolo','olive','mask'],
     ],

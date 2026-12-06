@@ -1,6 +1,7 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { placeInstances, placeMesh, waterLit } from './aquarium-materials.mjs';
 import { addFaunaEmission } from './aquarium-fauna-glow.mjs';
+import { poseEaser } from './aquarium-pose-ease.mjs';
 
 const UP = new THREE.Vector3(0,1,0);
 const vector = (p) => new THREE.Vector3(...p);
@@ -65,12 +66,15 @@ function snail(node, parts, resources, uniforms, id) {
     eyesOn.push(antenna);
   }
   const phase=random()*6;
+  const ease=poseEaser();
   return (time,_day,bite,mode,speed=0) => {
-    body.scale.x=.41+(.015+.035*speed)*Math.sin(time*4.1+phase)+(bite?.034:0);
+    ease.frame(time);
+    body.scale.x=.41+(.015+.035*speed)*Math.sin(time*4.1+phase)+.034*ease.to('bite',bite?1:0,10);
     const extension=mode==='inspect' ? 1.15 : mode==='rest' ? .62 : .96;
+    const raise=.16*ease.to('inspect',mode==='inspect'?1:0,7);
     eyesOn.forEach((antenna,index)=>{
-      antenna.rotation.z=.17*Math.sin(time*2.+index)+(mode==='inspect' ? .16 : 0);
-      antenna.scale.setScalar(antenna.scale.x+(extension-antenna.scale.x)*.14);
+      antenna.rotation.z=.17*Math.sin(time*2.+index)+raise;
+      antenna.scale.setScalar(ease.to('eye'+index,extension,5));
     });
   };
 }
@@ -80,12 +84,15 @@ function makeValve(id) {
   const points=[], indices=[];
   for (let j=0;j<=12;j++) for (let i=0;i<=34;i++) {
     const u=j/12, angle=(i/34-.5)*Math.PI*1.46;
+    const scallop=id==='scallop';
     const rib=mussel ? .97+.032*Math.cos(i*.88) : oyster ? .81+.18*Math.cos(i*1.42) :
-      .77+.23*Math.pow(.5+.5*Math.cos(i/34*Math.PI*29),.64);
-    const h=Math.sin(Math.PI*u)*.22 + (oyster ? .079 : .028)*Math.cos(i*.8)*u;
+      scallop ? .86+.14*Math.pow(.5+.5*Math.cos(i/34*Math.PI*36),2.) : .7+.3*Math.pow(.5+.5*Math.cos(i/34*Math.PI*10),.8);
+    const h=Math.sin(Math.PI*u)*.22 + (oyster ? .079 : scallop ? .012 : .07)*Math.cos(i*.8)*u;
     const taper=mussel ? .46+.38*Math.sin(u*1.56) : 1;
-    points.push(Math.cos(angle*.70)*u-.13+(oyster ? .047*u*Math.sin(i*1.9) : 0),h*rib,
-      Math.sin(angle)*u*(mussel ? .57 : .83)*taper*rib);
+    // The scallop's ears: the hinge line runs straight out to either side.
+    const ear=scallop ? .22*(1-u)*Math.pow(Math.abs(Math.sin(angle)),.5)*(u<.35 ? 1 : 0) : 0;
+    points.push(Math.cos(angle*.70)*u-.13+(oyster ? .047*u*Math.sin(i*1.9) : 0)-ear*.4,h*rib,
+      Math.sin(angle)*(u+ear)*(mussel ? .57 : .83)*taper*rib);
     if (i&&j) {
       const p=points.length/3-1;
       indices.push(p-36,p-35,p-1,p-1,p-35,p);
@@ -123,9 +130,14 @@ function bivalve(node, parts, resources, uniforms, id) {
   }
   placeInstances(lips,parts.hull,mantle,spots);
   const valve=(mussel||oyster?.21:.46)+parts.random()*.14;
+  const ease=poseEaser();
   return (time,_day,snack,mode) => {
-    top.rotation.z=mode==='hop' ? .08 + valve*(.45+.53*Math.sin(time*11.5))
-      : valve+Math.sin(time*1.15)*.08+(snack?.23:0);
+    ease.frame(time);
+    // Opening for a snack and the clapping of a hop blend in and out.
+    const hop=ease.to('hop',mode==='hop'?1:0,9);
+    const shut=ease.to('shut',mode==='shut'?1:0,mode==='shut'?12:2);
+    const resting=valve+Math.sin(time*1.15)*.08+.23*ease.to('snack',snack?1:0,6);
+    top.rotation.z=(resting+(.08+valve*(.45+.53*Math.sin(time*11.5))-resting)*hop)*(1-.93*shut);
     lips.scale.y=.89+.12*Math.sin(time*2.36);
   };
 }
@@ -176,10 +188,12 @@ function slug(node, parts, id) {
     const horn=placeMesh(node,hull,luminous('#e3aa45','#fc9bd8'),.31,.235,side*.091,.027,.113,.029);
     horn.rotation.z=-.29;
   }
+  const ease=poseEaser();
   return (time,_day,bite,mode,speed=.5)=>{
+    ease.frame(time);
     body.scale.y=.131+(.010+.018*speed)*Math.sin(time*1.65);
     body.scale.x=(cucumber?.69:.49)*(1+.065*speed*Math.sin(time*2.4));
-    fringe.scale.y=(mode==='inspect' || bite ? 1.27 : 1)+.21*Math.sin(time*2.7);
+    fringe.scale.y=1+.27*ease.to('fringe',mode==='inspect' || bite ? 1 : 0,6)+.21*Math.sin(time*2.7);
   };
 }
 
@@ -208,10 +222,12 @@ function featherStar(node, parts) {
     }
   }
   placeInstances(crown,limb,luminous('#fff','#b38bfa'),feathers);
+  const ease=poseEaser();
   return (time,_day,feeding,mode,speed=0)=>{
+    ease.frame(time);
     crown.rotation.y=.19*Math.sin(time*1.2);
     const height=mode==='retreat' || mode==='shelter' ? .52 : mode==='roam' ? .68+.11*speed : feeding ? 1.08 : .92;
-    crown.scale.y+=(height+.10*Math.sin(time*1.63)-crown.scale.y)*.17;
+    crown.scale.y=ease.to('crown',height,5)+.10*Math.sin(time*1.63);
   };
 }
 
@@ -278,13 +294,20 @@ function cephalopod(node, parts, resources, uniforms, id) {
     const blade=placeMesh(node,geometry,parts.luminous('#d6b991','#9866ed'),-.20,.14,side*.30,.82,.042,.21);
     fins.push(blade);
   }
-  return (time,_day,bite,mode,speed=0) => {
+  const ease=poseEaser();
+  const skin=mantle.color.clone(), pale=new THREE.Color('#f1e6d6');
+  return (time,_day,bite,mode,speed=0,alarmed=false) => {
+    ease.frame(time);
     head.scale.y=(octopus?.40:.24)*(1+.095*Math.sin(time*2.3));
+    // Alarmed by a touch, the cuttlefish blanches and its colour comes back as it calms down.
+    if (!octopus) mantle.color.copy(skin).lerp(pale,.55*ease.to('flash',alarmed?1:0,alarmed?8:1.2));
     const reaching=mode==='inspect' || mode==='feed';
+    const curl=.18*ease.to('bite',bite?1:0,8)+.18*ease.to('rest',mode==='rest'?1:0,4);
+    const reach=ease.to('reach',reaching?1.16:mode==='rest'?.78:1,4);
     for(const {arm,angle,phase} of arms) {
       arm.rotation.y=angle + (.13+.20*speed)*Math.sin(time*(octopus?2.17:3.5)+phase);
-      arm.rotation.z=(.064+.13*speed)*Math.cos(time*2.24+phase)+(bite?.18:0)+(mode==='rest'?.18:0);
-      arm.scale.x+=((reaching?1.16:mode==='rest'?.78:1)-arm.scale.x)*.14;
+      arm.rotation.z=(.064+.13*speed)*Math.cos(time*2.24+phase)+curl;
+      arm.scale.x=reach;
     }
     fins.forEach((fin,i)=>{ fin.rotation.x=Math.sin(time*(5.1+speed*2.4)+i*Math.PI)*(.16+speed*.18); });
   };

@@ -138,6 +138,82 @@ async function verifyPreviewHomeNotification(devtools, send, publishProfile) {
   if (!fits || await evaluate(geometry) !== baseline) throw new Error('The Home error must fit above the clock and clear the toolbar.');
 }
 
+/**
+ * Each CPU, RAM and GPU label row carries an icon and is no wider than the reading below it. A label without a second
+ * reading is centred; with one, the label starts the row and the reading ends it, and one or three digits leave the
+ * label in place. Readings take their level colour, and CPU and GPU can lead with their temperature.
+ */
+async function verifyPreviewTelemetryTemperatures(devtools, send, sample, history, appearance) {
+  const { evaluate, waitFor } = previewControls(devtools);
+  const geometry = `JSON.stringify([...document.querySelectorAll('#telemetry-readings .telemetry-reading')].map((row) => {
+    const box = (node) => node && !node.hidden ? node.getBoundingClientRect().toJSON() : null;
+    const label = row.querySelector('.telemetry-label');
+    const secondary = row.querySelector('.telemetry-secondary');
+    const reading = row.querySelector('dd');
+    return { row: box(row), line: box(row.querySelector('dt')), reading: box(reading), label: box(label),
+      icon: box(label.querySelector('.telemetry-icon')), secondary: box(secondary), gauge: row.dataset.readout === 'gauge',
+      textScale: document.documentElement.dataset.textScale, level: row.dataset.level ?? '', main: reading.textContent,
+      secondaryText: secondary && !secondary.hidden ? secondary.textContent : '', secondaryLevel: secondary?.dataset.level ?? '',
+      secondaryColor: secondary ? getComputedStyle(secondary).color : '', fill: getComputedStyle(reading).getPropertyValue('--gauge-fill'),
+      labelSize: parseFloat(getComputedStyle(label).fontSize),
+      secondarySize: secondary ? parseFloat(getComputedStyle(secondary).fontSize) : null };
+  }))`;
+  const show = async (values, expected) => {
+    const now = Date.now();
+    send('sensors', { ...sample, ...values, sampledAt: now, hardwareAt: now, history: history.series });
+    await waitFor(`[...document.querySelectorAll('.telemetry-secondary')].map((node) => node.hidden ? '' : node.textContent).join() === ${JSON.stringify(expected)}`,
+      'The telemetry readings did not render.');
+    return JSON.parse(await evaluate(geometry));
+  };
+  const near = (a, b) => Math.abs(a - b) <= 1;
+  const checkRows = (rows) => rows.forEach(({ row, line, reading, label, icon, secondary, gauge, textScale, labelSize, secondarySize }) => {
+    if (!icon || icon.width < 8 || icon.right > label.right) throw new Error('A telemetry label lacks its icon.');
+    if (line.left < row.left || line.right > row.right) throw new Error('A telemetry label row is wider than its tile.');
+    // As wide as the gauge where the text fits, and never crowding the tile with larger text.
+    const cap = textScale === '100' ? Math.min(row.width * 0.92, 184) : row.width * 0.92;
+    if (line.width > cap + 1) throw new Error(`A telemetry label row is ${Math.round(line.width)} px wide.`);
+    if (gauge && (line.width < reading.width - 1 || !near(line.left + line.right, reading.left + reading.right))) {
+      throw new Error('A telemetry label row does not span its gauge.');
+    }
+    if (!secondary) {
+      if (!near(label.left + label.right, line.left + line.right)) throw new Error('A telemetry label without a second reading is off centre.');
+      return;
+    }
+    if (!near(label.left, line.left)) throw new Error('A telemetry label does not start its row.');
+    if (!near(secondary.right, line.right) || secondary.left < label.right) throw new Error('A second telemetry reading does not end its row.');
+    if (secondarySize < labelSize * 0.85) throw new Error(`Second telemetry readings are too small (${secondarySize} px, label ${labelSize} px).`);
+  });
+
+  const narrow = await show({ cpu: 0.34, gpu: 0.88, cpuTemp: 9, gpuTemp: 8 }, '9°C,8°C');
+  const wide = await show({ cpu: 0.34, gpu: 0.88, cpuTemp: 105, gpuTemp: 100 }, '105°C,100°C');
+  if (wide.length !== 3) throw new Error('The CPU, RAM and GPU readings did not render.');
+  checkRows(narrow);
+  checkRows(wide);
+  wide.forEach(({ label }, index) => {
+    if (JSON.stringify(label) !== JSON.stringify(narrow[index].label)) throw new Error('A three-digit temperature moved a telemetry label.');
+  });
+  // Levels: 34% normal, 88% high load; 9 °C normal, 105 °C high temperature.
+  if (wide[0].level !== 'normal' || wide[2].level !== 'high' || narrow[0].secondaryLevel !== 'normal' || wide[0].secondaryLevel !== 'high') {
+    throw new Error('Telemetry readings did not take their levels.');
+  }
+  if (narrow[0].secondaryColor === wide[0].secondaryColor || (wide[0].gauge && wide[0].fill === wide[2].fill)) {
+    throw new Error('Telemetry readings did not change colour with their level.');
+  }
+  const alone = await show({ cpu: 0.34, gpu: 0.88, cpuTemp: null, gpuTemp: 74 }, ',74°C');
+  checkRows(alone);
+  if (alone[0].secondary) throw new Error('A missing CPU temperature left its slot visible.');
+
+  // Temperature first: the gauge and large number show the temperature, the load sits beside the label.
+  send('deck:appearance', { ...appearance, cpuMain: 'temperature', gpuMain: 'temperature' });
+  const swapped = await show({ cpu: 0.34, gpu: 0.07, cpuTemp: 92, gpuTemp: 61 }, '34%,7%');
+  checkRows(swapped);
+  if (!swapped[0].main.startsWith('92') || !swapped[0].main.endsWith('°C') || swapped[0].level !== 'high' || swapped[2].level !== 'normal') {
+    throw new Error('CPU and GPU did not lead with their temperatures.');
+  }
+  send('deck:appearance', appearance);
+  send('sensors', { ...sample, sampledAt: Date.now(), hardwareAt: Date.now(), history: history.series });
+}
+
 async function openPreviewTools(devtools) {
   const { click, waitFor, evaluate } = previewControls(devtools);
   await click('quick-tools-open');
@@ -547,7 +623,8 @@ async function startPreview({ opts, ipcMain, BrowserWindow, quit, fail, log, ren
     try {
       const look = Object.fromEntries(Object.entries(opts.previewLook ?? {}).map(([name, value]) =>
         [name, value === 'true' ? true : value === 'false' ? false : /^\d+$/.test(value) ? Number(value) : value]));
-      send('deck:appearance', normalizeAppearance({ ...DEFAULT_APPEARANCE, ...look, largeKeys: opts.previewLargeKeys === true }));
+      const appearance = normalizeAppearance({ ...DEFAULT_APPEARANCE, ...look, largeKeys: opts.previewLargeKeys === true });
+      send('deck:appearance', appearance);
       send('deck:pet', { settings: DEFAULT_PET, care: initialPetCare() });
       if (opts.previewToolView) send('deck:aquarium', require('../shared/aquarium').normalizeAquarium());
       win.setContentSize(width + 1, height + 1);
@@ -580,6 +657,10 @@ async function startPreview({ opts, ipcMain, BrowserWindow, quit, fail, log, ren
       if (opts.verifyHomeNotification) {
         await verifyPreviewHomeNotification(devtools, send, () => send('profile', { ...previewView(), name: '' }));
         log('Home notifications verified without layout shifts.');
+      }
+      if (opts.verifyTelemetryTemperatures) {
+        await verifyPreviewTelemetryTemperatures(devtools, send, sample, history, appearance);
+        log('Telemetry rows verified: icons, centred or paired labels steady for three digits, level colours and temperature first.');
       }
       if (opts.verifyStats) {
         const { inspectStatsLayout, inspectCustomOverview, inspectChartSeries } = require('./stats-preview');

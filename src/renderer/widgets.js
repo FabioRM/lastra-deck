@@ -5,7 +5,7 @@
   const { element, stat, badge, gauge, graph, progress, list, action, decisionCard } = window.LastraWidgetComponents;
   const providers = window.LastraWidgetProviders;
   const mediaHelpers = window.LastraMediaHelpers;
-  const { lastReading } = window.LastraReadingTime;
+  const { lastReading, readingClock } = window.LastraReadingTime;
   const IMAGE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
   const mediaStatus = {
     loading: 'Reading media…',
@@ -14,7 +14,7 @@
     unavailable: 'Could not read Windows media',
   };
   const playbackLabels = { playing: 'Playing', paused: 'Paused', stopped: 'Stopped', changing: 'Updating' };
-  const sensorSources = { managed: 'LibreHardwareMonitor', http: 'LibreHardwareMonitor HTTP', preview: 'Preview' };
+  const sensorSources = { managed: 'LibreHardwareMonitor', http: 'LibreHardwareMonitor HTTP', ipf: 'Intel IPF', preview: 'Preview' };
 
   function setText(node, value) {
     if (node.textContent !== value) node.textContent = value;
@@ -52,13 +52,12 @@
     function render(sample) {
       const reading = sample[metric];
       const available = Number.isFinite(reading);
-      const stamp = system ? sample.sampledAt : sample.hardwareAt;
-      const gap = system ? 3_000 : sample.hardwareStaleMs ?? 6_000;
+      const { at: stamp, maxAge: gap, provider } = readingClock(sample, metric);
       const stale = available && Number.isFinite(stamp) && Date.now() - stamp >= gap;
       const amount = available ? Math.round(isTemperature ? reading : reading * 100) : 0;
       const unit = isTemperature ? ' °C' : '%';
       setText(value, available ? `${amount}${unit}` : 'N/A');
-      const source = (system ? 'Operating system' : sensorSources[sample.hardwareSource]) ?? 'No source';
+      const source = (system ? 'Operating system' : sensorSources[provider]) ?? 'No source';
       const attribution = [source, available && lastReading(stamp)].filter(Boolean).join(' · ');
       setText(view.source, attribution);
       view.source.title = attribution;

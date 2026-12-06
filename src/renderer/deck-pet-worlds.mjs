@@ -159,7 +159,7 @@ function palms(model, island, [x, z, size], update) {
   }
   for (const side of [-1, 1]) model.mesh(crown, 'ball', '#b57f54', [.039, -.080, side * .10], [.083, .097, .081]);
   model.batch(crown);
-  update.push((time) => { crown.rotation.z = Math.sin(time * 1.6 + x) * .064; });
+  update.push((time, wind = 0, sway = time * 1.6) => { crown.rotation.z = Math.sin(sway + x) * (.04 + wind * .09) + wind * .05; });
   crown.userData.moving = true;
 }
 
@@ -309,7 +309,7 @@ export function addWorldDetails(model, island, habitat, theme) {
     for (const [index, reed] of reeds.entries()) {
       model.batch(reed);
       reed.userData.moving = true;
-      updates.push((time) => { reed.rotation.z = .13 * Math.sin(time * 1.61 + index * 1.32); });
+      updates.push((time, wind = 0, sway = time * 1.61) => { reed.rotation.z = (.08 + wind * .14) * Math.sin(sway + index * 1.32) + wind * .06; });
     }
   } else {
     const moon = habitat === 'moon';
@@ -331,5 +331,11 @@ export function addWorldDetails(model, island, habitat, theme) {
       });
     }
   }
-  return (time) => { for (const animate of updates) animate(time); };
+  // Palms and reeds follow the real wind: an accumulated phase so a gust changes their pace without a jump.
+  let sway = 0, last;
+  return (time, _pulse, wind = 0) => {
+    sway += Math.min(.1, Math.max(0, time - (last ?? time))) * (1.6 + wind * 1.1);
+    last = time;
+    for (const animate of updates) animate(time, wind, sway);
+  };
 }

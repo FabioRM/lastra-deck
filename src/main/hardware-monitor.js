@@ -3,10 +3,8 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { createInterface } = require('node:readline');
-const { DEFAULTS } = require('./monitoring-settings');
 const { compileDotNetHelper, isFile } = require('./dotnet-helper');
+const { SensorHelper } = require('./sensor-helper');
 
 const LIBRARY = 'LibreHardwareMonitorLib.dll';
 const PACKAGE_PREFIX = 'librehardwaremonitor.librehardwaremonitor_';
@@ -43,103 +41,30 @@ async function buildHelper(cache, library, signal) {
   });
 }
 
-class HardwareMonitor {
+/** LibreHardwareMonitor sensors read by a managed helper built against the WinGet installation. */
+class HardwareMonitor extends SensorHelper {
   /**
    * @param {string} cache
    * @param {(...args: any[]) => void} log
    * @param {{ intervalMs?: number, onSample?: (source: string, at: number) => void }} [options]
    */
-  constructor(cache, log, { intervalMs = DEFAULTS.hardware, onSample } = {}) {
+  constructor(cache, log, options = {}) {
+    super('LibreHardwareMonitor', log, { ...options, sampleSource: 'hardwareManaged' });
     this.cache = cache;
-    this.log = log;
-    this.latest = null;
-    this.latestAt = null;
-    this.child = null;
-    this.controller = null;
-    this.intervalMs = intervalMs;
-    this.onSample = onSample;
-    this.failures = 0;
-    this.restartTimer = null;
   }
 
-  /** Release the failed run and try again later, backing off from 5 s to 5 min. */
-  scheduleRestart(controller) {
-    if (controller.signal.aborted || this.controller !== controller) return;
-    this.controller = null;
-    const delay = Math.min(5_000 * 2 ** this.failures, 300_000);
-    this.failures++;
-    clearTimeout(this.restartTimer);
-    this.restartTimer = setTimeout(() => { this.restartTimer = null; void this.start(); }, delay);
-    this.restartTimer.unref?.();
+  async prepare(signal) {
+    const library = await findLibrary(process.env);
+    // Search again on the next start() so a later WinGet install is picked up.
+    if (!library || signal.aborted) return null;
+    const exe = await buildHelper(this.cache, library, signal);
+    return { exe, args: [path.dirname(library), String(this.intervalMs)] };
   }
 
-  setIntervalMs(intervalMs) {
-    if (this.intervalMs === intervalMs) return;
-    this.intervalMs = intervalMs;
-    if (this.child?.stdin?.writable) this.child.stdin.write(`${intervalMs}\n`);
-  }
-
-  async start() {
-    if (process.platform !== 'win32' || this.controller) return;
-    const controller = new AbortController();
-    this.controller = controller;
-    try {
-      const library = await findLibrary(process.env);
-      if (controller.signal.aborted) return;
-      if (!library) {
-        // Search again on the next start() so a later WinGet install is picked up.
-        this.controller = null;
-        return;
-      }
-      const exe = await buildHelper(this.cache, library, controller.signal);
-      if (controller.signal.aborted) return;
-
-      const child = spawn(exe, [path.dirname(library), String(this.intervalMs)], { windowsHide: true });
-      this.child = child;
-      child.stdin.on('error', (err) => {
-        if (!controller.signal.aborted) this.log('LibreHardwareMonitor refresh:', err.message);
-      });
-      const output = createInterface({ input: child.stdout });
-      output.on('line', (line) => {
-        if (this.child !== child) return;
-        try {
-          const { readings, ...summary } = JSON.parse(line);
-          this.latest = summary;
-          this.readings = readings;
-          this.latestAt = Date.now();
-          this.failures = 0;
-          this.onSample?.('hardwareManaged', this.latestAt);
-        } catch {
-          this.log('LibreHardwareMonitor returned an invalid reading');
-        }
-      });
-      child.stderr.on('data', (chunk) => this.log('LibreHardwareMonitor:', String(chunk).trim()));
-      child.once('error', (err) => this.log('LibreHardwareMonitor:', err.message));
-      child.once('close', (code, signal) => {
-        if (this.child !== child) return;
-        this.child = null;
-        if (controller.signal.aborted) return;
-        this.log('LibreHardwareMonitor helper exited:', signal ?? `code ${code}`);
-        this.scheduleRestart(controller);
-      });
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      this.log('LibreHardwareMonitor:', err.stderr?.trim() || err.stdout?.trim() || err.message);
-      this.scheduleRestart(controller);
-    }
-  }
-
-  stop() {
-    clearTimeout(this.restartTimer);
-    this.restartTimer = null;
-    this.failures = 0;
-    this.controller?.abort();
-    this.controller = null;
-    this.child?.kill();
-    this.child = null;
-    this.latest = null;
-    this.latestAt = null;
-    this.readings = null;
+  accept(reading) {
+    const { readings, ...summary } = reading;
+    this.latest = summary;
+    this.readings = readings;
   }
 }
 

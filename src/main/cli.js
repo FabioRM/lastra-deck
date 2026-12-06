@@ -22,6 +22,7 @@ const path = require('node:path');
  * @property {boolean} [verifySwipe] Check that a swipe on a wide key changes pages.
  * @property {boolean} [verifyFaders] Check horizontal and vertical audio faders.
  * @property {boolean} [verifyHomeNotification] Check the Home notification and clock geometry.
+ * @property {boolean} [verifyTelemetryTemperatures] Check that temperatures of any width leave the CPU, RAM and GPU labels in place.
  * @property {boolean} [previewLargeKeys] Render with the large Deck Keys layout.
  * @property {Record<string, string>} [previewLook] Appearance settings for the preview, such as theme or keyStyle.
  * @property {boolean} [measureDeck] Enable the panel measurement recorder.
@@ -64,6 +65,7 @@ function parseArgs(argv, { cwd } = {}) {
     else if (arg === '--verify-deck-swipe') opts.verifySwipe = true;
     else if (arg === '--verify-audio-faders') opts.verifyFaders = true;
     else if (arg === '--verify-home-notification') opts.verifyHomeNotification = true;
+    else if (arg === '--verify-telemetry-temperatures') opts.verifyTelemetryTemperatures = true;
     else if (arg === '--measure-deck') opts.measureDeck = true;
     else if (arg === '--enable-wayland-keyboard') opts.enableWaylandKeyboard = true;
     else if (arg === '--editor') opts.editor = true;

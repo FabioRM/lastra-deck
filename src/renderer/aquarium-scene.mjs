@@ -18,6 +18,7 @@ import { habitatSkylight } from './habitat-skylight.mjs';
 import { makeTurtles } from './aquarium-turtles.mjs';
 import { aquariumObstacles } from './aquarium-obstacles.mjs';
 import { habitatPlacement, habitatViewport } from './habitat-viewport.mjs';
+import { makeSandPuffs } from './aquarium-sand-puffs.mjs';
 const CURRENTS = { calm: .21, gentle: .74, strong: 1.48 };
 const LIGHT_TONES = { neutral: '#d9fcff', warm: '#ffdcac', blue: '#91c7ff' };
 const DEPTHS = { shallow: { lens: 33, eye: 4.1, aim: 3.05, waterline: 6.8 },
@@ -172,17 +173,33 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   });
   const firstSwimmer=scene.children.length;
   const visitors=[], swimmingContacts=new Map();
+  // What the animals use: the anemones, the decorations that make a shelter, the cleaner shrimps,
+  // sand that puffs up from the bed, and the surface a fish can ripple.
+  const anemones=[];
+  scene.traverse(node=>{ if (node.name==='anemone') anemones.push(node.position); });
+  const shelters=decorations.filter(node=>['arch','wreck','ruins','boulders','driftwood','jar','sponge'].includes(node.userData.decoration));
+  const cleaners=[];
+  const puffs=makeSandPuffs(scene,resources,floorAt,{ current:flow });
+  let touchSurface=()=>{};
+  // Whether any part of a body lies within the camera's view across, wherever it is in height.
+  const seenPoint=new THREE.Vector3();
+  const seen=(position,margin)=>{
+    seenPoint.copy(position).project(camera);
+    return Math.abs(seenPoint.x)-margin/visibleWidth(position.z)<=1;
+  };
   const emitters=[];
   const idle = () => {};
   const animateFish = settings.plantsOnly ? idle : makeFish(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 82717),width,habitat,food,
-    { visibleWidth, viewCentre:middle.at, waterline:depth.waterline, obstacles, smart, visitors, swimmingContacts, emitters, edgeExits:true });
+    { visibleWidth, viewCentre:middle.at, waterline:depth.waterline, obstacles, smart, visitors, swimmingContacts, emitters, edgeExits:true,
+      anemones, shelters, cleaners, puff:puffs.puff, surface:(x,z)=>touchSurface(x,z), current:flow, seen });
   const animateTurtles = settings.plantsOnly ? idle : makeTurtles(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 8139),visibleWidth,
     { visitors, swimmingContacts, obstacles, smart, waterline:depth.waterline,
       scare:(x,y,z,radius)=>animateFish.startle?.(x,y,z,radius,.5) });
   animateTurtles(0,1);
   const swimmers=scene.children.slice(firstSwimmer);
   const animateInhabitants = settings.plantsOnly ? idle : makeInhabitants(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 52773),width,habitat,food,
-    { smart, obstacles, visibleWidth, waterline:depth.waterline, swimmers, current:flow, visitors, swimmingContacts, emitters });
+    { smart, obstacles, visibleWidth, viewCentre:middle.at, waterline:depth.waterline, swimmers, current:flow, visitors, swimmingContacts, emitters,
+      cleaners, puff:puffs.puff, shelters });
   const residents = scene.children.slice(firstSwimmer);
   // Soft shadows on the sand under swimmers near the bed, fading towards the surface.
   const contact = makeContactShadows(scene, resources, Math.max(1, swimmingContacts.size), { strength: .42, far: 40 });
@@ -227,6 +244,13 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const paintFood = settings.plantsOnly ? idle : makeFood(scene,resources,uniforms,food);
   const particles = makeWaterParticles(scene,resources,uniforms,seededRandom(settings.seed ^ 19753),settings,width,vents,floorAt);
   const { ripple, strength } = surfaceRipple(scene,resources);
+  touchSurface=(x,z)=>{
+    if (tap.strength>.3) return;
+    ripple.position.set(x,depth.waterline,z);
+    ripple.quaternion.copy(camera.quaternion);
+    tap.strength=.55;
+    uniforms.tankDisturbance.value.set(x,depth.waterline,z,elapsed);
+  };
   scene.traverse((node)=>{
     if (node.isMesh && node.material.isMeshStandardMaterial) node.receiveShadow=true;
   });
@@ -307,6 +331,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       const x = THREE.MathUtils.clamp(tap.point.x, -visibleWidth(z)*.96, visibleWidth(z)*.96);
       if (!food.drop(x,z,depth.waterline,appearance.feedType,appearance.portion)) return false;
       animateFish.startle?.(x,depth.waterline-.55,z);
+      animateInhabitants.startle?.(x,z);
       uniforms.tankDisturbance.value.set(x,tap.point.y,z,elapsed);
       tap.strength=1;
       ripple.position.copy(tap.point);
@@ -330,6 +355,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       if (!settings.plantsOnly) {
         brushPlants(delta);
         shadeBed();
+        puffs.update(delta,light);
       }
       const simulationMs = measuring ? performance.now()-started : 0;
       let reversals;

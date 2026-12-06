@@ -107,6 +107,8 @@ export function makeTurtles(scene, resources, uniforms, settings, random, visibl
       placeMesh(head,body,skin,.09,.011,0,.35,.154,.189);
       placeMesh(head,body,skin,.32,.015,0,hawksbill?.227:.19,.172,.178);
       placeMesh(head,body,belly,.461,-.044,0,hawksbill?.123:.103,.071,.128);
+      // The hawksbill's hooked, narrow beak; the green turtle's short rounded one.
+      if (hawksbill) placeMesh(head,body,belly,.57,-.02,0,.09,.06,.05).rotation.z=-.6;
       for (const side of [-1,1]) {
         placeMesh(head,body,eye,.372,.096,side*.147,.049,.042,.021);
         placeMesh(head,body,skin,.29,.13,side*.133,.105,.055,.047);

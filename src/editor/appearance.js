@@ -4,7 +4,7 @@ window.bindLastraAppearance = function bindLastraAppearance(api, applyPreview) {
   const { t } = window.LastraI18n;
   const { element } = window.LastraDom;
   const { DEFAULT_APPEARANCE, THEMES, plainLook, LOOK_CHOICES, LOOK_PRESETS, ACCENT_PRESETS, TEXT_SCALES, IDLE_SCREEN_TIMES, DIM_LEVELS, TELEMETRY_READOUTS,
-    READOUT_FORMATS, normalizeAppearance, applyAppearance } = window.LastraAppearance;
+    READOUT_FORMATS, TELEMETRY_MAIN, MAIN_READINGS, normalizeAppearance, applyAppearance } = window.LastraAppearance;
   const form = document.getElementById('appearance-controls');
   const status = document.getElementById('appearance-status');
   const themeOptions = document.getElementById('theme-options');
@@ -101,7 +101,29 @@ window.bindLastraAppearance = function bindLastraAppearance(api, applyPreview) {
   }
 
   const sample = { cpuReadout: 34, ramReadout: 71, gpuReadout: 88 };
+  const sampleTemperature = { cpuMain: 61, gpuMain: 74 };
   const readouts = document.getElementById('appearance-readouts');
+  function choiceGroup(name, options, caption) {
+    const choices = document.createElement('div');
+    choices.className = 'readout-choices';
+    if (caption) {
+      choices.setAttribute('role', 'radiogroup');
+      choices.dataset.caption = caption;
+      choices.setAttribute('aria-label', t(caption));
+    }
+    for (const [value, text] of Object.entries(options)) {
+      const choice = document.createElement('label');
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = name;
+      radio.value = value;
+      const span = document.createElement('span');
+      span.textContent = t(text);
+      choice.append(radio, span);
+      choices.append(choice);
+    }
+    return choices;
+  }
   const previews = Object.entries(TELEMETRY_READOUTS).map(([name, label]) => {
     const card = document.createElement('fieldset');
     const title = document.createElement('legend');
@@ -111,26 +133,17 @@ window.bindLastraAppearance = function bindLastraAppearance(api, applyPreview) {
     preview.setAttribute('aria-hidden', 'true');
     preview.style.setProperty('--telemetry-angle', sample[name] * 1.8 + 'deg');
     const number = document.createElement('span');
+    const digits = document.createTextNode(String(sample[name]));
     const unit = document.createElement('small');
     unit.textContent = '%';
-    number.append(String(sample[name]), unit);
+    number.append(digits, unit);
     preview.append(number);
-    const choices = document.createElement('div');
-    choices.className = 'readout-choices';
-    for (const [value, caption] of Object.entries(READOUT_FORMATS)) {
-      const choice = document.createElement('label');
-      const radio = document.createElement('input');
-      radio.type = 'radio';
-      radio.name = name;
-      radio.value = value;
-      const text = document.createElement('span');
-      text.textContent = t(caption);
-      choice.append(radio, text);
-      choices.append(choice);
-    }
-    card.append(title, preview, choices);
+    card.append(title, preview, choiceGroup(name, READOUT_FORMATS));
+    // CPU and GPU can lead with their temperature instead of their load.
+    const main = name.replace(/Readout$/, 'Main');
+    if (Object.hasOwn(TELEMETRY_MAIN, main)) card.append(choiceGroup(main, MAIN_READINGS, 'Main reading'));
     readouts.append(card);
-    return { name, preview, unit };
+    return { name, main: Object.hasOwn(TELEMETRY_MAIN, main) ? main : null, preview, digits, unit };
   });
 
   function render(settings) {
@@ -155,9 +168,14 @@ window.bindLastraAppearance = function bindLastraAppearance(api, applyPreview) {
       const { name, ...look } = LOOK_PRESETS[preset.dataset.lookPreset];
       preset.setAttribute('aria-pressed', String(Object.entries(look).every(([setting, value]) => current[setting] === value)));
     }
-    for (const { name, preview, unit } of previews) {
+    for (const { name, main, preview, digits, unit } of previews) {
+      const temperature = main !== null && current[main] === 'temperature';
+      const value = temperature ? sampleTemperature[main] : sample[name];
       preview.classList.toggle('telemetry-arc', current[name] === 'gauge');
-      unit.hidden = !current.showPercentSigns;
+      preview.style.setProperty('--telemetry-angle', value * 1.8 + 'deg');
+      digits.data = String(value);
+      unit.textContent = temperature ? '°C' : '%';
+      unit.hidden = !temperature && !current.showPercentSigns;
     }
     applyAppearance(document.documentElement, current);
     applyPreview(current);
@@ -166,8 +184,9 @@ window.bindLastraAppearance = function bindLastraAppearance(api, applyPreview) {
   document.addEventListener('lastra-language', () => {
     optionLabels();
     for (const radio of readouts.querySelectorAll('input[type="radio"]')) {
-      radio.nextElementSibling.textContent = t(READOUT_FORMATS[radio.value]);
+      radio.nextElementSibling.textContent = t(READOUT_FORMATS[radio.value] ?? MAIN_READINGS[radio.value]);
     }
+    for (const group of readouts.querySelectorAll('[data-caption]')) group.setAttribute('aria-label', t(group.dataset.caption));
     for (const caption of form.querySelectorAll('[data-look-caption]')) caption.textContent = t(caption.dataset.lookCaption);
   });
   api.onAppearance(render);

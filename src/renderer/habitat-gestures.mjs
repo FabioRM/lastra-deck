@@ -9,11 +9,11 @@
 // tails, foxes and monkeys stretch and alien walkers flare their crests.
 export const GESTURE_KINDS = Object.freeze({
   bob: 1, call: 2, rear: 3, periscope: 4, sway: 5, preen: 6, retract: 7, tail: 8, tap: 9, chirp: 10, flare: 11,
-  stretch: 12, wag: 13, fan: 14,
+  stretch: 12, wag: 13, fan: 14, strike: 15,
 });
 export const GESTURE_LENGTHS = Object.freeze({
   bob: 1.7, call: 2.6, rear: 2.4, periscope: 2.8, sway: 3.2, preen: 2.6, retract: 3, tail: 2.2, tap: 1.4,
-  chirp: 2, flare: 2.4, stretch: 2.2, wag: 1.8, fan: 3.4,
+  chirp: 2, flare: 2.4, stretch: 2.2, wag: 1.8, fan: 3.4, strike: .9,
 });
 // Swimmers, hoverers and the snail keep their own continuous motion.
 export const FORM_GESTURES = Object.freeze({
@@ -60,6 +60,11 @@ export function stepGesture(a, time, delta, { night = 0, rain = 0 } = {}) {
   const seed = (a.index ?? 0) * 12.9898 + a.gestureCount * 78.233 + (a.phase ?? 0) * 3.17;
   a.nextGesture ??= time + 1.2 + 3.5 * hash(seed + 1);
   let gesture = a.gesture;
+  // A strike at a passing insect (tongue or raptorial legs) starts at once, whatever was under way.
+  if (a.strikePending) {
+    a.strikePending = false;
+    gesture = a.gesture = { name: 'strike', kind: GESTURE_KINDS.strike, start: time, length: GESTURE_LENGTHS.strike, hold: 1 };
+  }
   if (!gesture && resting && time >= a.nextGesture) {
     const name = choices[Math.floor(hash(seed + 2) * choices.length) % choices.length];
     gesture = a.gesture = { name, kind: GESTURE_KINDS[name], start: time, length: GESTURE_LENGTHS[name], hold: 0 };
@@ -148,6 +153,9 @@ export const GESTURE_GLSL = /* glsl */`
       if (!normalOnly) q += (position - vec3(0., .3, 0.)) * amount * .07 * (.5 + .5 * sin(t * 3.2)) * crest;
     } else if (kind == 13.) {
       if (!normalOnly) q.z += amount * .06 * sin(t * 6.) * rear;
+    } else if (kind == 15.) {
+      // A strike: the head and forelegs shoot forward and draw back.
+      if (!normalOnly) q.x += amount * .17 * front * max(0., sin(min(t * 6., 3.1416)));
     }
     return q;
   }

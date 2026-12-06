@@ -59,7 +59,9 @@ class ResourceMonitor {
     const previous = gap <= intervalMs * 3 + 1_000 ? this.previous : new Map();
     const elapsed = gap / 1000;
     const helpers = this.helperPids();
-    const managedPids = new Set(HELPERS.map((id) => helpers[id]));
+    // A helper row may cover several processes, such as the LibreHardwareMonitor and Intel IPF sensor helpers.
+    const helperPids = Object.fromEntries(HELPERS.map((id) => [id, [helpers[id]].flat().filter(Boolean)]));
+    const managedPids = new Set(Object.values(helperPids).flat());
     let electron = [];
     try {
       const seen = new Set();
@@ -75,15 +77,17 @@ class ResourceMonitor {
     const rows = [summarize('electron', electron, previous, elapsed, this.cores)];
     const records = [...electron];
     for (const id of HELPERS) {
-      const pid = helpers[id];
-      let sample = null;
-      try {
-        if (pid) sample = this.readHelper(pid);
-      } catch {
-        // A helper can exit or become unavailable between enumeration and the read.
-      }
-      const helperRecords = sample ? [{ ...sample, pid }] : [];
-      rows.push(summarize(id, helperRecords, previous, elapsed, this.cores, pid ? 1 : 0, pid ? 'unavailable' : 'inactive'));
+      const pids = helperPids[id];
+      const helperRecords = pids.flatMap((pid) => {
+        try {
+          const sample = this.readHelper(pid);
+          return sample ? [{ ...sample, pid }] : [];
+        } catch {
+          // A helper can exit or become unavailable between enumeration and the read.
+          return [];
+        }
+      });
+      rows.push(summarize(id, helperRecords, previous, elapsed, this.cores, pids.length, pids.length ? 'unavailable' : 'inactive'));
       records.push(...helperRecords);
     }
     this.sampledAt = now;

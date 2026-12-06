@@ -17,6 +17,9 @@ const STORAGE_INTERVAL = 12 * SECOND;
 const STORAGE_AGE = 15 * SECOND;
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
+const IPF_SOURCE = 'Intel IPF';
+// LibreHardwareMonitor sends at most 256 sensors; Intel IPF adds a few of its own.
+const SENSOR_LIMIT = 288;
 const LHM_TYPES = {
   clock: 'MHz', power: 'W', temperature: '°C', load: '%', fan: 'RPM',
   data: 'GiB', smalldata: 'MiB', throughput: 'MiB/s', timing: 'ns', voltage: 'V', current: 'A',
@@ -42,7 +45,7 @@ function hardwareReadings(sample, raw) {
   const age = sample.hardwareStaleMs ?? 6 * SECOND;
   const source = sample.hardwareSource === 'http' ? 'LibreHardwareMonitor HTTP'
     : sample.hardwareSource === 'preview' ? 'Sample data' : 'LibreHardwareMonitor';
-  const entries = (Array.isArray(raw) ? raw : []).slice(0, 256).flatMap((sensor) => {
+  const entries = (Array.isArray(raw) ? raw : []).slice(0, SENSOR_LIMIT).flatMap((sensor) => {
     if (!sensor || typeof sensor.id !== 'string' || !/^\/[a-z0-9/_-]{1,180}$/i.test(sensor.id)
         || typeof sensor.name !== 'string' || typeof sensor.kind !== 'string' || typeof sensor.type !== 'string') return [];
     const type = sensor.type.toLowerCase();
@@ -53,8 +56,11 @@ function hardwareReadings(sample, raw) {
     if (group === 'memory' && /^(Memory|Memory Used)$/i.test(sensor.name)) return [];
     const value = type === 'throughput' && Number.isFinite(sensor.value) ? sensor.value / MIB : sensor.value;
     const deviceId = sensor.id.split('/').slice(0, -2).join('/');
+    // Intel IPF readings keep their own clock next to the hardware source's.
+    const ipf = sensor.provider === 'ipf' && Number.isFinite(sensor.at);
     return [reading(group, 'lhm:' + sensor.id, sensor.name.slice(0, 96), unit, value,
-      source, sample.hardwareAt, age, String(sensor.device ?? '').slice(0, 96), deviceId)];
+      ipf ? IPF_SOURCE : source, ipf ? sensor.at : sample.hardwareAt, ipf && Number.isFinite(sensor.maxAge) ? sensor.maxAge : age,
+      String(sensor.device ?? '').slice(0, 96), deviceId)];
   });
   return { entries, source, age };
 }
@@ -184,6 +190,10 @@ class StatsMonitor {
     const gpuLoad = selectReadings(gpuEntries, 'gpu', /^GPU Core$/i, '%')
       ?? selectReadings(gpuEntries, 'gpu', /^GPU D3D 3D$/i, '%');
     const gpuTemp = selectReadings(entries, 'gpu', /^(GPU Core|GPU Temperature)$/i, '°C');
+    const ipfCpuTemp = sample.metricSources?.cpuTemp?.source === 'ipf' ? sample.metricSources.cpuTemp : null;
+    const cpuTempSource = ipfCpuTemp ? IPF_SOURCE : source;
+    const cpuTempAt = ipfCpuTemp ? ipfCpuTemp.at : sample.hardwareAt;
+    const cpuTempAge = ipfCpuTemp?.staleMs ?? age;
     const overview = {
       cpu: reading('cpu', 'cpu', 'CPU load', '%', Number.isFinite(sample.cpu) ? sample.cpu * 100 : null,
         SYSTEM, sample.sampledAt, 3 * SECOND),
@@ -195,7 +205,7 @@ class StatsMonitor {
       frames: reading('frames', 'fps', 'Present rate', 'FPS', frames?.fps, 'PresentMon', frameAt, frameAge, target?.name),
       storage: reading('storage', 'volume-info', 'Volume capacity', 'GiB', null, SYSTEM, windowsAt, windowsAge),
       cooling: reading('cooling', 'cpuTemp', 'CPU temperature', '°C', sample.cpuTemp,
-        source, sample.hardwareAt, age, cpuTemp?.device),
+        cpuTempSource, cpuTempAt, cpuTempAge, cpuTemp?.device),
     };
     const items = [
       overview.cpu, overview.memory, overview.frames,
@@ -207,7 +217,7 @@ class StatsMonitor {
       reading('frames', 'fpsMin', 'Slowest frame rate', 'FPS', frames?.minFps, 'PresentMon', frameAt, frameAge, target?.name),
     ];
     if (!gpuLoad) items.push(overview.gpu);
-    if (!cpuTemp) items.push(reading('cpu', 'cpuTemp', 'CPU temperature', '°C', sample.cpuTemp, source, sample.hardwareAt, age));
+    if (!cpuTemp) items.push(reading('cpu', 'cpuTemp', 'CPU temperature', '°C', sample.cpuTemp, cpuTempSource, cpuTempAt, cpuTempAge));
     if (!gpuTemp) items.push(reading('gpu', 'gpuTemp', 'GPU temperature', '°C', sample.gpuTemp, source, sample.hardwareAt, age));
     const speeds = windows?.memorySpeeds?.filter((speed) => Number.isFinite(speed) && speed > 0);
     for (const speed of speeds?.length ? speeds : [null]) {

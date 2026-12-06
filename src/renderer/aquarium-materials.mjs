@@ -45,6 +45,8 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
   const image = grain === 'rock' ? uniforms.tankRockMap : grain === 'sand' ? uniforms.tankSandMap : null;
   material.customProgramCacheKey = () => `aquarium-surface-${grain}-${sway}-${Boolean(image?.value)}-${nightGlow}-${habitatBounce}-${nightPattern}`;
   const patternCoordinates = nightPattern ? 'varying vec3 tankLocal; varying vec2 tankUv;' : '';
+  // Animal skin detail is fixed to the animal's own parts, so it no longer slides over a moving crab or turtle.
+  const organicCoordinates = grain === 'organic' ? 'varying vec3 tankPart;' : '';
   material.onBeforeCompile = (shader) => {
     const rockMap = grain === 'rock' && image?.value;
     const sandMap = grain === 'sand' && image?.value;
@@ -55,6 +57,7 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
       ${sway > 0 && uniforms.tankContacts ? 'uniform vec4 tankContacts[6];' : ''}
       varying vec3 tankWorld;
       ${patternCoordinates}
+      ${organicCoordinates}
     ` + shader.vertexShader.replace('#include <project_vertex>', /* glsl */`
       vec4 tankPosition = vec4(transformed, 1.);
       #ifdef USE_INSTANCING
@@ -65,6 +68,12 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
     `).replace('#include <begin_vertex>', /* glsl */`
       #include <begin_vertex>
       ${nightPattern ? 'tankLocal=position; tankUv=uv;' : ''}
+      ${grain === 'organic' ? /* glsl */`
+        mat4 partFrame=modelMatrix;
+        #ifdef USE_INSTANCING
+          partFrame=modelMatrix*instanceMatrix;
+        #endif
+        tankPart=position*vec3(length(partFrame[0].xyz),length(partFrame[1].xyz),length(partFrame[2].xyz));` : ''}
       float drift=tankTime*(.42+tankFlow*.73);
       vec2 anchor=modelMatrix[3].xz;
       #ifdef USE_INSTANCING
@@ -115,7 +124,7 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
       ` : ''}
     `;
     if (grain === 'organic') surface = /* glsl */`
-      vec3 organic = tankWorld * 24.;
+      vec3 organic = tankPart * 24.;
       float detail = sin(organic.x + cos(organic.y)) * sin(organic.y+organic.z*.67);
       diffuseColor.rgb *= .93 + detail*.15;
     `;
@@ -171,7 +180,7 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
         totalEmissiveRadiance=mix(baseEmission,totalEmissiveRadiance,tankNight);
       }` : ''}
     `) : rockBump;
-    shader.fragmentShader = causticShader + texSampling + (grain === 'sand' ? waterColourShader
+    shader.fragmentShader = organicCoordinates + causticShader + texSampling + (grain === 'sand' ? waterColourShader
       + litFragment.replace('#include <tonemapping_fragment>', /* glsl */`
         float haze=smoothstep(3.,43.,-tankWorld.z);
         if (haze > .001) gl_FragColor.rgb=mix(gl_FragColor.rgb,waterColour(gl_FragCoord.xy/tankViewport),haze);

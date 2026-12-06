@@ -65,6 +65,8 @@ function root(b, points, baseRadius, green, random, wood) {
   const mesh=new THREE.InstancedMesh(geometry,wood.material,1);
   mesh.setColorAt(0,new THREE.Color('#55422e'));
   mesh.castShadow=mesh.receiveShadow=true;
+  // The arch of roots is a perch for the waterside birds.
+  mesh.userData.walkable='wood';
   wood.scene.add(mesh);
   wood.obstacles.push(mesh);
   b.at(0,0,0);

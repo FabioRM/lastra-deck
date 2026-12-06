@@ -3,6 +3,8 @@
 {
   const MAX_AGE = 15 * 60_000;
   const METRICS = ['cpu', 'ram', 'gpu', 'cpuTemp', 'gpuTemp'];
+  const readingClock = (sample, metric) =>
+    (typeof module === 'object' ? require('./reading-time') : window.LastraReadingTime).readingClock(sample, metric);
 
   function summarize({ count, total, peak }) {
     return count === 0 ? null : { average: total / count, peak };
@@ -18,8 +20,7 @@
       if (!Number.isFinite(now)) return;
 
       for (const name of METRICS) {
-        const time = name === 'cpu' || name === 'ram' ? now : sample.hardwareAt;
-        this.recordPoint(name, time, sample[name], now);
+        this.recordPoint(name, readingClock(sample, name).at, sample[name], now);
       }
     }
 

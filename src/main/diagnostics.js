@@ -63,6 +63,8 @@ function telemetrySummary(sensors, now) {
       cpu: Number.isFinite(sensors?.cpu), ram: Number.isFinite(sensors?.ram), gpu: Number.isFinite(sensors?.gpu),
       cpuTemperature: Number.isFinite(sensors?.cpuTemp), gpuTemperature: Number.isFinite(sensors?.gpuTemp),
     },
+    cpuTemperatureSource: !Number.isFinite(sensors?.cpuTemp) ? null
+      : sensors?.metricSources?.cpuTemp?.source === 'ipf' ? 'intel-ipf' : 'hardware-monitor',
   };
 }
 

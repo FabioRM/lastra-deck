@@ -39,13 +39,17 @@ export function particleField(model, scene, random, settings, distant = false) {
       attribute vec2 seed;
       varying float shine;
       varying float spin;
+      varying float edge;
       void main() {
         float phase = seed.x + seconds * 0.8;
         vec3 p = position;
+        edge = 1.0;
         if (isDistant < 0.5) {
           p.xy += drift * seconds + vec2(sin(phase) * 0.27, cos(phase * 0.76) * 0.22);
           p.x = mod(p.x + 4.75, 9.5) - 4.75;
           p.y = mod(p.y + 1.73, 5.4) - 1.73;
+          // Particles fade out before they wrap round to the other side of the field, so none pops.
+          edge = smoothstep(0.0, 0.6, 4.75 - abs(p.x)) * smoothstep(0.0, 0.45, p.y + 1.73) * smoothstep(0.0, 0.45, 3.67 - p.y);
         }
         spin = phase;
         shine = 0.45 + 0.54 * pow(0.5 + 0.5 * sin(phase * 1.35), 2.0);
@@ -59,6 +63,7 @@ export function particleField(model, scene, random, settings, distant = false) {
       uniform float density;
       varying float shine;
       varying float spin;
+      varying float edge;
       void main() {
         vec2 p = (gl_PointCoord - 0.5) * 2.0;
         float radius = length(p);
@@ -80,7 +85,7 @@ export function particleField(model, scene, random, settings, distant = false) {
           alpha = rim * 0.55 + gleam * 0.57 + glow * 0.11;
         }
         gl_FragColor = vec4(mix(tint, vec3(1.0), clamp(core * 0.46, 0.0, 0.7)),
-          max(0.0, alpha) * shine * mix(0.91, 0.68, isDistant) * density);
+          max(0.0, alpha) * shine * mix(0.91, 0.68, isDistant) * density * edge);
         #include <colorspace_fragment>
       }`,
   }));
@@ -244,19 +249,28 @@ export function makeAtmosphere(model, scene, id, theme, random, tall) {
   }
   const stars = particleField(model, scene, random, { count: 100, size: .092, drift: [0, 0], shape: 0, color: theme.sky }, true);
   const air = particleField(model, scene, random, AIR[theme.air], false);
+  // The sun sinks and the moon rises over a few seconds at dawn and dusk instead of switching.
+  const sky = { last: undefined, height: undefined, sun: undefined, moon: undefined };
   function paint(time, camera, pixelsPerUnit, signal, climate, cloud = 0) {
     const live = Boolean(climate && liveSun);
     const night = climate?.phase === 'night';
     const twilight = climate?.phase === 'dawn' || climate?.phase === 'dusk';
     const dimmed = Math.max(.24, 1 - cloud * .73);
+    const dt = sky.last === undefined ? 0 : Math.min(.1, Math.max(0, time - sky.last));
+    sky.last = time;
+    const ease = (key, target, rate) => { sky[key] = sky[key] === undefined || !dt ? target : sky[key] + (target - sky[key]) * (1 - Math.exp(-dt * rate)); };
+    ease('height', twilight ? 1.05 : 1.53, .8);
+    ease('sun', live && !night ? 1 : 0, 1.1);
+    ease('moon', live && night ? 1 : 0, 1.1);
     nativeBody.visible = !live;
     if (liveSun) {
-      liveSun.visible = live && !night;
-      liveMoon.visible = live && night;
-      liveSun.material.opacity = liveMoon.material.opacity = dimmed;
+      liveSun.visible = sky.sun > .01;
+      liveMoon.visible = sky.moon > .01;
+      liveSun.material.opacity = dimmed * sky.sun;
+      liveMoon.material.opacity = dimmed * sky.moon;
     }
     label = live ? night ? 'Moon' : 'Sun' : nativeLabel;
-    halo.position.y = twilight ? 1.05 : 1.53;
+    halo.position.y = sky.height;
     bounds.radius = live ? .54 : radius;
     halo.quaternion.copy(camera.quaternion);
     glow.material.opacity = (.36 + signal * .41) * dimmed;

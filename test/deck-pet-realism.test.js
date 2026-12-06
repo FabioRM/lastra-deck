@@ -294,3 +294,163 @@ test('gaits: the rover drives its treads, the robot dog steps, the penguin waddl
   poseCompanion(fox, 4, true, undefined, 0, still);
   assert.deepEqual([fox.body.rotation.z, fox.body.position.y], [0, 0], 'and it is back on its feet afterwards');
 });
+
+test('each pet has features and markings of its own', async () => {
+  const { THREE, model } = await stubModel();
+  const { makeCompanion } = await import('../src/renderer/deck-pet-animals.mjs');
+  const scene = new THREE.Scene();
+  const parts = (pet) => { const list = []; pet.root.traverse((node) => node.isMesh && list.push(node)); return list; };
+  const coloured = (pet, hex) => parts(pet).filter((mesh) => mesh.material.color?.getHexString() === hex);
+
+  const penguin = makeCompanion(model, scene, 'penguin');
+  assert.equal(coloured(penguin, 'ffb24a').length, 1, 'the penguin has a pointed beak');
+  const cat = makeCompanion(model, scene, 'cat');
+  assert.ok(cat.ears.every(({ rig }) => rig.children.length === 3), 'the cat has ear tufts as well as its ears');
+  const rabbit = makeCompanion(model, scene, 'rabbit');
+  assert.ok(rabbit.feet.every(({ rig }) => rig.scale.z > 1.2), 'the rabbit has long hind feet');
+  const panda = makeCompanion(model, scene, 'panda');
+  assert.equal(coloured(panda, '7a3a2e').length, 2, 'the red panda has tear marks');
+  assert.equal(coloured(panda, '3a2428').length, 1, 'and a dark front');
+  const fox = makeCompanion(model, scene, 'fox');
+  assert.ok(coloured(fox, '6a4036').length >= 2, 'the fox has dark-backed ears');
+  const axolotl = makeCompanion(model, scene, 'axolotl');
+  assert.ok(parts(axolotl).length > parts(makeCompanion(model, scene, 'rabbit')).length, 'the axolotl carries its crest and gills');
+
+  const scenery = fs.readFileSync(path.join(__dirname, '../src/renderer/deck-pet-scene.mjs'), 'utf8');
+  const surfaces = fs.readFileSync(path.join(__dirname, '../src/renderer/deck-pet-surfaces.mjs'), 'utf8');
+  assert.match(scenery, /PET_LIVERIES = \{ cat: 1, axolotl: 2, robodog: 3, drone: 3, rover: 3 \}/);
+  assert.match(surfaces, /float tabby/);
+  assert.match(surfaces, /float speck/);
+  assert.match(surfaces, /float rivet/);
+  assert.match(scenery, /petFrames\.push\(\{ material: surface, frame: parent \}\)/, 'markings follow the part they belong to');
+});
+
+test('pets use the scenery and their own habits: claws on wood, a belly slide, a swim, a charger, a shake and a thump', async () => {
+  const { THREE, model } = await stubModel();
+  const { makeWorldInteraction } = await import('../src/renderer/deck-pet-interaction.mjs');
+  const { chooseActivity, clipLength } = await import('../src/renderer/deck-pet-behavior.mjs');
+  const { WORLDS } = await import('../src/renderer/deck-pet-worlds.mjs');
+  const camera = new THREE.OrthographicCamera(-5, 5, 3, -3, .1, 40);
+  const sky = { bounds: new THREE.Sphere(new THREE.Vector3(0, 12, 0), .25) };
+  const needs = { fullness: 92, joy: 92, play: 60, energy: 60, hygiene: 92, health: 100 };
+  const layout = { rx: 4.22, rz: 2.05, scenery: 1.30 };
+  const quiet = { pick: () => null, contact: () => -1, nearby: () => undefined, critters: [] };
+  const base = { critter: false, flier: false, scenery: false, slide: false, swim: false };
+  // A constant dice roll that makes the given choice the pet's second idea.
+  const steady = (context) => {
+    let pick = 0;
+    while (chooseActivity(needs, 'visit', () => pick, { ...base, ...context }) !== Object.keys(context)[0]) pick += .002;
+    return () => pick;
+  };
+  const run = (world, until, check) => {
+    for (let time = 0; time < until; time += 1 / 30) {
+      const movement = world.update(time, true, false, needs, camera, sky, quiet, {});
+      if (check(movement, time)) return movement;
+    }
+    return undefined;
+  };
+
+  // The cat sharpens its claws beside a wooden post, turned towards it.
+  const cat = makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, layout, steady({ scenery: true }), undefined, { species: 'cat' });
+  const post = { minX: -.6, maxX: -.4, minZ: .3, maxZ: .5, maxY: 1.2, wood: true };
+  cat.setObstacles([post]);
+  const clawing = run(cat, 40, (movement) => movement.clip === 'claw' && movement.age > .5);
+  assert.ok(clawing, 'the cat goes to claw the post');
+  const gap = Math.hypot(Math.max(post.minX - clawing.x, 0, clawing.x - post.maxX), Math.max(post.minZ - clawing.z, 0, clawing.z - post.maxZ));
+  assert.ok(gap < .8, `right beside it (${gap.toFixed(2)})`);
+  const facing = clawing.turn + .33;
+  const towards = Math.atan2(-.5 - clawing.x, .4 - clawing.z);
+  assert.ok(Math.abs(Math.atan2(Math.sin(facing - towards), Math.cos(facing - towards))) < .5, 'and turned towards it');
+
+  // The penguin flops on its belly and slides across the snow of Aurora Peak, then gets up.
+  const penguin = makeWorldInteraction(model, new THREE.Scene(), 'aurora', WORLDS.aurora, layout, steady({ slide: true }), undefined, { species: 'penguin' });
+  let slid = 0;
+  const after = run(penguin, 40, (movement) => {
+    slid = Math.max(slid, movement.slide);
+    return slid > .9 && movement.clip === 'shake' && movement.age > .3;
+  });
+  assert.ok(slid > .9, 'the penguin slides on its belly');
+  assert.ok(after && after.slide < .2, 'and is back on its feet at the end');
+
+  // The axolotl swims in the tide pool.
+  const axolotl = makeWorldInteraction(model, new THREE.Scene(), 'tide', WORLDS.tide, layout, steady({ swim: true }), undefined, { species: 'axolotl' });
+  const pool = axolotl.features[0];
+  const swimming = run(axolotl, 40, (movement) => movement.swimming);
+  assert.ok(swimming, 'the axolotl goes for a swim');
+  assert.ok(Math.hypot(swimming.x - pool.x, swimming.z - pool.z) < .3, 'in the pool itself');
+
+  // Robots charge: a charging pad in the natural habitats, the pod elsewhere, and energy cells to eat.
+  const robot = makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, layout, () => .5, undefined, { species: 'robodog' });
+  const [, , bed, food] = robot.features;
+  assert.deepEqual([bed.style, bed.label, food.style], ['charger', 'Charger', 'cubes']);
+  const city = makeWorldInteraction(model, new THREE.Scene(), 'neon', WORLDS.neon, layout, () => .5, undefined, { species: 'drone' });
+  assert.equal(city.features[2].style, 'pod');
+  assert.equal(makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, layout, () => .5).features[2].style, 'nest');
+
+  // After a splash a furry pet shakes itself dry; the rabbit drums its feet when startled.
+  const fox = makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, layout, () => .5, undefined, { species: 'fox' });
+  fox.update(0, true, false, needs, camera, sky, quiet, {});
+  fox.walk({ x: .25, z: .57 }, .05, true, { clip: 'splash' });
+  fox.update(.1, true, false, needs, camera, sky, quiet, {});
+  assert.equal(fox.update(clipLength('splash') + .3, true, false, needs, camera, sky, quiet, {}).clip, 'shake');
+  const rabbit = makeWorldInteraction(model, new THREE.Scene(), 'tide', WORLDS.tide, layout, () => .5, undefined, { species: 'rabbit' });
+  rabbit.update(0, true, false, needs, camera, sky, quiet, {});
+  rabbit.startle(.1);
+  assert.equal(rabbit.update(.2, true, false, needs, camera, sky, quiet, {}).clip, 'thump');
+});
+
+test('fauna answers the pet: a chased flier keeps out of reach, a howl clears the ground and crumbs draw a bird', async () => {
+  const { THREE, model } = await stubModel();
+  const { makeWildlife } = await import('../src/renderer/deck-pet-wildlife.mjs');
+  const { makeWorldInteraction } = await import('../src/renderer/deck-pet-interaction.mjs');
+  const { WORLDS } = await import('../src/renderer/deck-pet-worlds.mjs');
+  const layout = { rx: 4.22, rz: 2.05, scenery: 1.30 };
+  let seed = 7;
+  const random = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32);
+  const scene = new THREE.Scene();
+  const world = makeWorldInteraction(model, scene, 'grove', WORLDS.grove, layout, () => .5);
+  const wildlife = makeWildlife(model, scene, 'grove', WORLDS.grove, layout, world.features, random);
+  const landing = { x: 0, y: 1.85, z: 0, facing: 0 };
+  let time = 0;
+  const pet = { x: 3.5, z: 1.4, walking: 0, turn: 0, sleeping: false };
+  for (; time < 4; time += 1 / 30) wildlife.paint(time, true, pet, landing);
+  const flier = wildlife.critters.find((critter) => critter.airborne && !critter.spec.walker);
+  // The pet dashes straight at it.
+  let highest = 0;
+  for (const end = time + 4; time < end; time += 1 / 30) {
+    const { x, z } = flier.root.position;
+    const distance = Math.hypot(x - pet.x, z - pet.z) || 1;
+    const stride = Math.min(distance, 3.3 / 30);
+    Object.assign(pet, { x: pet.x + (x - pet.x) / distance * stride, z: pet.z + (z - pet.z) / distance * stride, running: 1, walking: 1, chase: flier });
+    wildlife.paint(time, true, pet, landing);
+    highest = Math.max(highest, flier.root.position.y);
+  }
+  assert.ok(highest > 1.2, `the flier rises out of reach (${highest.toFixed(2)})`);
+  Object.assign(pet, { running: 0, walking: 0, chase: undefined, x: 3.6, z: 1.4 });
+  for (const end = time + 3; time < end; time += 1 / 30) wildlife.paint(time, true, pet, landing);
+
+  // A howl sends ground critters off from further away than the usual few steps.
+  const walker = wildlife.critters.find((critter) => !critter.airborne);
+  pet.x = walker.root.position.x + 1.6;
+  pet.z = walker.root.position.z;
+  pet.clip = 'howl';
+  for (const end = time + .3; time < end; time += 1 / 30) wildlife.paint(time, true, pet, landing);
+  assert.ok(walker.fleeing, 'the howl scares a critter almost two steps away');
+  pet.clip = undefined;
+  for (const end = time + 6; time < end; time += 1 / 30) {
+    pet.x = 3.6;
+    pet.z = 1.4;
+    wildlife.paint(time, true, pet, landing);
+  }
+
+  // While the pet eats at the bowl, a bird or a walker comes for the crumbs.
+  const food = world.features[3];
+  Object.assign(pet, { x: food.x + .45, z: food.z - .35, clip: 'nibble', foodBowl: food });
+  let visited = false;
+  for (const end = time + 20; time < end && !visited; time += 1 / 30) {
+    wildlife.paint(time, true, pet, landing);
+    visited = wildlife.critters.some((critter) => critter.goal?.crumbs
+      && Math.hypot(critter.root.position.x - food.x, critter.root.position.z - food.z) < .9);
+  }
+  assert.ok(visited, 'something comes to peck at the crumbs');
+});

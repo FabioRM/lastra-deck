@@ -4,7 +4,7 @@ Open **Apps**, search for **Lastra resources**, and select the view. Lastra samp
 
 The **Lastra** row includes the main process, Chromium renderers, GPU process and utilities. CPU is the share of the logical processors available to Lastra and is calculated between samples. The first reading shows **Measuring…**. The working set estimates how much process memory is resident in RAM, and totals can count shared pages more than once.
 
-**Hardware monitor** and **Windows media helper** show the helpers Lastra starts for LibreHardwareMonitor sensors and Windows media controls. An idle helper has its own **Inactive** indicator. An external LibreHardwareMonitor server, source applications and transient compilers are outside these readings.
+**Hardware monitor** and **Windows media helper** show the helpers Lastra starts for LibreHardwareMonitor and Intel IPF sensors and for Windows media controls. An idle helper has its own **Inactive** indicator. An external LibreHardwareMonitor server, the provider process Intel IPF runs for its clients, source applications and transient compilers are outside these readings.
 
 ## Refresh intervals
 

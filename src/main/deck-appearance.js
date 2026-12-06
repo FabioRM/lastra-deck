@@ -2,7 +2,7 @@
 'use strict';
 
 const { readJsonSettings, writeJsonSettings } = require('./json-settings-file');
-const { DEFAULT_APPEARANCE, THEMES, TEXT_SCALES, DIM_LEVELS, TELEMETRY_READOUTS, READOUT_FORMATS,
+const { DEFAULT_APPEARANCE, THEMES, TEXT_SCALES, DIM_LEVELS, TELEMETRY_READOUTS, READOUT_FORMATS, TELEMETRY_MAIN, MAIN_READINGS,
   normalizeAppearance, validAppearanceSetting } = require('../shared/appearance');
 
 function read(file, log) {
@@ -38,9 +38,17 @@ class DeckAppearance {
 function appearanceMenu(current, set) {
   const checkbox = (setting, label) => ({ label, type: 'checkbox', checked: current[setting],
     click: ({ checked }) => set(setting, checked) });
-  const choices = (setting, label, values) => ({ label, submenu: values.map(([value, name]) => ({
+  const radios = (setting, values) => values.map(([value, name]) => ({
     label: name, type: 'radio', checked: current[setting] === value, click: () => set(setting, value),
-  })) });
+  }));
+  const choices = (setting, label, values) => ({ label, submenu: radios(setting, values) });
+  // Each metric picks Number or Gauge and, for CPU and GPU, whether load or temperature leads.
+  const telemetry = Object.entries(TELEMETRY_READOUTS).map(([setting, label]) => {
+    const main = setting.replace(/Readout$/, 'Main');
+    const submenu = radios(setting, Object.entries(READOUT_FORMATS));
+    if (Object.hasOwn(TELEMETRY_MAIN, main)) submenu.push({ type: 'separator' }, ...radios(main, Object.entries(MAIN_READINGS)));
+    return { label, submenu };
+  });
   return [
     choices('theme', 'Theme', Object.entries(THEMES)),
     checkbox('highContrast', 'High contrast'),
@@ -48,8 +56,7 @@ function appearanceMenu(current, set) {
     checkbox('largeKeys', 'Large Deck Keys'),
     choices('screenDim', 'Night dimming', [100, 80, 55, 35].map((value) => [value, DIM_LEVELS[value]])),
     { type: 'separator' },
-    { label: 'PC telemetry', submenu: Object.entries(TELEMETRY_READOUTS).map(([setting, label]) =>
-      choices(setting, label, Object.entries(READOUT_FORMATS))) },
+    { label: 'PC telemetry', submenu: telemetry },
     checkbox('showPercentSigns', 'Show percent signs'),
     checkbox('showClockSeconds', 'Show clock seconds'),
   ];

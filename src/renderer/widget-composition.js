@@ -47,13 +47,13 @@
         const temperature = metric.endsWith('Temp');
         const available = Number.isFinite(amount);
         const system = metric === 'cpu' || metric === 'ram';
-        const at = system ? sample.sampledAt : sample.hardwareAt;
-        const staleMs = system ? 3_000 : sample.hardwareStaleMs ?? 6_000;
+        const { at, maxAge: staleMs, provider } = window.LastraReadingTime.readingClock(sample, metric);
         const stale = available && Number.isFinite(at) && Date.now() - at >= staleMs;
         const formatted = available ? Math.round(temperature ? amount : amount * 100) + (temperature ? ' °C' : '%') : 'N/A';
         if (value.textContent !== formatted) value.textContent = formatted;
         tile.dataset.reading = stale ? 'cached' : available ? 'ready' : 'unavailable';
-        const source = system ? 'Operating system' : ({ managed: 'LibreHardwareMonitor', http: 'LibreHardwareMonitor HTTP', preview: 'Sample' })[sample.hardwareSource];
+        const source = system ? 'Operating system'
+          : ({ managed: 'LibreHardwareMonitor', http: 'LibreHardwareMonitor HTTP', ipf: 'Intel IPF', preview: 'Sample' })[provider];
         tile.title = [METRICS[metric], source, stale ? 'Cached' : available ? '' : 'Reading unavailable'].filter(Boolean).join(' · ');
         if (range) {
           range.max = temperature ? 110 : 100;

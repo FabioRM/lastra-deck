@@ -641,6 +641,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--app); outli
 }
 
 .telemetry-reading {
+  --value-room: calc(100cqh - var(--telemetry-reading-gap) - var(--telemetry-label-size) * var(--telemetry-label-line));
   display: grid;
   justify-items: center;
   gap: var(--telemetry-reading-gap);
@@ -648,20 +649,55 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--app); outli
 }
 
 .telemetry-reading + .telemetry-reading { border-inline-start: 1px solid var(--border); }
-.telemetry-reading dt { color: var(--muted-text); font-size: var(--telemetry-label-size); line-height: var(--telemetry-label-line); }
-.telemetry-temperature { color: var(--muted-text); font-size: .72em; white-space: nowrap; }
+/*
+ * The label row is as wide as the gauge. Alone, the icon and label are centred; with a second reading the label starts
+ * the row and the reading ends it, so a third digit never moves the label.
+ */
+.telemetry-reading dt {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: .3em;
+  width: clamp(0px, calc(var(--value-room) * 2), min(92%, 184px));
+  min-width: max-content;
+  color: var(--muted-text);
+  font-size: var(--telemetry-label-size);
+  line-height: var(--telemetry-label-line);
+}
+.telemetry-reading dt[data-paired] { justify-content: space-between; }
+.telemetry-label { white-space: nowrap; }
+.telemetry-icon {
+  display: inline-block;
+  width: .82em;
+  height: .82em;
+  margin-inline-end: .22em;
+  vertical-align: -.1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Room for three digits whatever the current value, so the row's width never depends on the second reading. */
+.telemetry-secondary {
+  min-width: 4.2ch;
+  color: var(--muted-text);
+  font-size: .9em;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.telemetry-secondary[hidden] { display: none; }
+.telemetry-secondary-unit { margin-inline-start: .06em; font-size: .62em; }
 .telemetry-reading dd {
   --telemetry-value-size: 102px;
-  --value-room: calc(100cqh - var(--telemetry-reading-gap) - var(--telemetry-label-size) * var(--telemetry-label-line));
   color: var(--text);
   font-size: min(calc(var(--telemetry-value-size) * var(--text-scale)), calc(var(--value-room) / var(--telemetry-value-line)));
   line-height: var(--telemetry-value-line);
   font-variant-numeric: tabular-nums;
 }
 .telemetry-reading .telemetry-unit { font-size: .55em; }
-.telemetry-reading[data-state='stale'] dt { color: var(--warn); }
 .telemetry-reading[data-state='unavailable'] dd { color: var(--muted-text); --telemetry-value-size: 66px; }
-.telemetry-reading[data-maxed] dd { color: var(--err); }
 
 .telemetry-reading[data-readout='gauge'] dd {
   display: grid;
@@ -673,8 +709,19 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--app); outli
   white-space: nowrap;
 }
 
-.telemetry-reading[data-readout='gauge'][data-state='stale'] dd { --gauge-fill: var(--warn); }
-.telemetry-reading[data-readout='gauge'][data-maxed] dd { --gauge-fill: var(--err); }
+/* Readings change colour with their level: green when normal, amber when elevated and red when high. */
+.telemetry-secondary[data-level='normal'] { color: var(--ok); }
+.telemetry-secondary[data-level='elevated'] { color: var(--warn); }
+.telemetry-secondary[data-level='high'] { color: var(--err); }
+.telemetry-reading[data-readout='gauge'][data-level='normal'] dd { --gauge-fill: var(--ok); }
+.telemetry-reading[data-readout='gauge'][data-level='elevated'] dd { --gauge-fill: var(--warn); }
+.telemetry-reading:is([data-level='high'], [data-maxed])[data-readout='gauge'] dd { --gauge-fill: var(--err); }
+.telemetry-reading[data-level='elevated'] dd { color: var(--warn); }
+.telemetry-reading:is([data-level='high'], [data-maxed]) dd { color: var(--err); }
+/* An old reading greys out instead of showing a level. */
+.telemetry-reading[data-state='stale'] dt { color: var(--warn); }
+.telemetry-reading[data-state='stale'] dd { color: var(--muted-text); }
+.telemetry-reading[data-state='stale'][data-readout='gauge'] dd { --gauge-fill: var(--muted-text); }
 
 #mixer {
   --mixer-row-height: 64px;

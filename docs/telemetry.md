@@ -1,6 +1,8 @@
 # Lastra telemetry
 
-The Deck side panel shows current CPU load, RAM usage, and GPU load as percentages. **N/A** indicates an unavailable reading. Add a **System metric** graph widget for load, memory, or temperature history. [Widget guide](widgets.md)
+The Deck side panel shows current CPU load, RAM usage, and GPU load as percentages. **N/A** indicates an unavailable reading. Each reading has an icon. When a sensor reports them, the CPU and GPU temperatures sit at the right end of the label row, across from the label, so a three-digit temperature never moves the label; without a second reading the icon and label stay centred. Gauges, large numbers and the reading beside the label change colour with their level: green when normal, amber from 60% load or 70 °C and red from 85% load or 85 °C. A stale reading turns grey.
+
+In **Lastra → Settings → Display → Telemetry**, choose **Number** or **Gauge** for each reading and, for CPU and GPU, the **Main reading**. **Load** keeps the percentage in the gauge and the temperature beside the label; **Temperature** swaps them, so the gauge fills from 0 to 100 °C and the load sits beside the label. Add a **System metric** graph widget for load, memory, or temperature history. [Widget guide](widgets.md)
 
 ## Retained Stats history
 
@@ -25,6 +27,8 @@ Key readouts and metric widgets mark retained values as **Cached** with the orig
 Use `npm start -- --preview=stats.png --verify-stats-layout` to check the header and readings with two GPUs, two monitors, and two volumes. The check runs with the default settings and with 125% text and high contrast. Add `--preview-portrait` to repeat the check at 720 × 2560. Use `--profile=<path>` to include that profile's persistent bar in the check.
 
 Windows provides CPU load, RAM, display refresh rate, local fixed volume space and activity, and configured memory speed. LibreHardwareMonitor supplies supported CPU and GPU temperatures, clocks and power, GPU memory use, memory timings, disk temperatures, and fan speeds. Availability depends on the hardware and driver access.
+
+On Intel PCs with Intel Dynamic Tuning, which most recent Intel laptops include, Lastra reads the CPU package temperature, the IA cores and each P-core and E-core cluster from the Intel Innovation Platform Framework (IPF) whenever LibreHardwareMonitor reports no CPU temperature, for example without the PawnIO driver or administrator rights. IPF needs neither, and Lastra never asks for elevation. These readings appear in **Processor** with the source **Intel IPF**, and the side panel and widgets show the CPU temperature from it. The first reading arrives about half a minute after Lastra starts. When LibreHardwareMonitor does report a CPU temperature, Lastra uses it and does not start IPF. [Intel IPF client](https://github.com/intel/ipf)
 
 ### App frame performance
 

@@ -4,17 +4,18 @@ import { placeInstances, placeMesh, waterLit } from './aquarium-materials.mjs';
 import { makeMollusc } from './aquarium-molluscs.mjs';
 import { aquariumInvertebrateMotion } from './aquarium-invertebrate-motion.mjs';
 import { addFaunaEmission } from './aquarium-fauna-glow.mjs';
+import { poseEaser } from './aquarium-pose-ease.mjs';
 
 const CRUSTACEANS = {
   cleaner: { body:'#dd704e', edge:'#ffeae5', shrimp:true },
-  cherry: { body:'#b13b3c', edge:'#eba587', shrimp:true },
-  blueShrimp: { body:'#3879a6', edge:'#80bdc8', shrimp:true },
+  cherry: { body:'#b13b3c', edge:'#eba587', shrimp:true, hump:true },
+  blueShrimp: { body:'#3879a6', edge:'#80bdc8', shrimp:true, rostrum:true, slim:true },
   pistol: { body:'#b77953', edge:'#ead2ab', shrimp:true, claws:true },
   hermit: { body:'#bd6a47', edge:'#b49864', claws:true },
-  kelpCrab: { body:'#887546', edge:'#b49864', claws:true },
+  kelpCrab: { body:'#887546', edge:'#b49864', claws:true, reach:1.45, spiny:true },
   porcelain: { body:'#b9a491', edge:'#ead4ac', claws:true },
-  emerald: { body:'#567a51', edge:'#9ea479', claws:true },
-  lobster: { body:'#815e7b', edge:'#dbaf8a', shrimp:true, claws:true, large:true },
+  emerald: { body:'#567a51', edge:'#9ea479', claws:true, flat:true, reach:.92 },
+  lobster: { body:'#815e7b', edge:'#dbaf8a', shrimp:true, claws:false, large:true, spiny:true, antennae:1.7 },
   crayfish: { body:'#2e6299', edge:'#6799b8', shrimp:true, claws:true, large:true },
   pomPom: { body:'#b96e52', edge:'#e9af81', claws:true },
 };
@@ -123,7 +124,11 @@ function bottomAnimal(parent, parts, resources, uniforms, id) {
       }
     }
     placeInstances(parent,pebble,parts.luminous('#ffffff',NIGHT_COLORS.star,2.1),markings);
-    return (t,_day,feeding) => { parent.rotation.x=.025*Math.sin(t*.8)+(feeding ? .045 : 0); };
+    const ease=poseEaser();
+    return (t,_day,feeding) => {
+      ease.frame(t);
+      parent.rotation.x=.025*Math.sin(t*.8)+.045*ease.to('feeding',feeding?1:0,5);
+    };
   }
   if (id==='urchin') {
     placeMesh(parent,hull,pigment('#4e304b'),0,.19,0,.22,.18,.22);
@@ -154,8 +159,9 @@ function bottomAnimal(parent, parts, resources, uniforms, id) {
     return (t) => { parent.rotation.z=.027*Math.sin(t*.47); };
   }
   const body=placeMesh(parent,hull,pigment('#878879'),.085,.111,0,.31,.081,.128);
-  const carapace=placeMesh(parent,hull,shell(resources,uniforms,'#b9985e',.77),-.039,.246,0,.27,.21,.21);
-  carapace.rotation.z=-.25;
+  const carapace=placeMesh(parent,hull,shell(resources,uniforms,'#b9985e',.77),-.039,.215,0,.27,.16,.23);
+  carapace.rotation.z=-.12;
+  placeMesh(parent,hull,pigment('#3a3530'),.13,.17,0,.07,.07,.13);
   const feelers=[-1,1].map((side)=>{
     const group=new THREE.Group();
     group.position.set(.272,.176,.065*side);
@@ -164,25 +170,40 @@ function bottomAnimal(parent, parts, resources, uniforms, id) {
     placeMesh(group,hull,eyes,.13,.11,.055*side,.022);
     return group;
   });
+  const ease=poseEaser();
   return (t,_day,biting,mode,speed=0) => {
-    body.scale.x=.305+(.012+.034*speed)*Math.sin(t*2.6)+(biting?.028:0);
+    ease.frame(t);
+    body.scale.x=.305+(.012+.034*speed)*Math.sin(t*2.6)+.028*ease.to('bite',biting?1:0,10);
     const inspecting=mode==='inspect';
+    const raise=.20*ease.to('inspect',inspecting?1:0,7);
     for (const [i,antenna] of feelers.entries()) {
-      antenna.rotation.z=.19*Math.sin(t*1.54+i)+(inspecting?.20:0);
+      antenna.rotation.z=.19*Math.sin(t*1.54+i)+raise;
       const reach=inspecting ? 1.07+.1*Math.sin(t*1.9+i) : mode==='rest' ? .62 : .93;
-      antenna.scale.setScalar(antenna.scale.x+(reach-antenna.scale.x)*.14);
+      antenna.scale.setScalar(ease.to('feeler'+i,reach,5));
     }
   };
 }
 
 function crustacean(parent, parts, resources, uniforms, id) {
   const { hull, limb, thinTail, pigment, eyes } = parts;
-  const { body:bodyColor, edge:edgeColor, shrimp, claws, large } = CRUSTACEANS[id];
+  const { body:bodyColor, edge:edgeColor, shrimp, claws, large, hump, rostrum, slim, flat, spiny, antennae=1 } = CRUSTACEANS[id];
   const hermit=id==='hermit';
   const back=pigment(bodyColor);
   const edge=parts.luminous(edgeColor,NIGHT_COLORS[id]);
-  const scale=shrimp?.78:1;
-  const body=placeMesh(parent,hull,back,0,.228,0,large?.36:shrimp?.255:.31,shrimp?.122:.146,large?.20:shrimp?.135:.244);
+  const scale=(shrimp?.78:1)*(CRUSTACEANS[id].reach ?? 1);
+  const body=placeMesh(parent,hull,back,0,.228,0,large?.36:shrimp?.255:.31*(flat?1.12:1),(shrimp?.122:.146)*(flat?.68:1),
+    (large?.20:shrimp?.135:.244)*(slim?.82:flat?1.22:1));
+  // Small features that tell look-alikes apart: a cherry shrimp's hump, a blue shrimp's long rostrum, spines.
+  if (hump) placeMesh(parent,hull,back,-.04,.31,0,.15,.075,.1);
+  if (rostrum) placeMesh(parent,hull,edge,.33,.27,0,.16,.012,.014).rotation.z=.22;
+  if (spiny) {
+    const spines=[];
+    for (let i=0;i<14;i++) {
+      const a=i*2.399963, r=.35+.6*((i*7)%5)/5;
+      spines.push({position:[Math.cos(a)*r*(large?.3:.25),(large?.33:.36)+.02*Math.sin(i),Math.sin(a)*r*(large?.15:.2)],scale:[.012,.04,.012],color:edgeColor});
+    }
+    placeInstances(parent,hull,parts.luminous('#fff',NIGHT_COLORS[id],1.1),spines);
+  }
   let tailFan;
   if (shrimp) {
     placeMesh(parent,thinTail,back,0,.172,0);
@@ -222,7 +243,7 @@ function crustacean(parent, parts, resources, uniforms, id) {
     const whisker = new THREE.Group();
     whisker.position.set(.203,.282,side*.077);
     parent.add(whisker);
-    line(whisker,resources,curve([[0,0,0],[.26,.12,side*.13],[.42,.28,side*.26],[.67,.38,side*.43]]).getPoints(13).map((q)=>q.toArray()),
+    line(whisker,resources,curve([[0,0,0],[.26*antennae,.12,side*.13*antennae],[.42*antennae,.28,side*.26*antennae],[.67*antennae,.38,side*.43*antennae]]).getPoints(13).map((q)=>q.toArray()),
       parts.strand(id==='cleaner'?'#ffefe2':'#deaa89',NIGHT_COLORS[id],.84));
     line(whisker,resources,[[0,0,0],[.25,.03,side*.098],[.54,.14,side*.22]],parts.strand('#e6bd87',NIGHT_COLORS[id],.75));
     whiskers.push(whisker);
@@ -266,15 +287,19 @@ function crustacean(parent, parts, resources, uniforms, id) {
     dummy.updateMatrix();
     limbs.setMatrixAt(index,dummy.matrix);
   }
+  const ease=poseEaser();
   return (t,day,biting,mode,speed=0) => {
-    const retreat=mode==='retreat' || mode==='shelter';
-    const display=mode==='display';
-    const tending=mode==='clean' || mode==='approach' || mode==='inspect';
+    ease.frame(t);
+    // Each attitude fades in and out, so a crab that starts displaying or backing off does not snap.
+    const retreat=ease.to('retreat',mode==='retreat' || mode==='shelter' ? 1 : 0,9);
+    const display=ease.to('display',mode==='display' ? 1 : 0,8);
+    const tending=ease.to('tending',mode==='clean' || mode==='approach' || mode==='inspect' ? 1 : 0,7);
+    const bite=ease.to('bite',biting ? 1 : 0,10);
     const stride=.14+speed*.86;
     body.rotation.y=.055*Math.sin(t*1.8);
-    body.rotation.z=retreat ? .12+.13*Math.sin(t*6.2) : .025*Math.sin(t*2.1);
-    if (tailFan) tailFan.rotation.z=.39+(retreat ? .53*Math.sin(t*11) : .10*speed*Math.sin(t*5.5));
-    const gait=t*(3.1+(1-day)*2.0)+(biting ? .67:0);
+    body.rotation.z=.025*Math.sin(t*2.1)+(.12+.13*Math.sin(t*6.2)-.025*Math.sin(t*2.1))*retreat;
+    if (tailFan) tailFan.rotation.z=.39+.10*speed*Math.sin(t*5.5)+(.53*Math.sin(t*11)-.10*speed*Math.sin(t*5.5))*retreat;
+    const gait=t*(3.1+(1-day)*2.0)+.67*bite;
     for (let i=0;i<legCount*2;i++) {
       const leg=i%legCount, side=i<legCount ? -1 : 1;
       const step=gait+leg*1.24+(side===1 ? Math.PI : 0);
@@ -286,13 +311,16 @@ function crustacean(parent, parts, resources, uniforms, id) {
     }
     limbs.instanceMatrix.needsUpdate=true;
     for (const [i,group] of clawGroups.entries()) {
-      group.rotation.y=.25*Math.sin(t*1.75+i)+(display ? .28*(i ? -1 : 1) : 0);
-      group.rotation.z=display ? .83+.19*Math.sin(t*5+i) : biting ? .25+.27*Math.sin(t*8.7+i)
-        : retreat ? .31+.16*Math.sin(t*5+i) : .08*Math.sin(t*2.9+i);
+      group.rotation.y=.25*Math.sin(t*1.75+i)+.28*(i ? -1 : 1)*display;
+      let claw=.08*Math.sin(t*2.9+i);
+      claw+=(.31+.16*Math.sin(t*5+i)-claw)*retreat;
+      claw+=(.25+.27*Math.sin(t*8.7+i)-claw)*bite;
+      claw+=(.83+.19*Math.sin(t*5+i)-claw)*display;
+      group.rotation.z=claw;
     }
     for (const [i,group] of whiskers.entries()) {
-      group.rotation.y=(tending ? .38 : .23)*Math.sin(t*2.13+i*2.5);
-      group.rotation.z=.16*Math.cos(t*1.7+i)+(tending ? .24 : retreat ? -.15 : 0);
+      group.rotation.y=(.23+.15*tending)*Math.sin(t*2.13+i*2.5);
+      group.rotation.z=.16*Math.cos(t*1.7+i)+.24*tending-.15*retreat*(1-tending);
     }
   };
 }
@@ -358,7 +386,10 @@ function makeJellies(scene, resources, uniforms, random, count, width, movement,
       tentacles.push(pendulum);
     }
     const offset=random()*Math.PI*2, x=(i/Math.max(1,count-1)*1.12-.56)*width;
+    const ease=poseEaser();
     const pose=(t,_day,feeding)=>{
+      ease.frame(t);
+      const droop=.12*ease.to('feeding',feeding?1:0,4);
       // The motion clock already integrates changes in swimming pace.
       const pulse=.5+.5*Math.sin(t*2.15+offset);
       object.rotation.x=.17*Math.sin(t*.63+offset);
@@ -367,7 +398,7 @@ function makeJellies(scene, resources, uniforms, random, count, width, movement,
       edge.scale.setScalar(1.010-.174*pulse);
       edge.position.y=-.04-.046*pulse;
       for (const [j,arm] of tentacles.entries()) {
-        arm.rotation.z=.12*Math.sin(t*1.36+j*.33+offset)+.23*pulse*Math.cos(j*2.13)+(feeding?.12:0);
+        arm.rotation.z=.12*Math.sin(t*1.36+j*.33+offset)+.23*pulse*Math.cos(j*2.13)+droop;
         arm.rotation.x= .12*Math.cos(t*1.52+j*.39+offset);
       }
     };
@@ -450,6 +481,7 @@ export function makeInhabitants(scene, resources, uniforms, settings, random, wi
   const parts=smallParts(resources,uniforms,random);
   const movement=aquariumInvertebrateMotion(random,width,rocks,food,options);
   const anchored=[];
+  const probe=new THREE.Vector3();
   let population=0;
   for (const [kind,list] of [['crustacean',Object.keys(CRUSTACEANS)],['bottom',BOTTOM_DWELLERS]]) for (const id of list) {
     for (let i=0;i<settings.stock[id];i++) {
@@ -466,14 +498,29 @@ export function makeInhabitants(scene, resources, uniforms, settings, random, wi
       const z=i===0 ? 2.65-random()*1.8 : bank.z+bank.size*1.31+.54;
       const phase=random()*Math.PI*2;
       if (movement.add(id,node,pose,null,x,z)) continue;
-      node.position.set(x,floorAt(x,z)+.034,z);
+      // Shells sit on free ground, never inside a rock or a coral.
+      let px=x, pz=z;
+      for (let attempt=1; attempt<48 && options?.obstacles && !options.obstacles.clear(
+        probe.set(px,floorAt(px,pz)+.2*scale,pz),probe,.34*scale,.22*scale); attempt++) {
+        const angle=phase+attempt*2.39996, reach=.45+.3*Math.sqrt(attempt);
+        px=x+Math.cos(angle)*reach;
+        pz=z+Math.sin(angle)*reach;
+      }
+      node.position.set(px,floorAt(px,pz)+.034,pz);
       node.rotation.y=phase;
-      anchored.push({node,pose,phase,seek:random()*.34,bite:0,piece:null});
+      anchored.push({node,pose,phase,seek:random()*.34,bite:0,piece:null,shut:0,flinch:0,scale});
     }
   }
 
   makeJellies(scene,resources,uniforms,random,settings.stock.jelly,width,movement,options?.emitters);
-  return (time,delta,day) => {
+  // A touch nearby closes the shells and makes urchins, stars and snails flinch.
+  function startle(x, z, radius=2.6) {
+    for (const animal of anchored) {
+      if (Math.hypot(animal.node.position.x-x,animal.node.position.z-z)<radius) animal.shut=2.2+random()*1.4;
+    }
+    movement.startle(x,z,radius+.3);
+  }
+  return Object.assign((time,delta,day) => {
     const feeding=food.active();
     for (const animal of anchored) {
       const {node,pose,phase}=animal;
@@ -488,8 +535,11 @@ export function makeInhabitants(scene, resources, uniforms, settings, random, wi
         animal.bite=.69;
         animal.piece=null;
       }
-      pose(time*.82+phase,day,Boolean(animal.bite || animal.piece));
+      animal.shut=Math.max(0,animal.shut-delta);
+      animal.flinch+=((animal.shut>0 ? 1 : 0)-animal.flinch)*(1-Math.exp(-delta*(animal.shut>0 ? 9 : 1.6)));
+      node.scale.y=animal.scale*(1-.1*animal.flinch);
+      pose(time*.82+phase,day,Boolean(animal.bite || animal.piece) && !animal.shut,animal.shut>0 ? 'shut' : undefined);
     }
     movement.animate(delta,day,anchored);
-  };
+  },{ startle });
 }

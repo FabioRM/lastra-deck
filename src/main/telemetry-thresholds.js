@@ -2,6 +2,7 @@
 'use strict';
 
 const { readMonitorConfig, watchMonitorConfig, openMonitorConfig } = require('./monitoring-config');
+const { readingClock } = require('../renderer/reading-time');
 
 const METRICS = {
   cpu: { name: 'CPU load', unit: '%', max: 100, factor: 100, time: 'sampledAt', gap: 3_000 },
@@ -92,9 +93,10 @@ class TelemetryThresholds {
     for (const entry of this.entries.values()) {
       const rule = entry.rule;
       const metric = METRICS[rule.metric];
-      const at = sample[metric.time];
+      const clock = metric.time === 'hardwareAt' ? readingClock(sample, rule.metric) : null;
+      const at = clock ? clock.at : sample[metric.time];
       const reading = sample[rule.metric];
-      const gap = metric.time === 'hardwareAt' ? sample.hardwareStaleMs ?? metric.gap : metric.gap;
+      const gap = clock ? clock.maxAge : metric.gap;
       if (!Number.isFinite(reading) || !Number.isFinite(at) || at > now || now - at >= gap) {
         entry.state = 'unavailable';
         entry.since = null;

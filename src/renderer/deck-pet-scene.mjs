@@ -17,6 +17,10 @@ const GROUND_FINISHES = { grove: 'grass', moon: 'moss', tide: 'sand', aurora: 's
   neon: 'plate', cyber: 'moss', workshop: 'planks', canopy: 'moss', archive: 'planks' };
 const COMPANION_FINISHES = new Set(['coat', 'feather', 'skin', 'brushed', 'eye']);
 const petFinishes = { fox: 'coat', rabbit: 'coat', cat: 'coat', panda: 'coat', penguin: 'feather', axolotl: 'skin' };
+// Markings drawn by the surface shader: 1 tabby stripes, 2 gold speckles, 3 panel seams and rivets.
+const PET_LIVERIES = { cat: 1, axolotl: 2, robodog: 3, drone: 3, rover: 3 };
+// The rain, snow and sand each habitat shows of its own: pet and fauna feel them, more lightly than real weather.
+const HABITAT_PARTICLES = { neon: 'rain', aurora: 'snow', oasis: 'sand' };
 
 const RIPPLE_RADII = [2.96, 3.29, 3.88, 4.48];
 const LAYOUTS = {
@@ -26,6 +30,9 @@ const LAYOUTS = {
 
 function sculpt(scene) {
   let companionFinish;
+  let petScope = false;
+  // Each pet surface follows the part it belongs to, so its markings stay put when the head turns.
+  const petFrames = [];
   const shapes = new Map();
   const materials = new Map();
   const resources = new Set();
@@ -47,8 +54,8 @@ function sculpt(scene) {
     return shapes.get(key);
   }
 
-  function material(color, style, finish) {
-    return custom(`${color}:${style}:${finish}`, () => {
+  function material(color, style, finish, scope = '') {
+    return custom(`${color}:${style}:${finish}${scope}`, () => {
       if (style === 'glow') return new THREE.MeshBasicMaterial({ color });
       const roughness = { eye: .18, skin: .38, brushed: .34, crystal: .30, leaf: .51, feather: .62, coat: .88 }[finish] ?? .71;
       const base = { color, roughness, metalness: finish === 'brushed' ? .42 : 0, flatShading: style === 'facet' };
@@ -77,10 +84,21 @@ function sculpt(scene) {
   }
 
   function mesh(parent, shape, color, position, scale, style, finish) {
-    const node = new THREE.Mesh(typeof shape === 'string' ? geometry(shape) : shape,
-      typeof color === 'string' ? material(color, style, style === 'eye' ? 'eye'
-        : finish ?? companionFinish ?? (typeof shape === 'string' ? worldFinishes[shape] : undefined) ?? 'grain') : color);
-    if (companionFinish && node.material.isMeshStandardMaterial) node.material.userData.habitatFinish ??= companionFinish;
+    const scope = petScope ? `:pet:${parent.id}` : '';
+    let surface = typeof color === 'string' ? material(color, style, style === 'eye' ? 'eye'
+      : finish ?? companionFinish ?? (typeof shape === 'string' ? worldFinishes[shape] : undefined) ?? 'grain', scope) : color;
+    if (scope && typeof color !== 'string' && surface.isMeshStandardMaterial) {
+      const shared = surface;
+      surface = custom(`${shared.uuid}${scope}`, () => shared.clone());
+    }
+    const node = new THREE.Mesh(typeof shape === 'string' ? geometry(shape) : shape, surface);
+    if (companionFinish && surface.isMeshStandardMaterial) {
+      surface.userData.habitatFinish ??= companionFinish;
+      if (scope && !surface.userData.petBody) {
+        surface.userData.petBody = true;
+        petFrames.push({ material: surface, frame: parent });
+      }
+    }
     node.position.set(...position);
     node.scale.set(...scale);
     parent.add(node);
@@ -148,11 +166,19 @@ function sculpt(scene) {
     for (const item of [...resources, ...shapes.values(), ...materials.values()]) item.dispose();
   }
 
-  return { geometry, custom, mesh, group, radial, batch, track, dispose,
+  return { geometry, custom, mesh, group, radial, batch, track, dispose, petFrames,
     companion(species) {
       companionFinish = petFinishes[species] ?? 'brushed';
+      petScope = true;
       try { return makeCompanion(this, scene, species); }
-      finally { companionFinish = undefined; }
+      finally { companionFinish = undefined; petScope = false; }
+    },
+    // Small animals get a creature's surface (feathers, fur, skin, metal) rather than the scenery's.
+    creature(finish, build) {
+      const previous = companionFinish;
+      companionFinish = finish;
+      try { return build(); }
+      finally { companionFinish = previous; }
     },
     link: (parent, shape, color, from, to, width) => connect({ mesh }, parent, shape, color, from, to, width) };
 }
@@ -258,7 +284,8 @@ function footprints(root) {
     if (box.isEmpty() || box.max.y < .14 || box.min.y > 1.25 || box.max.y - Math.max(0, box.min.y) < .08) return;
     const width = box.max.x - box.min.x, depth = box.max.z - box.min.z;
     if (Math.max(width, depth) < .06 || width * depth > 5) return;
-    result.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, maxY: box.max.y });
+    result.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, maxY: box.max.y,
+      wood: ['wood', 'planks'].includes(node.material?.userData?.habitatFinish) });
   });
   return result;
 }
@@ -370,10 +397,14 @@ function terrain(model, scene, id, theme, random, layout) {
   model.batch(island);
   island.updateWorldMatrix(true, true);
   freezeIslandTransforms(island);
+  // Tree crowns sway by an accumulated phase, so a change of wind changes the pace without a jump.
+  let swayPhase = 0, swayTime;
   return { rings, shadow, detail, obstacles, animate(time, wind, landmarkPulse) {
-    animateDetails(time, landmarkPulse);
+    animateDetails(time, landmarkPulse, wind);
+    swayPhase += Math.min(.1, Math.max(0, time - (swayTime ?? time))) * (1.16 + wind * .96);
+    swayTime = time;
     for (const [index, crown] of trees.entries()) {
-      crown.rotation.z = Math.sin(time * (1.16 + wind * .96) + index * .73) * (.027 + wind * .086) + wind * .065;
+      crown.rotation.z = Math.sin(swayPhase + index * .73) * (.027 + wind * .086) + wind * .065;
     }
   } };
 }
@@ -434,6 +465,10 @@ export function createPetScene(canvas) {
   let pixelRatio = 1;
 
   function setWorld(settings, retainReaction = false) {
+    // A rebuild of the same pet and habitat (a change of window shape) keeps the pet where it was and
+    // the scene's clock running, so nothing jumps back to the start.
+    const same = retainReaction && currentSettings?.habitat === settings.habitat && currentSettings?.species === settings.species;
+    const keep = same ? interaction?.state?.() : undefined;
     currentSettings = settings;
     model?.dispose();
     textured = false;
@@ -460,9 +495,10 @@ export function createPetScene(canvas) {
     pet = model.companion(settings.species);
     propLayer = model.group(scene);
     props = makeReactions(model, propLayer, theme);
-    interaction = makeWorldInteraction(model, scene, settings.habitat, theme, layout);
+    interaction = makeWorldInteraction(model, scene, settings.habitat, theme, layout, Math.random, keep, { species: settings.species });
     interaction.setObstacles(ground.obstacles);
-    wildlife = makeWildlife(model, scene, settings.habitat, theme, layout, interaction.features);
+    wildlife = makeWildlife(model, scene, settings.habitat, theme, layout, interaction.features, Math.random,
+      { obstacles: ground.obstacles });
     paintWeather = makePetWeather(model, scene, random, layout);
     traces = makeTraces(model, scene, settings.habitat, settings.species);
     // Ambient occlusion from the scenery's footprints, the care stations and the landmark.
@@ -494,7 +530,7 @@ export function createPetScene(canvas) {
     applyRendering();
     if (!retainReaction) previousReaction = undefined;
     previousTime = undefined;
-    ambientTime = 0;
+    if (!keep) ambientTime = 0;
   }
 
   function renderingOf(settings = {}) {
@@ -565,7 +601,8 @@ export function createPetScene(canvas) {
     if (!scene) return;
     if (motion && previousTime !== undefined) ambientTime += Math.min(.08, Math.max(0, seconds - previousTime));
     previousTime = seconds;
-    const time = motion ? ambientTime : 0;
+    // Time stands still with motion off, so turning it off or on never snaps the scene back to its start.
+    const time = ambientTime;
     camera.position.set((tall ? 2.55 : 2.40) + Math.sin(time * .23) * .31, 4.07 + Math.sin(time * .29) * .11, 9.6);
     camera.lookAt(0, .79, 0);
     const pixelsPerUnit = canvas.height / visibleHeight;
@@ -612,8 +649,10 @@ export function createPetScene(canvas) {
     lastFlash = flash;
     if (reaction && reaction !== previousReaction) interaction.react(reaction, time, motion, needs);
     previousReaction = reaction;
+    const particles = HABITAT_PARTICLES[currentSettings.habitat];
     const context = {
       wet: wetLevel > .3, night, air: true,
+      drizzle: particles === 'rain', flurry: particles === 'snow', sandy: particles === 'sand',
       cold: (weather.cold ?? 0) > .3 || (currentSettings.habitat === 'aurora' && night),
       sunny: phase === 'day' && cloud < .35 && wetLevel < .1,
     };
@@ -622,6 +661,7 @@ export function createPetScene(canvas) {
     const { clip, age, action } = movement;
     poseCompanion(pet, time, motion, clip, age, movement, needs, emotion);
     pet.root.updateMatrixWorld(true);
+    surfaces.setPet?.(model.petFrames, PET_LIVERIES[currentSettings.species] ?? 0);
     // The pet's body and head and the critters shade what lies under and beside them.
     placeSphere(surfaces.spheres[0], occluders.body);
     headPoints(pet, occluders, points);
@@ -631,7 +671,7 @@ export function createPetScene(canvas) {
       if (critter) surfaces.spheres[index].set(critter.center.x, critter.center.y, critter.center.z, critter.radius);
       else surfaces.spheres[index].set(0, 0, 0, 0);
     }
-    traces.update(time, motion, pet, movement, camera);
+    traces.update(time, motion, pet, movement, camera, wildlife.critters);
     // A real shadow and the occlusion already ground the pet; the painted contact shadow only completes them.
     const contactShade = (rendering.shadows ? .45 : 1) * (rendering.occlusion ? .72 : 1);
     ground.shadow.material.opacity = (.77 - (pet.root.position.y - movement.elevation) * .62) * contactShade;
@@ -649,7 +689,7 @@ export function createPetScene(canvas) {
     });
     ground.animate(time, wind, movement.landmarkPulse);
     Object.assign(landing, { x: points.top.x, y: points.top.y, z: points.top.z, facing: pet.root.rotation.y });
-    wildlife.paint(time, motion, movement, landing);
+    wildlife.paint(time, motion, movement, landing, { ...context, wind });
     atmosphere.paint(time, camera, pixelsPerUnit, movement.skyPulse, climate, cloud);
     propLayer.position.set(movement.x - .25, 0, movement.z - .57);
     const bowl = movement.foodBowl;
@@ -679,5 +719,10 @@ export function createPetScene(canvas) {
     if (currentSettings) currentSettings = { ...currentSettings, glow: enabled };
   }
 
-  return { setWorld, setTextures, setGlow, setRendering, resize, draw, pause, pick, walk, skyLabel: () => atmosphere.label };
+  // For previews and diagnostics: the pet starts the given activity (a swim, a slide, the scenery).
+  function perform(choice) {
+    interaction.perform(choice, ambientTime, undefined, wildlife, {});
+  }
+
+  return { setWorld, setTextures, setGlow, setRendering, resize, draw, pause, pick, walk, perform, skyLabel: () => atmosphere.label };
 }

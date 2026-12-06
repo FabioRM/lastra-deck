@@ -161,3 +161,33 @@ test('the Minimal and Contrast themes save like any theme and keep the deck plai
   applyAppearance(root, { theme: 'ocean' });
   assert.deepEqual([root.dataset.plainLook, root.dataset.highContrast], ['false', 'false']);
 });
+
+test('CPU and GPU can lead with their temperature, from the tray menu or saved settings', () => {
+  const { validAppearanceSetting, normalizeAppearance } = require('../src/shared/appearance');
+  assert.equal(validAppearanceSetting('cpuMain', 'temperature'), true);
+  assert.equal(validAppearanceSetting('gpuMain', 'load'), true);
+  assert.equal(validAppearanceSetting('ramMain', 'temperature'), false);
+  assert.equal(validAppearanceSetting('cpuMain', 'gauge'), false);
+  assert.deepEqual([DEFAULT_APPEARANCE.cpuMain, DEFAULT_APPEARANCE.gpuMain], ['load', 'load']);
+  assert.equal(normalizeAppearance({ cpuMain: 'temperature', gpuMain: 'fan' }).gpuMain, 'load');
+
+  const changes = [];
+  const menu = appearanceMenu({ ...DEFAULT_APPEARANCE, gpuMain: 'temperature' }, (setting, value) => changes.push([setting, value]));
+  const [cpu, ram, gpu] = menu.find(({ label }) => label === 'PC telemetry').submenu;
+  const labels = ({ submenu }) => submenu.map(({ label, type, checked }) => type === 'separator' ? '|' : `${label}${checked ? '*' : ''}`);
+  assert.deepEqual(labels(cpu), ['Number*', 'Gauge', '|', 'Load*', 'Temperature']);
+  assert.deepEqual(labels(ram), ['Number*', 'Gauge']);
+  assert.deepEqual(labels(gpu), ['Number*', 'Gauge', '|', 'Load', 'Temperature*']);
+  cpu.submenu[4].click();
+  assert.deepEqual(changes, [['cpuMain', 'temperature']]);
+});
+
+test('telemetry levels turn elevated and high at fixed load and temperature limits', () => {
+  const { telemetryLevel } = require('../src/shared/appearance');
+  assert.deepEqual([0, 59, 60, 84, 85, 100].map((value) => telemetryLevel('load', value)),
+    ['normal', 'normal', 'elevated', 'elevated', 'high', 'high']);
+  assert.deepEqual([45, 69, 70, 84, 85, 105].map((value) => telemetryLevel('temperature', value)),
+    ['normal', 'normal', 'elevated', 'elevated', 'high', 'high']);
+  assert.equal(telemetryLevel('temperature', Number.NaN), '');
+  assert.equal(telemetryLevel('fan', 50), '');
+});

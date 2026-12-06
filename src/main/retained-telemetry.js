@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { writeAtomic } = require('./write-atomic');
+const { readingClock } = require('../renderer/reading-time');
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -84,14 +85,18 @@ class RetainedTelemetry {
   }
 
   record(sample) {
-    const { sampledAt: now, hardwareAt, hardwareStaleMs } = sample;
+    const now = sample.sampledAt;
     if (!this.hours || !Number.isSafeInteger(now) || now < 0) return;
     this.prune(now);
     for (const metric of METRICS) {
-      const at = metric === 'cpu' || metric === 'ram' ? now : hardwareAt;
+      const system = metric === 'cpu' || metric === 'ram';
+      const clock = readingClock(sample, metric);
+      const at = system ? now : clock.at;
+      // A hardware sample without a stale window is not retained.
+      const staleMs = sample.metricSources?.[metric] ? clock.maxAge : sample.hardwareStaleMs;
       const value = sample[metric];
       if (!Number.isSafeInteger(at) || at < 0 || at > now || !readValue(metric, value)
-          || (at !== now && (!Number.isFinite(hardwareStaleMs) || now - at >= hardwareStaleMs))) continue;
+          || (at !== now && (!Number.isFinite(staleMs) || now - at >= staleMs))) continue;
       const entries = this.data[metric];
       const last = entries.at(-1);
       if (last && at <= last[3]) continue;

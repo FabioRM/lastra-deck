@@ -73,7 +73,8 @@ test('diagnostics describe the touch target, audio state and aggregate service h
     pushToTalk: 'fault',
   });
   assert.deepEqual(report.integrations.hardwareMonitor, { source: 'managed', ageSeconds: 2,
-    available: { cpu: true, ram: true, gpu: false, cpuTemperature: true, gpuTemperature: false } });
+    available: { cpu: true, ram: true, gpu: false, cpuTemperature: true, gpuTemperature: false },
+    cpuTemperatureSource: 'hardware-monitor' });
   assert.deepEqual(report.integrations.serviceHealth, {
     status: 'ready', configurationError: true, checks: { waiting: 0, up: 1, retrying: 0, down: 2, unknown: 1 },
   });

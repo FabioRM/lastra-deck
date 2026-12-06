@@ -21,7 +21,7 @@ class SensorWidgetSamples {
 
   readings() {
     const { sample, details } = this.readCached() ?? {};
-    if (!Number.isFinite(sample?.hardwareAt)) return { entries: [], now: sample?.sampledAt };
+    if (!Number.isFinite(sample?.hardwareAt) && !details?.length) return { entries: [], now: sample?.sampledAt };
     const { entries } = hardwareReadings(sample, details);
     return { entries, now: sample.sampledAt };
   }

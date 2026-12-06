@@ -149,6 +149,7 @@ export function makeDecorations(scene, resources, uniforms, floorAt, width, deco
 
   for (const item of decorations) {
     const group=new THREE.Group();
+    group.userData.decoration=item.type;
     positionDecoration(group,item,floorAt,width);
     scene.add(group);
     nodes.push(group);

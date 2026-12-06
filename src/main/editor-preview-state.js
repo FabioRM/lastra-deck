@@ -23,7 +23,7 @@ function previewSensors(value, history) {
     [key, history[key].slice(-60).filter((sample) => Array.isArray(sample) && sample.length === 2
       && Number.isFinite(sample[0]) && (sample[1] === null || Number.isFinite(sample[1])))]));
   return { ...readings, history: series, sampledAt: value?.sampledAt, hardwareAt: value?.hardwareAt,
-    hardwareStaleMs: value?.hardwareStaleMs, hardwareSource: value?.hardwareSource };
+    hardwareStaleMs: value?.hardwareStaleMs, hardwareSource: value?.hardwareSource, metricSources: value?.metricSources };
 }
 
 function previewStats(snapshot) {
