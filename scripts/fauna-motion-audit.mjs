@@ -56,7 +56,7 @@ export function auditHabitat(habitat, seed, smart) {
     foodRandom: section ? seededRandom(seed ^ 19187) : null, random: seededRandom(seed ^ 82717), quality: 'eco',
     channelZ: habitatChannelZ, waterLevel: HABITAT_WATER_LEVEL });
   const tracks = new Map();
-  const ndc = new THREE.Vector3();
+  const ndc = new THREE.Vector3(), attitude = new THREE.Quaternion(), euler = new THREE.Euler();
   let time = 0;
   for (let index = 0; time < seconds; index++) {
     const delta = frameDelta(index);
@@ -83,11 +83,24 @@ export function auditHabitat(habitat, seed, smart) {
           console.log(`${actor.info.id} t=${time.toFixed(2)} stall=${track.stall.toFixed(2)} v=${actor.velocity.toFixed(3)} rest=${actor.rest.toFixed(2)}`
             + ` goal=${Math.hypot(actor.goalX - actor.x, actor.goalZ - actor.z).toFixed(2)} man=${actor.maneuver} jump=${actor.jumpPhase?.toFixed?.(2)}`
             + ` wait=${actor.jumpWait?.toFixed?.(2)} turn=${actor.turnRate.toFixed(2)} stuck=${actor.stuck?.toFixed?.(2)} touch=${actor.touchX}`
+            + ` climb=${actor.climbTarget ? actor.climbTarget.stage : '-'} allowed=${actor.lastAllowed}`
             + ` edge=${(Math.abs(actor.x)/visibleWidth(actor.z)).toFixed(4)} x=${actor.x.toFixed(2)} z=${actor.z.toFixed(2)} ndc=${ndc.x.toFixed(2)} sup=${actor.onSupport} intent=${actor.intent} graze=${actor.grazingUntil} plan=${actor.planIn?.toFixed?.(2)} course=${actor.hasCourse}`);
         }
         track.longestStall = Math.max(track.longestStall, track.stall);
+        if (options.trace === actor.info.id && (step > .2 || options.from && time > Number(options.from) && time < Number(options.from) + .5)) {
+          console.log(`${actor.info.id} t=${time.toFixed(2)} JUMP=${step.toFixed(3)} from=${track.position.toArray().map((v) => v.toFixed(2))} to=${position.toArray().map((v) => v.toFixed(2))}`
+            + ` state=${fauna.stateOf?.(actor)} intent=${actor.intent} sup=${actor.onSupport} glass=${actor.glass?.stage} climb=${actor.climbTarget?.stage} offset=${actor.climbOffset?.toFixed?.(2)} base=${actor.base.toFixed(2)} y=${actor.y.toFixed(2)} bridge=${actor.bridge ? JSON.stringify({u:actor.bridge.u, t:actor.bridge.time ?? actor.bridge.duration}) : "-"} supLen=${actor.support?.length?.toFixed?.(2)} supT=${actor.supportT?.toFixed?.(3)} v=${actor.velocity.toFixed(3)}`);
+        }
         track.step = Math.max(track.step, step);
-        const turn = Math.abs(Math.atan2(Math.sin(actor.heading - track.heading), Math.cos(actor.heading - track.heading)));
+        // The turn of the whole attitude, so the same attitude written another way (a gecko stepping off
+        // the glass) is no turn at all.
+        attitude.setFromEuler(euler.set(actor.roll, actor.heading, actor.pitch, 'YXZ'));
+        const turn = attitude.angleTo(track.attitude);
+        if (options.trace === actor.info.id && turn > .2) {
+          console.log(`${actor.info.id} t=${time.toFixed(2)} turn=${turn.toFixed(3)} heading=${actor.oldYaw.toFixed(2)}>${actor.heading.toFixed(2)}`
+            + ` pitch=${actor.oldPitch.toFixed(2)}>${actor.pitch.toFixed(2)} roll=${actor.oldRoll.toFixed(2)}>${actor.roll.toFixed(2)}`
+            + ` state=${fauna.stateOf?.(actor)} intent=${actor.intent} hop=${actor.rockHop ? 'rock' : ''} jump=${actor.jumpPhase?.toFixed?.(2)} sup=${actor.onSupport}`);
+        }
         track.turn = Math.max(track.turn, turn);
         const atSide = Math.abs(ndc.x) > .92;
         track.pinned = atSide && (pixels / delta < 8 || step / delta < .08) && !declared ? track.pinned + delta : 0;
@@ -95,7 +108,7 @@ export function auditHabitat(habitat, seed, smart) {
       }
       track.position = position.clone();
       track.screen = screen;
-      track.heading = actor.heading;
+      track.attitude = (track.attitude ?? new THREE.Quaternion()).setFromEuler(euler.set(actor.roll, actor.heading, actor.pitch, 'YXZ'));
       tracks.set(actor, track);
     }
   }

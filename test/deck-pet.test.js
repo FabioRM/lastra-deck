@@ -375,3 +375,70 @@ test('the pet reaches the back of the island, passes under an arch and never wal
   assert.ok(path.every((p) => Math.hypot(p.x + 2, p.z - .2) > .9 + .15), 'it never crosses the ring');
   assert.ok(path.some((p) => Math.hypot(p.x + 2, p.z - .2) < 1.6), 'and stops close to it');
 });
+
+// The pet does the same at 30 and at 60 frames a second: the same walks, ideas and clips at the same
+// moments, along the same path.
+test('the pet moves the same at 30 and at 60 frames a second', async () => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { makeWorldInteraction } = await import('../src/renderer/deck-pet-interaction.mjs');
+  const { WORLDS } = await import('../src/renderer/deck-pet-worlds.mjs');
+  const run = (fps) => {
+    const group = (parent, x = 0, y = 0, z = 0) => { const child = new THREE.Object3D(); child.position.set(x, y, z); parent.add(child); return child; };
+    const model = { track: (m) => m, radial: () => ({ opacity: 0 }), group,
+      mesh(parent, shape, material, position, scale) { const child = group(parent, ...position); child.material = material; child.scale.set(...scale); return child; } };
+    const camera = new THREE.OrthographicCamera(-5, 5, 3, -3, .1, 40);
+    const sky = { bounds: new THREE.Sphere(new THREE.Vector3(0, 12, 0), .25) };
+    const wildlife = { pick: () => null, contact: () => -1, nearby: () => undefined, perched: () => undefined };
+    const needs = { energy: 90 };
+    let seed = 7;
+    const random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    const world = makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, { rx: 4.22, rz: 2.05, scenery: 1.30 }, random);
+    world.update(1, true, false, needs, camera, sky, wildlife);
+    world.walk({ x: 2.5, z: .6 }, 1, true, { needs });
+    const path = [];
+    for (let frame = 1; frame <= 40 * fps; frame++) {
+      const movement = world.update(1 + frame / fps, true, false, needs, camera, sky, wildlife);
+      if (frame % (fps / 30) === 0) path.push([movement.x, movement.z, movement.turn]);
+    }
+    return path;
+  };
+  const slow = run(30), fast = run(60);
+  let worst = 0;
+  slow.forEach((point, index) => { worst = Math.max(worst, Math.hypot(point[0] - fast[index][0], point[1] - fast[index][1]), Math.abs(point[2] - fast[index][2])); });
+  assert.ok(worst < 1e-6, `the paths part by ${worst.toFixed(5)}`);
+});
+
+// Over a long run full of interruptions (new destinations mid-walk, startles, its own ideas) the pet's
+// position and heading change by a bounded amount from one frame to the next, at 30 and at 60 fps.
+test('the pet never jumps or snaps round between frames, whatever interrupts it', async () => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { makeWorldInteraction } = await import('../src/renderer/deck-pet-interaction.mjs');
+  const { WORLDS } = await import('../src/renderer/deck-pet-worlds.mjs');
+  for (const fps of [30, 60]) {
+    const group = (parent, x = 0, y = 0, z = 0) => { const child = new THREE.Object3D(); child.position.set(x, y, z); parent.add(child); return child; };
+    const model = { track: (m) => m, radial: () => ({ opacity: 0 }), group,
+      mesh(parent, shape, material, position, scale) { const child = group(parent, ...position); child.material = material; child.scale.set(...scale); return child; } };
+    const camera = new THREE.OrthographicCamera(-5, 5, 3, -3, .1, 40);
+    const sky = { bounds: new THREE.Sphere(new THREE.Vector3(0, 12, 0), .25) };
+    const wildlife = { pick: () => null, contact: () => -1, nearby: () => undefined, perched: () => undefined };
+    const needs = { energy: 90 };
+    let seed = 3;
+    const random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    const world = makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, { rx: 4.22, rz: 2.05, scenery: 1.30 }, random);
+    let previous = world.update(1, true, false, needs, camera, sky, wildlife), step = 0, turn = 0;
+    for (let frame = 1; frame <= 90 * fps; frame++) {
+      const time = 1 + frame / fps;
+      // Every 1.3 s something new: a destination somewhere on the island, or a startle.
+      if (frame % Math.round(1.3 * fps) === 0) {
+        if (frame % (4 * Math.round(1.3 * fps)) === 0) world.startle(time);
+        else world.walk({ x: (random() * 2 - 1) * 3.2, z: .2 + random() * 1.4 }, time, true, { needs });
+      }
+      const movement = world.update(time, true, false, needs, camera, sky, wildlife);
+      step = Math.max(step, Math.hypot(movement.x - previous.x, movement.z - previous.z) * fps);
+      turn = Math.max(turn, Math.abs(Math.atan2(Math.sin(movement.turn - previous.turn), Math.cos(movement.turn - previous.turn))) * fps);
+      previous = movement;
+    }
+    assert.ok(step < 3.2, `at ${fps} fps the pet never moves faster than it runs (${step.toFixed(2)} m/s)`);
+    assert.ok(turn < 6, `at ${fps} fps the pet never turns faster than its limit (${turn.toFixed(2)} rad/s)`);
+  }
+});

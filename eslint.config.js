@@ -46,7 +46,7 @@ module.exports = [
   },
   {
     // Node scripts written as ES modules.
-    files: ['scripts/fauna-motion-audit.mjs'],
+    files: ['scripts/fauna-motion-audit.mjs', 'scripts/scenery-anchoring-audit.mjs'],
     languageOptions: { sourceType: 'module', globals: globals.node },
   },
   {

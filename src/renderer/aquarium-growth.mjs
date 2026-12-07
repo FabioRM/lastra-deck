@@ -1,5 +1,5 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
-import { placeInstances, placeMesh, waterLit } from './aquarium-materials.mjs';
+import { placeInstances, placeMesh, seededRandom, waterLit } from './aquarium-materials.mjs';
 import { HABITAT_LIGHT } from './aquarium-habitat-light.mjs';
 
 const ALGAE_COLOURS = {
@@ -91,6 +91,22 @@ export function makeSeaweed(scene,resources,uniforms,random,settings,banks,visib
     const tint=['#fff8e7','#c8cbb3','#d7ded0','#f2e6bc'][i%4];
     const group=batches.get(kind) ?? [];
     group.push({position,scale:[size*(.8+random()*.28),size,size],rotation:[0,random()*6.28,0],color:tint});
+    batches.set(kind,group);
+  }
+  // Set-back groups of the same algae stand among the far rocks, so the preset's growth carries on
+  // into the distance and the water's depth and colour take it over. They have their own draws, so
+  // the near planting stays where it was.
+  const far=seededRandom(((settings.seed ?? 1) ^ 52859) >>> 0);
+  for (let i=0;i<Math.round(amount*.35);i++) {
+    const z=-17.5-far()*13, x=(far()*2.2-1.1)*visibleWidth(z);
+    const kind=types[i%types.length], spread=1.1+far()*1.6;
+    const group=batches.get(kind) ?? [];
+    for (let j=0;j<5;j++) {
+      const a=j*2.39996+far(), r=Math.sqrt(j/5)*spread, px=x+Math.cos(a)*r, pz=z+Math.sin(a)*r*.7;
+      const size=(kind==='kelp' ? .55 : .85)+far()*(kind==='kelp' ? .6 : .55);
+      group.push({position:[px,floor(px,pz),pz],scale:[size*(.8+far()*.28),size,size],rotation:[0,far()*6.28,0],
+        color:['#fff8e7','#c8cbb3','#d7ded0','#f2e6bc'][(i+j)%4]});
+    }
     batches.set(kind,group);
   }
   for (const [kind,group] of batches) {

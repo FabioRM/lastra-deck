@@ -46,7 +46,12 @@ export function furnitureSupports(nodes,visibleWidth,floorAt) {
 }
 
 const climbers=new Set(['dayGecko','crestedGecko','leafGecko','electricGecko','greenAnole','treeSnail',
-  'treeBoa','greenPython','tokay','greenIguana','eyelashViper','pinkToe','leafInsect','twigInsect']);
+  'treeBoa','greenPython','tokay','greenIguana','eyelashViper','pinkToe','leafInsect','twigInsect',
+  // The bark scorpion is the one scorpion that climbs, up the mesquite and the cork tube.
+  'barkScorpion',
+  // In the vivarium the milk and red-eyed tree frogs, the emerald swift, the bumblebee millipede and
+  // both snails climb the moss log, the cork tower, the liana bridge, the roots and the cave.
+  'milkFrog','redEye','emeraldSwift','bumbleMillipede','cubanSnail','forestSnail']);
 
 // Whether an animal sits on supports at all: perching birds, rock-sitting reptiles and frogs, climbers.
 export function usesSupports(actor,habitat) {

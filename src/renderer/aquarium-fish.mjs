@@ -490,8 +490,10 @@ export function makeFish(scene, resources, uniforms, settings, random, width, la
       mesh.userData.swimStroke=stroke;
       const glowColor=[2,12,17,19].includes(species.pattern)?'#fd79bf':[0,8,9,21].includes(species.pattern)?'#53ebba':
         [5,7,11,13].includes(species.pattern)?'#679fff':'#52d4ed';
+      // A glowing fish lights the sand, rock and coral it swims over within about two body lengths
+      // of the bottom, fading with distance and adding to the colour the colonies already cast.
       options?.emitters?.push({position:mesh.position,color:new THREE.Color(glowColor),
-        radius:2.1*species.size,power:1.75*species.size,visible:()=>mesh.visible});
+        radius:4.2*species.size,power:3.2*species.size,visible:()=>mesh.visible});
       return mesh;
     });
     movement.add(id,species,meshes,random,swimClearance(clearanceGeometry(species,geometry)));

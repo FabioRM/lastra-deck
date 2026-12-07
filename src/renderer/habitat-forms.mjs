@@ -63,7 +63,7 @@ function surface(resources, style, uniforms,textures) {
   const leaf=style==='leaf';
   let photo;
   const material=resources.keep(new THREE.MeshStandardMaterial({
-    color:0xffffff,roughness:({gem:.23,obsidian:.18,leaf:.43,cactus:.53,wood:.86,bed:.96})[style] ?? .88,
+    color:0xffffff,roughness:({gem:.23,obsidian:.18,leaf:.43,cactus:.40,wood:.86,bed:.96})[style] ?? .88,
     metalness:style==='gem' ? .08 : 0,flatShading:style==='gem',
     side:leaf || style==='wood' || style==='sprig' || style==='bract' || style==='moss' ? THREE.DoubleSide : THREE.FrontSide,vertexColors:leaf || style==='moss' || style==='lining',
   }));
@@ -77,13 +77,36 @@ function surface(resources, style, uniforms,textures) {
   };
   material.userData.setSurfaceMaps(textures);
   material.defaultAttributeValues={habitatStem:[0,0,0,0]};
-  material.customProgramCacheKey=()=> 'landscape-'+style+(uniforms.habitatMoss?'/paludarium':'')+(photo?'/surface':'');
+  material.customProgramCacheKey=()=> 'landscape-'+style+(uniforms.habitatMoss?'/paludarium':'')+(uniforms.habitatAlien?'/alien':'')+(photo?'/surface':'');
   material.onBeforeCompile=(shader)=>{
     Object.assign(shader.uniforms,uniforms);
     shader.uniforms.habitatNeon??={value:1}; shader.uniforms.habitatRealism??={value:0};
     shader.uniforms.habitatNeonA??={value:new THREE.Color('#2cff8c')}; shader.uniforms.habitatNeonB??={value:new THREE.Color('#2a9bff')};
     if(photo) shader.uniforms.landSurface={value:photo};
-    shader.vertexShader='attribute vec4 habitatStem; uniform vec4 habitatContacts[12]; varying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatTime,habitatWind;\n'+shader.vertexShader.replace(
+    // Rocks, trunks and furniture that shade the ground also shelter the plants around them from the wind.
+    const shelter=uniforms.habitatShadeMap ? `uniform sampler2D habitatShadeMap; uniform vec4 habitatShadeUV;
+      float habitatShelter(vec3 root) {
+        vec3 rootWorld=(modelMatrix*vec4(root,1.)).xyz;
+        return mix(.38,1.,texture2D(habitatShadeMap,rootWorld.xz*habitatShadeUV.xy+habitatShadeUV.zw).r);
+      }` : 'float habitatShelter(vec3 root) { return 1.; }';
+    shader.vertexShader='attribute vec4 habitatStem; uniform vec4 habitatContacts[12]; varying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatTime,habitatWind;\n'+shelter+'\n'+shader.vertexShader.replace(
+      '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+      #ifdef USE_INSTANCING
+      if(habitatStem.w>0.) {
+        // The gust that bends a plant (below) also tilts its surfaces, so the sheen of a leaf travels
+        // with the bend. A horizontal shift that grows with height tilts the normal by its slope.
+        vec4 rootedN=instanceMatrix*vec4(position,1.);
+        float h=clamp(rootedN.y-habitatStem.y,0.,4.);
+        float front=habitatTime*.84-dot(habitatStem.xz,vec2(.34,.21));
+        float gust=smoothstep(.03,.94,sin(front*.53)+.32*sin(front*.87+.7));
+        float strength=habitatStem.w*habitatWind*habitatShelter(habitatStem.xyz);
+        float bend=h*h/(1.+h)*strength, rate=(h*h+2.*h)/((1.+h)*(1.+h))*strength;
+        float wave=.70+.30*sin(front-h*.65);
+        vec3 slope=vec3(.76,.0,.31)*gust*(rate*wave-bend*.195*cos(front-h*.65));
+        vec3 localSlope=inverse(mat3(instanceMatrix))*slope*length(instanceMatrix[1].xyz);
+        objectNormal.y-=localSlope.x*objectNormal.x+localSlope.z*objectNormal.z;
+      }
+      #endif`).replace(
       '#include <begin_vertex>', `#include <begin_vertex>
       vec4 rooted=vec4(position,1.);
       #ifdef USE_INSTANCING
@@ -97,7 +120,7 @@ function surface(resources, style, uniforms,textures) {
         float h=clamp(rooted.y-habitatStem.y,0.,4.);
         float front=habitatTime*.84-dot(habitatStem.xz,vec2(.34,.21));
         float gust=smoothstep(.03,.94,sin(front*.53)+.32*sin(front*.87+.7));
-        float bend=h*h/(1.+h)*habitatStem.w*habitatWind;
+        float bend=h*h/(1.+h)*habitatStem.w*habitatWind*habitatShelter(habitatStem.xyz);
         vec3 drift=vec3(.76,.0,.31)*bend*gust*(.70+.30*sin(front-h*.65));
         vec3 rootWorld=(modelMatrix*vec4(habitatStem.xyz,1.)).xyz;
         for(int i=0;i<12;i++) {
@@ -111,12 +134,44 @@ function surface(resources, style, uniforms,textures) {
           }
         }
         transformed+=inverse(mat3(instanceMatrix))*drift;
+      } else if(habitatStem.w<-1.5) {
+        // Furniture that answers a passing animal: a liana sags under its weight (-2), a fallen leaf
+        // lifts and drops back (-3), the outer fibres of a nest shiver (-4).
+        vec3 world=(modelMatrix*rooted).xyz;
+        vec3 push=vec3(0.);
+        for(int i=0;i<12;i++) {
+          float age=habitatTime-habitatContacts[i].w;
+          vec3 offset=world-habitatContacts[i].xyz;
+          float reach=length(offset.xz);
+          if(age<0. || age>2.4 || abs(offset.y)>.9) continue;
+          if(habitatStem.w>-2.5) push.y-=.085*exp(-age*1.6)*(1.-smoothstep(.12,1.1,reach))*(.6+.4*cos(age*7.));
+          else if(habitatStem.w>-3.5) push.y+=.07*max(0.,sin(age*8.))*exp(-age*3.2)*(1.-smoothstep(.05,.42,reach));
+          else push.xz+=offset.xz/max(.08,reach)*.035*sin(age*15.)*exp(-age*4.)*(1.-smoothstep(.1,.7,reach));
+        }
+        transformed+=inverse(mat3(instanceMatrix))*push;
       } else if(habitatStem.w<0.) {
         float waterPhase=habitatTime*.77+dot(rooted.xz,vec2(1.40,2.77));
-        transformed+=inverse(mat3(instanceMatrix))*vec3(.007*cos(waterPhase),.014*sin(waterPhase),0.);
+        vec3 bob=vec3(.007*cos(waterPhase),.014*sin(waterPhase),0.);
+        // Water in a pool or bowl ripples around an animal that wades or drinks at it.
+        vec3 world=(modelMatrix*rooted).xyz;
+        for(int i=0;i<12;i++) {
+          float age=habitatTime-habitatContacts[i].w;
+          float r=length(world.xz-habitatContacts[i].xz), rim=r-.9*age;
+          if(age>=0. && age<1.6 && abs(world.y-habitatContacts[i].y)<.7) bob.y+=.02*sin(16.*rim)*exp(-6.*rim*rim-2.2*age);
+        }
+        transformed+=inverse(mat3(instanceMatrix))*bob;
       }
       #endif
-      ${leaf || style==='sprig' ? 'transformed.x += .022*max(position.y,0.)*landUv.y*sin(habitatTime*1.6+landPoint.x*.52+landPoint.z*.21-landUv.y*.9);' : ''}`);
+      ${leaf || style==='sprig' ? 'transformed.x += .022*max(position.y,0.)*landUv.y*sin(habitatTime*1.6+landPoint.x*.52+landPoint.z*.21-landUv.y*.9);' : ''}
+      ${uniforms.habitatAlien && (style==='accent' || leaf) ? `
+      #ifdef USE_INSTANCING
+      vec3 seat=instanceMatrix[3].xyz;
+      ${style==='accent' ? `// The rims of pods and polyps contract and relax around their fixed base.
+      float squeeze=pow(max(0.,sin(habitatTime*1.05+seat.x*.73+seat.z*.41)),3.);
+      transformed.xz*=1.-.16*squeeze;` : `// Blades and fans open and close slowly about their hinge.
+      float opening=.5+.5*sin(habitatTime*.33+seat.x*.37+seat.z*.29);
+      transformed.x*=.80+.20*opening;`}
+      #endif` : ''}`);
     const detail = {
       lining:`vec2 wall=landPoint.xy;
         float fibres=landNoise(wall*vec2(4.,12.))+.38*landNoise(wall*29.);
@@ -150,6 +205,13 @@ function surface(resources, style, uniforms,textures) {
         diffuseColor.rgb*=.71+.30*landUv.y+.11*sin(landUv.x*26.+landUv.y*2.7);`,
       canopy:`float clump=landNoise(landPoint.xz*2.3+landPoint.y)+.38*landNoise(landPoint.xy*8.6);
         diffuseColor.rgb*=mix(vec3(.51,.68,.60),vec3(1.2,1.13,.91),smoothstep(.26,1.03,clump));`,
+    };
+    const relief={
+      bed:['float surfaceHeight=.55*landNoise(landPoint.xz*23.)+.45*landNoise(landPoint.xz*61.);','.020'],
+      stone:['float surfaceHeight=.45*landNoise(p*8.)+.35*landNoise(p*29.)+.10*strata;','.050'],
+      cactus:['float surfaceHeight=.5+.5*cos(a*12.)-.6*rim;','.030'],
+      wood:['float surfaceHeight=.6*bark+.4*landNoise(landPoint.xz*9.+landPoint.y*3.);','.040'],
+      moss:['float surfaceHeight=landNoise(landPoint.xz*34.+landPoint.y*9.);','.030'],
     };
     const texCoords=style==='bed' ? 'landPoint.xz*.75' : style==='wood' ? 'vec2(landUv.x*1.75,landUv.y*1.40+landPoint.y*.32)' :
       style==='leaf'||style==='cactus' ? 'landUv' : 'landPoint.xy*.53+landPoint.zy*vec2(.43,.11)';
@@ -189,10 +251,22 @@ function surface(resources, style, uniforms,textures) {
           ${style==='wood' && uniforms.habitatCanopy.value>=.6 ? `wet=max(wet,.72*smoothstep(.22,.85,landNoise(landPoint.xz*1.6+landPoint.y*.46))
             *(1.-.55*smoothstep(.15,4.,landPoint.y)));` : ''}
           roughnessFactor=mix(roughnessFactor,${mossy?'.36':'.24'},wet); diffuseColor.rgb*=1.-.24*wet;` : ''}
+        ${style==='stone' ? 'roughnessFactor*=.90+.16*landNoise(landPoint.xy*6.+landPoint.z*3.);' : ''}
+        ${style==='cactus' ? `float cuticle=.5+.5*cos(atan(landLocal.z,landLocal.x)*12.);
+          roughnessFactor=mix(roughnessFactor*1.25,roughnessFactor*.82,cuticle);` : ''}
         // Rain darkens every surface a little and leaves it glossy.
         roughnessFactor=mix(roughnessFactor,roughnessFactor*.42+.05,habitatRain*.85);
         diffuseColor.rgb*=1.-.16*habitatRain;`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        ${!photo && relief[style] ? `
+        // Without the photographic maps each surface keeps its own grain and profile: fine grains in the
+        // soil, weathered grain and strata in the rock, ribs and areoles on the waxy cactus.
+        ${relief[style][0]}
+        vec3 dpX=dFdx(-vViewPosition),dpY=dFdy(-vViewPosition);
+        vec3 reliefX=cross(dpY,normal),reliefY=cross(normal,dpX);
+        float determinant=dot(dpX,reliefX);
+        normal=normalize(normal*max(abs(determinant),.0000001)-sign(determinant)*
+          (dFdx(surfaceHeight)*reliefX+dFdy(surfaceHeight)*reliefY)*${relief[style][1]});` : ''}
         ${photo ? `vec3 dpX=dFdx(-vViewPosition),dpY=dFdy(-vViewPosition);
           vec3 reliefX=cross(dpY,normal),reliefY=cross(normal,dpX);
           float determinant=dot(dpX,reliefX);
@@ -202,6 +276,14 @@ function surface(resources, style, uniforms,textures) {
         ${receivesGlow ? `vec3 pool=texture2D(habitatLightMap,landPoint.xz*habitatLightUV.xy+habitatLightUV.zw).rgb;
           float height=max(0.,landPoint.y-.38);
           totalEmissiveRadiance+=pool*habitatGlow*(.025+.22*diffuseColor.rgb)*(1.+.8*habitatRealism)/(1.+height*height);` : ''}
+        ${uniforms.habitatAlien && style==='wood' ? `
+        // A signal climbs each stem and vine from its root, visible by day and brighter at night.
+        float climb=fract(landPoint.y*.55-habitatTime*.32+landNoise(landPoint.xz*.45)*2.7);
+        float signal=exp(-pow((climb-.5)*7.,2.));
+        totalEmissiveRadiance+=habitatNeonB*signal*(.05+.55*habitatGlow);` : ''}
+        ${uniforms.habitatAlien && style==='accent' ? `
+        // Pods and polyp rims glow with a slow pulse, each on its own beat.
+        totalEmissiveRadiance+=diffuseColor.rgb*(.04+.5*habitatGlow)*pow(.5+.5*sin(habitatTime*1.05+landPoint.x*.73+landPoint.z*.41),4.);` : ''}
         ${style==='accent'||style==='gem'||style==='bract' ? `float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),1.28);
           float fiber=pow(max(0.,cos(landLocal.y*33.+landLocal.x*9.+landLocal.z*4.)),13.);
           totalEmissiveRadiance+=diffuseColor.rgb*habitatGlow*(.17+.80*edge+.27*fiber)${style==='bract' ? '*(1.-.85*habitatRealism)' : ''};` : ''}
@@ -490,8 +572,9 @@ const plantFlexibility={saguaro:0,paddle:.018,barrel:0,stoneplant:0,agave:.047,s
   cane:.18,wildflower:.25,grass:.38,fern:.23,moss:.035,palm:.12,pitcher:.10,rosette:.12,
   bromeliad:.055,banana:.21,heliconia:.14,helix:.25,chimney:.055,orb:.14,lily:-1,lotus:.11};
 
-export function plantModel(b,{form,color,accent},rand) {
-  b.bend(plantFlexibility[form] ?? .16);
+export function plantModel(b,{id,form,color,accent},rand) {
+  const leaves=plantFlexibility[form] ?? .16;
+  b.bend(leaves);
   const angle=rand()*TAU;
   const bulb=(x,y,z,rx,ry,rz,tilt=0)=>b.piece('bulb','cactus',color,x,y,z,rx,ry,rz,0,angle,tilt);
   switch (form) {
@@ -526,11 +609,16 @@ export function plantModel(b,{form,color,accent},rand) {
       }
       break;
     case 'agave': case 'succulent': case 'yucca': case 'rosette': case 'bromeliad':
-      if (form==='yucca') b.line([0,0,0],[0,.58,0],.085,'#887255');
+      // Each part answers the wind in its own way: the yucca's woody trunk barely moves, the leaves bend
+      // from their base, the flower stalk of aloe and yucca sways more, and a bromeliad's central bract
+      // stays steady.
+      if (form==='yucca') { b.bend(.012); b.line([0,0,0],[0,.58,0],.085,'#887255'); b.bend(leaves); }
+      // Rosettes rise from the ground itself; only the yucca's crown sits on its short trunk.
       spray(b,form==='rosette' || form==='bromeliad' ? 'broad' : 'blade',color,form==='yucca' ? 20 : 13,
-        1,1.02,form==='yucca' ? .54 : .05,angle,form==='succulent' ? 1.85 : 1);
-      spray(b,'blade',form==='bromeliad' ? accent : color,8,.60,.40,form==='yucca' ? .54 : .05,angle+.35);
+        1,1.02,form==='yucca' ? .54 : -.012,angle,form==='succulent' ? 1.85 : 1);
+      spray(b,'blade',form==='bromeliad' ? accent : color,8,.60,.40,form==='yucca' ? .54 : -.012,angle+.35);
       if (form==='succulent' || form==='yucca' || form==='bromeliad') {
+        b.bend(form==='bromeliad' ? .03 : .19);
         b.line([0,.12,0],[.06,1.28,.04],.024,color);
         for(let i=0;i<6;i++) b.piece('oval','accent',accent,Math.cos(i*2.4)*.06,.92+i*.064,Math.sin(i*2.4)*.06,.067,.102,.049,0,angle,i%2 ? .4 : -.4);
       }
@@ -549,6 +637,7 @@ export function plantModel(b,{form,color,accent},rand) {
       spray(b,'fern',accent,5,.36,.83,.14);
       break;
     case 'aroid': case 'veined': case 'banana': case 'heliconia': case 'orchid':
+      if (form==='orchid') b.bend(.06);
       for(let i=0;i<(form==='banana' ? 7 : 6);i++){
         const a=i*2.4+angle,h=.33+.12*(i%4), x=Math.cos(a)*.30,z=Math.sin(a)*.30;
         const neck=[x*.34,h*.68,z*.34];
@@ -559,6 +648,7 @@ export function plantModel(b,{form,color,accent},rand) {
         b.piece(shape,'leaf',i%3===0 && form==='veined' ? accent : color,x,h,z,length,length,length,.63+.43*rand(),Math.PI/2-a,.29*(rand()-.5));
       }
       if (form==='heliconia' || form==='orchid') {
+        b.bend(form==='heliconia' ? .07 : .21);
         b.line([0,.16,0],[.13,1.50,.02],.032,color);
         for (let i=0;i<5;i++){
           if (form==='orchid') blossom(b,.13+.10*Math.sin(i),1+i*.11,.05,accent,.097);
@@ -583,7 +673,8 @@ export function plantModel(b,{form,color,accent},rand) {
       for(let i=0;i<6;i++){
         const a=i*2.4,r=.20*Math.sqrt(i),x=r*Math.cos(a),z=r*Math.sin(a),h=form==='lotus' ? .31+(i%3)*.10 : .023;
         if (form==='lotus') b.line([0,.02,0],[x,h,z],.016,color);
-        b.piece('oval','stone',color,x,h,z,.29,.020,.25,.07,a);
+        if (form==='lotus' && i%3===0) { b.bend(-1); b.piece('oval','stone',color,x,.012,z,.29,.020,.25,.02,a); b.bend(leaves); }
+        else b.piece('oval','stone',color,x,h,z,.29,.020,.25,.07,a);
       }
       blossom(b,.14,form==='lotus' ? .58 : .075,.10,accent,.123);
       break;
@@ -609,6 +700,7 @@ export function plantModel(b,{form,color,accent},rand) {
       break;
     case 'grass': case 'cattail': case 'iris': case 'papyrus': case 'cane': case 'wildflower':
       if(form!=='cane') spray(b,'blade',color,form==='grass' ? 15 : 9,.74,.67,.015,angle);
+      if (form==='cattail' || form==='papyrus' || form==='iris') b.bend(id==='ginger' ? leaves*.45 : leaves*1.4);
       for(let i=0;i<(form==='cane' ? 8 : 5);i++){
         const a=angle+i*2.4,x=Math.cos(a)*.36,z=Math.sin(a)*.36,h=.53+rand()*.63;
         b.line([x*.46,0,z*.46],[x,h,z],form==='cane' ? .035 : .017,color);
@@ -625,7 +717,7 @@ export function plantModel(b,{form,color,accent},rand) {
   }
 }
 
-export function objectModel(b,{form,color,accent},rand) {
+export function objectModel(b,{id,form,color,accent},rand) {
   const rock=(x,y,z,rx,ry,rz,tint=color,tilt=0)=>b.piece(Math.max(rx,ry,rz)<.43?'chip':'stone','stone',tint,x,y,z,rx,ry,rz,.05,rand()*.45,tilt);
   const ring=(x,y,z,r,rx,ry=0,tint=accent,style='wood')=>b.piece('hoop',style,tint,x,y,z,r,r,r,rx,ry);
   switch (form) {
@@ -669,6 +761,14 @@ export function objectModel(b,{form,color,accent},rand) {
           const a=i*2.4,r=.31*Math.sqrt(i),s=i===0 ? .98 : .22+rand()*.37;
           rock(Math.cos(a)*r,s*.26,Math.sin(a)*r,s,s*.66,s*.85,i%3 ? color:accent);
         }
+        if(id==='fernRock'){
+          b.bend(.2);
+          for(let i=0;i<7;i++){
+            const a=i*2.4+.3,r=.18+.09*(i%3);
+            b.piece('fern','leaf',i%3 ? '#5d8b3e' : '#7aa24c',Math.cos(a)*r,.42+.06*(i%2),Math.sin(a)*r,.62,.66,.62,.62+.18*(i%2),a);
+          }
+          b.bend(0);
+        }
         if(form==='crystals' || form==='geode'){
           for(let i=0;i<10;i++){
             const a=i*2.4,r=.13*Math.sqrt(i),h=.39+rand()*(form==='geode'?.42:1.04);
@@ -688,7 +788,9 @@ export function objectModel(b,{form,color,accent},rand) {
         }else if(form==='snag'){
           const h=.36+rand()*1.28, end=[dx*r,h+.45,dz*r];
           b.line([0,h,0],end,.075,color);
+          b.bend(.22);
           b.line(end,[dx*r*1.36,h+.75+rand()*.24,dz*r*1.18],.040,accent);
+          b.bend(0);
         }else{
           const height=form==='stilt' ? .84+rand()*.58:.42+rand()*.36;
           const knee=[dx*r*.65,height*.42,dz*r*.69], base=[dx*r,-.035,dz*r];
@@ -699,7 +801,9 @@ export function objectModel(b,{form,color,accent},rand) {
       }
       if(form==='stump') {
         b.piece('oval','wood',accent,.08,tall,-.07,.23,.034,.25);
+        b.bend(.2);
         for(let i=0;i<4;i++)b.piece('fern','leaf',accent,.08,tall,-.07,.50,.53,.52,.71,i*1.57);
+        b.bend(0);
       }
       break;
     }
@@ -710,6 +814,12 @@ export function objectModel(b,{form,color,accent},rand) {
         for (const [x,y,z] of [x1,x2]) ring(x,y,z,.35,.02,Math.PI*.44,accent);
         b.line([.09,.53,.01],[.60,.91,-.21],.13,color);
         b.line([.57,.9,-.21],[.62,1.10,-.31],.067,accent);
+        if(id==='mossLog'){
+          for(let i=0;i<6;i++) b.piece('crown','stone',i%2 ? '#5b7f32' : '#76963c',-.85+i*.34,.72+.02*i,(rand()-.5)*.2,.26,.12,.24);
+          b.bend(.2);
+          for(let i=0;i<5;i++) b.piece('fern','leaf','#6a9644',-.7+i*.36,.74,(rand()-.5)*.16,.42,.46,.42,.66,i*2.4);
+          b.bend(0);
+        }
       }else if(form==='lattice'){
         for(let i=0;i<9;i++){
           const a=i*TAU/9,y=.35+Math.cos(a)*.28,z=Math.sin(a)*.28;
@@ -718,10 +828,11 @@ export function objectModel(b,{form,color,accent},rand) {
         for(let i=0;i<6;i++)ring(-1+i*.40,.35+i*.042,0,.28,0,Math.PI/2,accent);
       }else if(form==='dam'){
         for(let i=0;i<14;i++){
-          const z=(rand()-.5)*.8,h=.1+(i%3)*.10;
+          const z=(rand()-.5)*.8,h=.055+(i%3)*.11;
           b.line([-1.38+rand()*.36,h,z],[.9+rand()*.55,h+.14,z+(rand()-.5)*1.2],.067,i%4 ? color : accent);
         }
       }else{
+        b.bend(-2);
         for(const z of [-.22,.22]) {
           const points=[[-1.60,0,z],[-.90,.57,z],[.05,.68,z],[.97,.56,z],[1.55,.02,z]];
           for(let i=1;i<points.length;i++)b.line(points[i-1],points[i],.13,color);
@@ -739,18 +850,21 @@ export function objectModel(b,{form,color,accent},rand) {
       }else{
         const jar=form==='jar';
         b.piece('cup','stone',color,0,0,0,jar ? .84:1.40,jar ? 1.75:.69,jar ? .84:1.20);
+        b.bend(-1);
         b.piece('oval','gem',accent,0,jar ? .78 : .255,0,jar ? .46:.83,.015,jar ? .46:.72);
+        b.bend(0);
         if(jar) for(const side of [-1,1]) b.piece('hoop','stone',color,side*.54,.64,0,.17,.24,.13);
       }
       break;
     case 'ribs': case 'nest': case 'pods': case 'litter': case 'fungi':
       if(form==='ribs'){
-        b.line([-1.22,.20,0],[1.16,.41,0],.09,accent);
+        // The spine lies half sunk in the ground and each rib arches over to end buried in it.
+        b.line([-1.22,.05,0],[1.16,.24,0],.09,accent);
         for(let i=0;i<8;i++) {
-          const x=-1+i*.28,s=.29+.13*Math.sin(i*.62);
+          const x=-1+i*.28,s=.29+.13*Math.sin(i*.62),y=.05+.19*(x+1.22)/2.38;
           for(const k of [-1,1]){
-            b.line([x,.32,0],[x-.048,.57,k*s],.041,color);
-            b.line([x-.048,.57,k*s],[x+.002,.28,k*s*1.26],.035,color);
+            b.line([x,y+.06,0],[x-.048,y+.34,k*s],.041,color);
+            b.line([x-.048,y+.34,k*s],[x+.002,-.03,k*s*1.26],.035,color);
           }
         }
       }else if(form==='fungi'){
@@ -761,12 +875,15 @@ export function objectModel(b,{form,color,accent},rand) {
           b.piece('oval','accent',color,x*.90,h+.050,z*.90,.34,.075,.28,0,a);
         }
       }else if(form==='nest'){
+        b.bend(-4);
         for(let i=0;i<19;i++) {
           const a=i*TAU/19,r=.67+rand()*.10;
-          b.line([Math.cos(a)*r,.18+rand()*.10,Math.sin(a)*r],[Math.cos(a+.50)*r,.12+rand()*.13,Math.sin(a+.50)*r],.055,color);
+          b.line([Math.cos(a)*r,.04+rand()*.06,Math.sin(a)*r],[Math.cos(a+.50)*r,.03+rand()*.07,Math.sin(a+.50)*r],.055,color);
         }
+        b.bend(0);
         for(let i=0;i<3;i++)b.piece('oval','stone',accent,Math.cos(i*2.4)*.24,.15,Math.sin(i*2.4)*.24,.14,.20,.14,.3,i);
       }else if(form==='litter'){
+        b.bend(-3);
         for(let i=0;i<24;i++){
           const a=i*2.4,r=rand()*1.05;
           b.piece('broad','leaf',i%3 ? color:accent,r*Math.cos(a),.07+rand()*.05,r*Math.sin(a),.75,.58,.38,1.5,a);
@@ -780,8 +897,10 @@ export function objectModel(b,{form,color,accent},rand) {
       break;
     case 'ladder': case 'steps': case 'relic': case 'ring': case 'tripod':
       if(form==='ladder'){
+        b.bend(-2);
         for(const x of [-.37,.37])b.line([x,0,.47],[x,1.88,-.43],.067,color);
         for(let i=0;i<7;i++) b.line([-.39,.14+i*.25,.41-i*.12],[.39,.14+i*.25,.41-i*.12],.052,accent);
+        b.bend(0);
       }else if(form==='steps'){
         for(let i=0;i<6;i++)rock(-1.22+i*.48,.10+i*.055,Math.sin(i*.75)*.37,.45,.17,.45,i%3 ? color:accent);
       }else if(form==='ring'){

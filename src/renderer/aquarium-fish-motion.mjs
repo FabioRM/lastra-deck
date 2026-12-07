@@ -135,6 +135,21 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
     return out;
   }
 
+  // The current carries every swimmer a little downstream, small fish more than large ones, where the
+  // water is clear; a fish holding station against it shows it only as a slight sideways drift.
+  function drift(fish, delta) {
+    if (!current) return;
+    // Never into another fish: close to one it holds its place against the current.
+    const here=fish.mesh.position;
+    for (const other of actors) {
+      if (other!==fish && other.mesh.visible && here.distanceToSquared(other.mesh.position)<(fish.radius+other.radius+.4)**2) return;
+    }
+    const push=current*delta*.025/(1+fish.radius*.8);
+    step.copy(here); step.x+=push;
+    within(step,fish);
+    if (free(fish.mesh.position,step,fish)) fish.mesh.position.copy(step);
+  }
+
   function free(from, to, fish) {
     return !obstacles || obstacles.clear(from,to,fish.radius,fish.height);
   }
@@ -1195,6 +1210,7 @@ export function makeFishMotion(width, landmarks, food, options = {}) {
       beforeMove.copy(fish.mesh.position);
       const yawBefore=fish.mesh.rotation.y;
       advance(fish,delta,day);
+      drift(fish,delta);
       if (options.edgeExits) crossEdge(fish);
       // Bottom dwellers rooting along the bed stir up the sand.
       if (puff && fish.behaviour.bed!==undefined && fish.random()<delta*(fish.id==='ray' ? .12 : .35)) {

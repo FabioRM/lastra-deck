@@ -139,7 +139,9 @@ test('land animals keep out of the water in the paludarium and out of water dish
         // On a stone or a branch it is above the water whatever lies below.
         if (a.onSupport || a.bridge) continue;
         const depth = HABITAT_WATER_LEVEL - scenery.floorAt(a.x, a.z);
-        if (habitat === 'paludarium' && a.info.movement !== 'wade' && !a.amphibious && !(a.hops && a.jumpPhase < 1) && depth > .02) wet++;
+        // Frogs, water snakes and water lizards may swim, at the surface; everyone else stays dry.
+        if (habitat === 'paludarium' && a.surfaceSwimmer && depth > .3) assert.ok(a.base + a.maxY > HABITAT_WATER_LEVEL, `${a.info.id} walks the bottom`);
+        if (habitat === 'paludarium' && a.info.movement !== 'wade' && !a.amphibious && !a.surfaceSwimmer && !(a.hops && a.jumpPhase < 1) && depth > .02) wet++;
         if (habitat === 'paludarium' && a.wadeDepth !== undefined && depth > a.wadeDepth + .05) deep++;
         if (dishes.some((dish) => Math.hypot(a.x - dish.x, a.z - dish.z) < dish.r)) inDish++;
       }

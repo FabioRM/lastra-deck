@@ -49,6 +49,9 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
   // The cuttlefish and the octopus stalk a small fish now and then and lunge; the fish scatters and
   // is never caught.
   const HUNTERS=new Set(['cuttlefish','octopus']);
+  // Urchins, snails and the emerald crab graze the algae on the rocks: a rest by a rock is spent
+  // browsing it with small bites.
+  const GRAZERS=new Set(['urchin','nerite','turbo','cowrie','emerald']);
   let clock=0;
   const prey=new THREE.Vector3();
   function stalk(animal) {
@@ -229,6 +232,10 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     }
     setCourse(animal,best,profile.hop ? 'hop' : 'roam',idea);
     return true;
+  }
+
+  function nearRock(position,reach) {
+    return landmarks.some((rock)=>Math.hypot(rock.x-position.x,rock.z-position.z)<reach+(rock.size ?? 1)*1.45);
   }
 
   function setCourse(animal,destination,mode,idea) {
@@ -585,6 +592,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
         animal.stalled=0;
         const response=blocked ? 'inspect' : animal.idea;
         restHere(animal,response==='roam' ? 'rest' : response,blocked ? .42+random()*.43 : profile.rest*(.36+random()*.67));
+        if (GRAZERS.has(animal.id) && !blocked && nearRock(position,animal.radius+1.1)) animal.bite=animal.rest;
         moving=false;
       }
       if (!moving && !animal.piece && animal.rest<=0) {
@@ -601,10 +609,11 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
           node.rotation.y+=turn*Math.min(1,delta*4.8);
         }
         if (profile.swim) {
-          // Swimmers tread water at rest: a slow bob (and, for jellies, a drift with the current) instead of hanging still.
+          // Swimmers tread water at rest: a slow bob and a drift with the current (strong for jellies,
+          // slight for shrimps) instead of hanging still.
           animal.hover+=delta;
           const bob=Math.cos(animal.hover*1.4)*.045*delta;
-          const x=position.x+(profile.drift ? current*delta*.09 : 0), z=position.z;
+          const x=position.x+(profile.drift ? current*delta*.09 : current*delta*.03), z=position.z;
           fit(step,animal,x,z,Math.max(profile.drift ? 1.32 : profile.lift ? .08 : .32,position.y+bob-floorAt(x,z)-GROUND));
           if (clear(animal,position,step) && clear(animal,step,step)) position.copy(step);
         }

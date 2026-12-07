@@ -27,7 +27,7 @@ const LIGHT = {
 
 export async function createLandHabitat(canvas, settings, isCurrent = () => true,
   { editable = false, movingLightCount = settings.quality==='eco'?1:settings.quality==='high'?3:2,
-    ridges = true, referenceMaterials = false } = {}) {
+    ridges = true, referenceMaterials = false, stillCamera = false } = {}) {
   if (!isCurrent()) return null;
   const resources = aquariumResources();
   const scene = new THREE.Scene();
@@ -126,6 +126,17 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
 
     return {
       ratio, ...placement, dispose,
+      // Where the first visible animal of a species is on the screen, from 0 to 1 across and down, for
+      // studying it frame by frame (scripts/capture-habitat.js). null if none is in view.
+      locate(id) {
+        const actor = fauna.actors?.find((a) => a.visible && a.info.id === id && a.renderPosition);
+        if (!actor) return null;
+        const point = actor.renderPosition.clone().project(camera);
+        return { u: (point.x + 1) / 2, v: (1 - point.y) / 2, x: actor.x, z: actor.z,
+          state: fauna.stateOf?.(actor) ?? null, gesture: actor.gesture?.name ?? null };
+      },
+      // A touch on the ground at a point of the habitat, as a tap there would give.
+      touchGround(x, z) { return fauna.attract(x, z); },
       // The development layer of tracks and states (Ctrl+Shift+D in the `npm run dev` window).
       setDiagnostics(on) {
         if (!fauna.stateOf) return false;
@@ -229,7 +240,7 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
             if (!a.visible || !a.renderPosition || (a.velocity ?? 0) < .04 || elapsed < (a.rippleAt ?? 0)) continue;
             const { x, y, z } = a.renderPosition;
             const wading = a.info.movement === 'wade' && y < HABITAT_WATER_LEVEL - .02;
-            const surfacing = a.swims && Math.abs(y + a.maxY - HABITAT_WATER_LEVEL) < .1;
+            const surfacing = a.swims && Math.abs(y + a.maxY - HABITAT_WATER_LEVEL) < .1 || a.surfaceSwimmer && (a.immersion ?? 0) > .4;
             if (!wading && !surfacing) continue;
             rain.ring(x, z, (wading ? .18 : .26) * a.scale);
             a.rippleAt = elapsed + (wading ? .55 : 1.2) + (a.phase ?? 0) * .1;
@@ -238,7 +249,8 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
         drawFood?.();
         lightEmitters(delta,glow*lampPower);
         colonyLights(delta,glow*lampPower);
-        if (!editable) {
+        // A still camera for studying one subject frame by frame (scripts/capture-habitat.js).
+        if (!editable && !stillCamera) {
           camera.position.x = Math.sin(elapsed * .085) * Math.min(.60, width * .045);
           camera.lookAt(target);
         }

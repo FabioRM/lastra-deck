@@ -40,3 +40,41 @@ export function habitatRidge(scene,resources,{width,z,height,depth,opening,color
   scene.add(ridge);
   return ridge;
 }
+
+// An impact crater on the far plain: a raised rim with exposed strata on its steep inner wall and a
+// long outer apron, so its near rim reads as a low ridge and the lit far wall rises behind it.
+export function habitatCrater(scene,resources,{x,z,radius,height,floorAt,color,accent,random,quality,roughness=.62}) {
+  const sectors=quality==='eco'?48:72, rings=quality==='eco'?12:18, positions=[], colors=[], indices=[];
+  const stone=new THREE.Color(color), strata=new THREE.Color(accent), tint=new THREE.Color();
+  const phase=random()*Math.PI*2, inner=.42, outer=1.62;
+  for(let i=0;i<=sectors;i++) {
+    const a=i/sectors*Math.PI*2;
+    const lobe=1+.24*Math.sin(3*a+phase)+.13*Math.sin(7*a-phase*.6)+.06*Math.sin(13*a+phase*1.7);
+    for(let j=0;j<=rings;j++) {
+      const r=inner+(outer-inner)*j/rings;
+      // Steep inner wall up to the crest, then a long apron that fades into the plain.
+      const rise=r<1 ? Math.pow(Math.max(0,(r-inner)/(1-inner)),2.6) : Math.exp(-(((r-1)/.30)**2));
+      const px=x+Math.cos(a)*r*radius, pz=z+Math.sin(a)*r*radius;
+      const h=height*lobe*rise*(.92+.16*random());
+      positions.push(px,floorAt(px,pz)+h-.04,pz);
+      const wall=r<1 ? .5+.5*Math.sin(h*5.3+a*.4) : .12;
+      tint.copy(stone).lerp(strata,wall*.55+.05*random()).multiplyScalar(.9+.18*rise);
+      colors.push(tint.r,tint.g,tint.b);
+      if(i && j) {
+        const current=i*(rings+1)+j, previous=current-(rings+1);
+        indices.push(previous-1,current-1,current,previous-1,current,previous);
+      }
+    }
+  }
+  const geometry=resources.keep(new THREE.BufferGeometry());
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geometry.setIndex(indices);geometry.computeVertexNormals();
+  const material=resources.keep(new THREE.MeshStandardMaterial({vertexColors:true,roughness,metalness:0,flatShading:true,side:THREE.DoubleSide}));
+  material.userData.habitatFinish='stone';
+  const crater=new THREE.Mesh(geometry,material);
+  crater.castShadow=true;
+  crater.receiveShadow=true;
+  scene.add(crater);
+  return crater;
+}

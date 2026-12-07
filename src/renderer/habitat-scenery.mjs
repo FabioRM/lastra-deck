@@ -3,10 +3,11 @@ import '../shared/habitat-scenery.js';
 import { positionDecoration } from './aquarium-decorations.mjs';
 import { seededRandom } from './aquarium-materials.mjs';
 import { colonyLightMap } from './aquarium-colony-light.mjs';
-import { habitatRidge } from './habitat-ridges.mjs';
+import { habitatCrater, habitatRidge } from './habitat-ridges.mjs';
 import { habitatForms, objectModel, plantModel } from './habitat-forms.mjs';
 
 import { plantPaludarium, paludariumChannel, paludariumFloor } from './habitat-paludarium.mjs';
+import { CREEK_FLOW_GLSL, creekFlow, creekMotes } from './paludarium-flow.mjs';
 
 import { cascadeWaves, poolMirror } from './paludarium-water.mjs';
 import { paludariumPlants } from './paludarium-ecology.mjs';
@@ -162,7 +163,8 @@ function creek(scene,resources,uniforms,visibleWidth,floorAt,quality) {
         creekCoord=position.xz;
         creekDepth=streamDepth;
         transformed.y+=cascadeWave(creekCoord).x*smoothstep(0.,.28,creekDepth);`);
-    shader.fragmentShader=cascadeWaves+'varying vec2 creekCoord; varying float creekDepth;\nuniform float habitatDay,habitatWaterLevel; uniform vec4 habitatContacts[12]; uniform sampler2D poolMirrorMap; uniform mat4 poolMirrorProjection;\n'+shader.fragmentShader
+    const flowing=Boolean(uniforms.creekFlow);
+    shader.fragmentShader=cascadeWaves+(flowing?CREEK_FLOW_GLSL:'')+'varying vec2 creekCoord; varying float creekDepth;\nuniform float habitatDay,habitatWaterLevel; uniform vec4 habitatContacts[12]; uniform sampler2D poolMirrorMap; uniform mat4 poolMirrorProjection;\n'+shader.fragmentShader
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         vec2 p=creekCoord;
         float meander=sin(p.x*.61+p.y*.41+habitatTime*.23)+cos(p.x*.29-p.y*.68);
@@ -200,7 +202,13 @@ function creek(scene,resources,uniforms,visibleWidth,floorAt,quality) {
         float bodyWeight=.016+.034*(1.-exp(-creekDepth*.74))+foam*.72;
         diffuseColor.a=min(.92,mirrorWeight+bodyWeight);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.87,.82),foam);
-        roughnessFactor=mix(roughnessFactor,.65,foam);`)
+        roughnessFactor=mix(roughnessFactor,.65,foam);
+        ${flowing ? `
+        // Faint streaks carried by the current show which way the water runs round stones and roots.
+        vec2 current=creekStreaks(p,habitatTime);
+        float drift=current.x*smoothstep(.02,.30,creekDepth)*(1.-foam)*clamp(current.y*2.4,.25,1.);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.88,.84),drift*.42);
+        diffuseColor.a=min(.92,diffuseColor.a+drift*.14);` : ''}`)
       .replace('#include <opaque_fragment>',`
         vec3 deflection=reflect(-eye,nWorld)-reflect(-eye,vec3(0.,1.,0.));
         vec4 mirrorPoint=poolMirrorProjection*vec4(p.x,habitatWaterLevel+wave.x,p.y,1.);
@@ -578,7 +586,9 @@ const newUniforms=(environment)=>({habitatTime:{value:0},habitatExposure:{value:
   habitatFluorescence:{value:new THREE.Color(NIGHT_COLORS[environment])},habitatRain:{value:0},
   // 1 for vivid neon on leaves, rock, wood and soil; 0 with realistic light, where only living lights glow.
   habitatNeon:{value:1},habitatRealism:{value:0},
-  habitatNeonA:{value:new THREE.Color(NEON_COLORS[environment][0])},habitatNeonB:{value:new THREE.Color(NEON_COLORS[environment][1])}});
+  habitatNeonA:{value:new THREE.Color(NEON_COLORS[environment][0])},habitatNeonB:{value:new THREE.Color(NEON_COLORS[environment][1])},
+  // The alien flora is alive in its own way: signals climb its stems, rims breathe and blades open and close.
+  ...(environment==='alien' ? {habitatAlien:{value:1}} : {})});
 
 export function aquariumGarden(scene,resources,settings,width,floor,waterline,clock) {
   const uniforms=newUniforms('aquarium');
@@ -627,10 +637,27 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
       habitatRidge(scene,resources,{width:visibleWidth(z)*1.5,z,height:h*density,depth,
         opening:gap+.10*ridgeRandom(),color:palette.rock,accent:palette.stripe,random:ridgeRandom,quality});
     }
+    // An impact crater behind the animals' floor, its far inner wall catching the light.
+    const z=-28-3*ridgeRandom(), side=ridgeRandom()<.5 ? -1 : 1;
+    habitatCrater(scene,resources,{x:side*(.22+.2*ridgeRandom())*visibleWidth(z),z,radius:5.6+1.4*ridgeRandom(),
+      height:(1.2+.5*ridgeRandom())*density,floorAt,color:palette.rock,accent:palette.stripe,random:ridgeRandom,quality});
   }
-  let reflectPool;
+  if(environment==='rainforest' && !options.referenceMaterials) {
+    // Rain-washed leaves of the forest are glossier than the matte litter under them.
+    forms.material('leaf').roughness=.34;
+  }
+  if(environment==='alien' && !options.referenceMaterials) {
+    // Basalt has a broad, weak sheen; obsidian a narrow, bright one.
+    forms.material('stone').roughness=.62;
+    forms.material('scanned').roughness=.66;
+    forms.material('obsidian').roughness=.12;
+  }
+  let reflectPool, flow;
   if(environment==='paludarium') {
+    const reach=Math.max(43,visibleWidth(-18)*1.46);
+    flow=creekFlow(uniforms,{left:-reach,right:reach,back:-6.4,front:7.2,level:HABITAT_WATER_LEVEL});
     reflectPool=creek(scene,resources,uniforms,visibleWidth,floorAt,quality);
+    creekMotes(scene,resources,uniforms,{left:-reach,right:reach,back:-6.4,front:7.2,level:HABITAT_WATER_LEVEL,floorAt,quality,random:seededRandom(seed^61519)});
     plantPaludarium(parts,options,data.plantModels,seededRandom(seed^7169),visibleWidth,shade,
       {scene,resources,uniforms,material:forms.material('wood'),obstacles:staticObstacles});
   } else if(environment==='terrarium') {
@@ -711,6 +738,7 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
       shade(node.position.x+.15*radius,node.position.z-.08*radius,1.85*radius,1.14*radius,.92);
     }
     shadowTexture.needsUpdate=true;
+    flow?.bake(staticObstacles,nodes);
     groundLight?.bake(nodes.filter(node=>node.name==='ionGeode' || node.name==='crystalField').map(node=>({
       x:node.position.x,y:node.position.y+.95*node.scale.x,z:node.position.z,radius:3.1*node.scale.x,strength:.94,colour:[.24,.82,1]})));
   }

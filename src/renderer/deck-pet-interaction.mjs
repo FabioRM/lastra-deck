@@ -608,11 +608,6 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
   }
 
   function update(time, motion, sleeping, needs, camera, celestial, wildlife, context = {}) {
-    if (activity && motion && !activity.care && time - activity.at >= clipLength(activity.clip)) {
-      const ended = activity;
-      activity = undefined;
-      if (WET_CLIPS.has(ended.clip) && SHAKERS.has(species) && !sleeping && random() < .75) arrive(time, { clip: 'shake' });
-    }
     if (sleeping && !wasSleeping) {
       if (activity?.action !== 'sleep') activity = undefined;
       // Off to bed on foot; a pet already there settles straight in.
@@ -629,19 +624,31 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
     if (visitor) nextAutonomous = Math.max(nextAutonomous, time + 1.2);
     else if (lastVisitor && motion && !sleeping && !trip && !activity && random() < .45) arrive(time, { clip: 'sneeze' });
     lastVisitor = visitor;
-    if (!sleeping && motion && !trip && !activity && time >= nextAutonomous) act(time, needs, wildlife, context);
 
     let walking = 0;
     const elapsed = THREE.MathUtils.clamp(time - (lastUpdate ?? time), 0, 10);
     lastUpdate = time;
     marker.visible = false;
-    // Small fixed steps, so a long gap between frames still carries the pet the right distance.
-    const steps = Math.max(1, Math.ceil(elapsed * 30 - 1e-9));
+    // Small fixed steps of a sixtieth of a second, so a long gap between frames still carries the pet the
+    // right distance and the motion is the same at 30 and at 60 frames a second.
+    const steps = Math.max(1, Math.ceil(elapsed * 60 - 1e-6));
     const step = elapsed / steps;
     for (let index = 0; index < steps; index++) {
       const now = time - elapsed + step * (index + 1);
+      // A clip ends, and an idea of its own comes, at its own moment within the frame, on the state of
+      // that moment, so the pet does the same at 30 and at 60 frames a second.
+      // A moment that falls exactly on a step counts as reached, whatever the rounding of the frame times.
+      if (activity && motion && !activity.care && now - activity.at >= clipLength(activity.clip) - 1e-6) {
+        const ended = activity;
+        activity = undefined;
+        if (WET_CLIPS.has(ended.clip) && SHAKERS.has(species) && !sleeping && random() < .75) arrive(now, { clip: 'shake' });
+      }
+      if (!sleeping && motion && !trip && !activity && now >= nextAutonomous - 1e-6) act(now, needs, wildlife, context);
       let heading = activity?.face ?? REST_FACING;
-      if (trip && motion && (!sleeping || trip.toBed)) {
+      // A walk decided a moment into this frame starts from that moment.
+      const waiting = trip && now < trip.at - 1e-6;
+      if (waiting) heading = facing;
+      else if (trip && motion && (!sleeping || trip.toBed)) {
         const age = now - trip.at;
         const { route, lengths } = trip;
         const total = lengths[lengths.length - 1];

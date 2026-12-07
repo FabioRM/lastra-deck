@@ -46,7 +46,8 @@ function cases() {
     return rows;
   }
   if(stage==='revisit') {
-    for(let visit=1;visit<=2;visit++) {
+    // LASTRA_PANEL_VISITS rounds through the six environments, to see whether memory settles after repeated changes.
+    for(let visit=1;visit<=Math.max(2,Number(process.env.LASTRA_PANEL_VISITS) || 2);visit++) {
       for(const id of ['alien','terrarium','vivarium','paludarium','rainforest','aquarium']) {
         add(id,id==='terrarium'?'dusk':'night','balanced',false,null,visit);
       }

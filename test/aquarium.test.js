@@ -1210,3 +1210,23 @@ test('reef fish climb and dive on an incline with the body pitched along the pat
     dispose();
   }
 });
+
+test('urchins, snails and the emerald crab graze the algae on the rocks', async () => {
+  const [THREE,{aquariumInvertebrateMotion},{createFoodSimulation},{floorAt},{seededRandom}] = await Promise.all([
+    import('../node_modules/three/build/three.module.js'),
+    import('../src/renderer/aquarium-invertebrate-motion.mjs'),
+    import('../src/renderer/aquarium-feeding.mjs'),
+    import('../src/renderer/aquarium-habitat.mjs'),
+    import('../src/renderer/aquarium-materials.mjs'),
+  ]);
+  const food=createFoodSimulation({random:seededRandom(5),floor:floorAt});
+  const rocks=[{x:-4,z:0,size:1.2},{x:3,z:-2,size:1.1},{x:0,z:3,size:1}];
+  const motion=aquariumInvertebrateMotion(seededRandom(77),14,rocks,food,{});
+  const grazed=new Map();
+  for (const [id,x,z] of [['urchin',-2.6,0],['nerite',1.6,-2],['emerald',0,1.6]]) {
+    const node=new THREE.Group();
+    assert.ok(motion.add(id,node,(_time,_day,feeding,mode)=>{ if (feeding && mode!=='feed') grazed.set(id,(grazed.get(id) ?? 0)+1); },null,x,z));
+  }
+  for (let frame=0; frame<2400; frame++) motion.animate(.05,.8,[]);
+  for (const id of ['urchin','nerite','emerald']) assert.ok((grazed.get(id) ?? 0)>10, `${id} grazes`);
+});

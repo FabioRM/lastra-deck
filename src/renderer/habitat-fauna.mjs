@@ -6,6 +6,7 @@ import { furnitureSupports, habitatSupports } from './habitat-supports.mjs';
 import { makeContactShadows } from './habitat-contact-shadows.mjs';
 import { fannedFold, GESTURE_GLSL, GESTURE_KINDS, stepGesture } from './habitat-gestures.mjs';
 import { makeHabitatTraces } from './habitat-traces.mjs';
+import { makeHabitatWebs } from './habitat-webs.mjs';
 
 const animationStyles={crab:1,turtle:2,newt:3,fish:4,catfish:4,shrimp:5,orb:6,petal:7,hummingbird:8,firefly:10};
 
@@ -267,6 +268,8 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
   const {lerp,clamp}=THREE.MathUtils;
   const contact=makeContactShadows(scene,resources,actors.length);
   const traces=makeHabitatTraces(scene,resources,{habitat,floorAt,quality,waterLevel:habitat==='paludarium' ? waterLevel : undefined});
+  // The golden silk spiders' webs.
+  const webs=movement.webs().length ? makeHabitatWebs(scene,resources) : null;
   let rain=0;
 
   function update(time,delta,day,glow) {
@@ -317,8 +320,9 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       if(a.info.movement==='slither') {
         // Curvature of the path in model units, from the turn rate and the pace; turning on the spot,
         // the body coils as far as it can. The ends never bend more than about 80 degrees.
-        const curvature=-.7*a.shownBend/Math.max(.12,a.velocity)*a.scale;
-        a.shownCurve=(a.shownCurve ?? 0)+(clamp(curvature,-1.2,1.2)-(a.shownCurve ?? 0))*(1-Math.exp(-Math.max(0,delta)*5));
+        // Coiled into a ball at a touch, the rosy boa bends its whole body as far as it goes.
+        const curvature=a.coilLeft>0 ? -1.6 : -.7*a.shownBend/Math.max(.12,a.velocity)*a.scale;
+        a.shownCurve=(a.shownCurve ?? 0)+(clamp(curvature,a.coilLeft>0 ? -1.6 : -1.2,1.2)-(a.shownCurve ?? 0))*(1-Math.exp(-Math.max(0,delta)*5));
         fourth=a.shownCurve;
       }
       a.actions.setXYZW(a.index,a.sidewinding?9:a.style,actionLevel,fold,fourth);
@@ -328,6 +332,11 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
     }
     contact.commit();
     traces.update(actors,time);
+    if(webs) {
+      const hung=movement.webs();
+      webs.set(hung.map(w=>w.site),movement.webVersion());
+      webs.update(time,day,hung.map(w=>w.shake));
+    }
   }
   // Showers send most animals to cover and bring the frogs out to call.
   function setWeather(level) {

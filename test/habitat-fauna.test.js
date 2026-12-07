@@ -100,7 +100,7 @@ test('a bird flies over low furniture and aquatic residents pass below the bank 
   assert.ok(swamUnder);
 });
 
-test('the paludarium keeps land animals on the emergent bank and fish below the waterline', async () => {
+test('the paludarium keeps land animals on the emergent bank, water lizards afloat, and fish below the waterline', async () => {
   const { habitatLocomotion } = await import('../src/renderer/habitat-locomotion.mjs');
   const { habitatChannelZ, groundFunction, HABITAT_WATER_LEVEL } = await import('../src/renderer/habitat-scenery.mjs');
   const { seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
@@ -109,14 +109,16 @@ test('the paludarium keeps land animals on the emergent bank and fish below the 
     habitat:'paludarium', channelZ:habitatChannelZ, waterLevel:HABITAT_WATER_LEVEL, floorAt,
     decorations:[], staticObstacles:[] });
   const shape = { x:.45, z:.2, minY:0, maxY:.3, reach:.5, parts:[] };
-  for (const [id,x] of [['waterSkink',-4],['pearlDanio',3]]) {
+  for (const [id,x] of [['spottedSalamander',-4],['pearlDanio',3],['waterSkink',-2]]) {
     sim.start({ info:SPECIES.paludarium[id], index:0, x, z:5, scale:1, heading:0 }, shape);
   }
-  const [skink,fish] = actors;
+  const [salamander,fish,skink] = actors;
   for (let frame=0; frame<900; frame++) {
     if (frame%180===0) sim.attract(frame%360===0 ? -7 : 7,5);
     sim.update(1/30,1);
-    assert.ok(skink.visible && floorAt(skink.x,skink.z)>HABITAT_WATER_LEVEL);
+    assert.ok(salamander.visible && floorAt(salamander.x,salamander.z)>HABITAT_WATER_LEVEL);
+    // The water skink may swim, but only at the surface: never walking along the bottom.
+    if (floorAt(skink.x,skink.z)<HABITAT_WATER_LEVEL-.12) assert.ok(skink.base+skink.maxY>HABITAT_WATER_LEVEL);
     assert.ok(fish.visible && fish.y+fish.maxY<=HABITAT_WATER_LEVEL && fish.y>=floorAt(fish.x,fish.z));
   }
 });
@@ -319,6 +321,7 @@ test('default rainforest residents keep covering ground between rocks and perche
 });
 
 test('paludarium frogs push off rock tops and land with their feet on the sampled surface', async (t) => {
+  // Here no water lies within reach, so the frog stays on its rocks and never dives.
   const THREE=await import('three');
   const {habitatLocomotion}=await import('../src/renderer/habitat-locomotion.mjs');
   const {habitatSupports}=await import('../src/renderer/habitat-supports.mjs');
@@ -328,7 +331,7 @@ test('paludarium frogs push off rock tops and land with their feet on the sample
   for(let i=0;i<3;i++) rocks.setMatrixAt(i,new THREE.Matrix4().makeTranslation(i*1.95,i===2?-.62:.68,0));
   t.after(()=>{rocks.dispose();rocks.geometry.dispose();rocks.material.dispose();});
   const floorAt=()=>-1, visibleWidth=()=>12, supports=habitatSupports([rocks],visibleWidth,floorAt);
-  const actors=[], sim=habitatLocomotion({actors,habitat:'paludarium',channelZ:()=>0,waterLevel:.38,
+  const actors=[], sim=habitatLocomotion({actors,habitat:'paludarium',channelZ:()=>0,waterLevel:-2,
     visibleWidth,width:12,floorAt,random:seededRandom(17),supports,staticObstacles:[rocks],decorations:[]});
   sim.start({info:SPECIES.paludarium.reedFrog,index:0,x:0,z:0,scale:1,heading:0},
     {x:.32,z:.18,minY:0,maxY:.25,reach:.37,parts:[]});

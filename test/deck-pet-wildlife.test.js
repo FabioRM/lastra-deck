@@ -194,3 +194,45 @@ test('with motion off the critters hold their pose exactly', async () => {
   const after = wildlife.critters.map((critter) => critter.root.matrix.clone().compose(critter.root.position, critter.root.quaternion, critter.root.scale).elements.join());
   assert.deepEqual(after, snapshot);
 });
+
+// The fauna moves the same at 30 and at 60 frames a second, visits and company included.
+test('the fauna moves the same at 30 and at 60 frames a second', async () => {
+  const run = async (fps) => {
+    const { wildlife } = await habitatScene('grove', 11);
+    const pet = { x: 0, z: .6, walking: 0, turn: 0, clip: null, sleeping: false };
+    const landing = { x: 0, y: 1.85, z: .6, facing: .33 };
+    const tracks = [];
+    let time = 0;
+    wildlife.paint(0, true, pet, landing, { night: false, wet: false, wind: .3 });
+    for (let frame = 0; frame < 60 * fps; frame++) {
+      time = (frame + 1) / fps;
+      wildlife.paint(time, true, pet, landing, { night: false, wet: false, wind: .3 });
+      if ((frame + 1) % (fps / 30) === 0) tracks.push(wildlife.critters.map(({ root }) => [root.position.x, root.position.y, root.position.z]));
+    }
+    return tracks;
+  };
+  const slow = await run(30), fast = await run(60);
+  let worst = 0;
+  for (let i = 0; i < slow.length; i++) {
+    for (let c = 0; c < slow[i].length; c++) worst = Math.max(worst, Math.hypot(...slow[i][c].map((v, k) => v - fast[i][c][k])));
+  }
+  assert.ok(worst < 1e-6, `the paths part by ${worst.toFixed(5)}`);
+});
+
+// A change of wind eases in instead of jumping, and with it the pace of clouds, mist and rain.
+test('a sudden gale eases in over a few seconds instead of jumping', async () => {
+  const { THREE, model } = await stubModel();
+  const { makePetWeather } = await import('../src/renderer/deck-pet-weather.mjs');
+  const scene = new THREE.Scene(), camera = new THREE.OrthographicCamera(-5, 5, 3, -3, .1, 40);
+  let state = 5;
+  const random = () => ((state = (Math.imul(1664525, state) + 1013904223) >>> 0) / 2 ** 32);
+  const weather = makePetWeather(model, scene, random, { rx: 4.22, rz: 2.05, scenery: 1.3 });
+  let previous = weather({ kind: 'rain', wind: 0 }, 0, true, camera, 1).wind, largest = 0, last = previous;
+  for (let frame = 1; frame <= 300; frame++) {
+    const { wind } = weather({ kind: 'rain', wind: frame < 30 ? 0 : 65 }, frame / 30, true, camera, 1);
+    largest = Math.max(largest, Math.abs(wind - previous));
+    previous = last = wind;
+  }
+  assert.ok(largest < .03, `the wind changes by at most ${largest.toFixed(3)} a frame`);
+  assert.ok(last > .9, 'and reaches the gale');
+});

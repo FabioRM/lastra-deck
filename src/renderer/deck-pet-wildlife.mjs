@@ -1031,12 +1031,14 @@ export function makeWildlife(model, scene, habitat, theme, layout, features, ran
     let dt = Math.min(.1, time - lastTime);
     lastTime = time;
     if (motion) {
-      scheduleVisit(time, pet, landing);
-      scheduleSocial(time);
       accumulator += dt;
-      while (accumulator >= STEP) {
+      while (accumulator >= STEP - 1e-9) {
         accumulator -= STEP;
         simTime += STEP;
+        // Visits and company are decided on the simulation's own clock, step by step, so the animals do
+        // the same at 30 and at 60 frames a second.
+        scheduleVisit(simTime, pet, landing);
+        scheduleSocial(simTime);
         for (const critter of critters) {
           if (critter.perch >= 1) continue;
           step(critter, STEP, pet);

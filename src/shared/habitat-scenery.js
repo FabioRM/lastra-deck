@@ -5,7 +5,7 @@
   function scenery(plants, objects, defaults) {
     const labels = (rows) => Object.fromEntries(rows.map(([id, label]) => [id, label]));
     const models = (rows) => Object.fromEntries(rows.map(([id, , , form, color, accent, size]) =>
-      [id, { form, color, accent, size }]));
+      [id, { id, form, color, accent, size }]));
     return {
       plants: labels(plants), decorations: labels(objects), plantModels: models(plants), objectModels: models(objects),
       italian: Object.fromEntries([...plants, ...objects].map(([, label, name]) => [label, name])),

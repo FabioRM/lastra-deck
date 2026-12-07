@@ -1,5 +1,6 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { plantModel } from './habitat-forms.mjs';
+import { seededRandom } from './aquarium-materials.mjs';
 import { fallingWater } from './paludarium-water.mjs';
 
 const TAU = Math.PI * 2;
@@ -41,6 +42,24 @@ function rosette(b, random, shape, length, count, colour) {
     b.piece(shape, 'leaf', colour ?? greens[j % greens.length],
       Math.sin(yaw) * radial, 0, Math.cos(yaw) * radial, size, size, size,
       .16 + .96 * j / count, yaw, (random() - .5) * .22);
+  }
+}
+
+// A clump of reeds: tall narrow blades that lean out from a common root, a few of them dry at
+// the tip, with the odd seed head on a bare stem.
+function reeds(b, random, height) {
+  b.bend(.16);
+  const count = 9 + Math.floor(random() * 6);
+  for (let j = 0; j < count; j++) {
+    const yaw = j * 2.39996 + random() * .4, lean = .05 + random() * .22;
+    const tall = height * (.62 + random() * .48), r = .05 * Math.sqrt(j);
+    b.piece('blade', 'leaf', j % 4 === 3 ? '#9b8a55' : j % 2 ? '#7e9445' : '#93a650',
+      Math.sin(yaw) * r, 0, Math.cos(yaw) * r, tall * .22, tall, tall * .22, lean, yaw, (random() - .5) * .16);
+  }
+  if (random() < .55) {
+    const tall = height * (1.05 + random() * .2);
+    b.line([0, 0, 0], [.03, tall, .02], .012, '#8a8250', 'wood', 'rod');
+    b.piece('chip', 'stone', '#6b4f33', .03, tall + .09, .02, .045, .17, .045, 0, 0);
   }
 }
 
@@ -183,6 +202,18 @@ export function plantPaludarium(b, options, models, random, width, shade, wood) 
       const z=paludariumChannel(x)-12-random()*6;
       b.at(x,paludariumFloor(x,z)-.35,z,1.8+random()*1.3,(random()-.5)*1.3);
       epiphyte(b,random,1.8);
+    }
+  }
+  if (green) {
+    // Reed clumps fringe the bank at different depths: some stand in the shallows, others on the
+    // wet margin above the waterline.
+    // Their own sequence of draws leaves the rest of the planting where it was.
+    const reed = seededRandom(((options.seed ?? 1) ^ 40213) >>> 0);
+    for (let i = 0; i < Math.ceil(columns * 3.2 * green * detail); i++) {
+      const x = (reed() * 2.3 - 1.15) * width(-4);
+      const z = paludariumChannel(x) - 3.4 - reed() * 1.9;
+      b.at(x, paludariumFloor(x, z) - .04, z, 1, reed() * TAU);
+      reeds(b, reed, 1.15 + reed() * .85);
     }
   }
   const springX=xAt(-.52,-4);
