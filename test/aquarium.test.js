@@ -652,7 +652,7 @@ test('a shoal crosses the tank and regroups while staying clear of rocks and pla
     const firstFish=scene.children.length;
     const food=createFoodSimulation({random,floor:floorAt});
     const motion=makeFish(scene,resources,{},settings,random,18,[],food,{obstacles});
-    const school=scene.children.slice(firstFish);
+    const school=scene.children.slice(firstFish).filter((node)=>node!==motion.school);
     assert.equal(school.length,9);
     assert.ok(school.every((fish)=>fish.visible));
     const previous=school.map((fish)=>fish.position.clone());
@@ -665,7 +665,8 @@ test('a shoal crosses the tank and regroups while staying clear of rocks and pla
       back=Math.min(back,z); front=Math.max(front,z);
       if (school.every((fish)=>fish.position.distanceToSquared(lead.position)<36)) together++;
       for (const [index,fish] of school.entries()) {
-        const {min,max}=fish.geometry.boundingBox;
+        // Thin filaments (the anthias's lyre) do not count towards the room a fish needs.
+        const {min,max}=fish.geometry.userData.clearanceBox ?? fish.geometry.boundingBox;
         const reach=fish.scale.x*Math.max(-min.x,max.x);
         const height=fish.scale.x*Math.max(-min.y,max.y);
         assert.ok(obstacles.clear(previous[index],fish.position,reach,height));
@@ -973,7 +974,8 @@ test('fish, resident turtles and mobile invertebrates steer clear of one another
     const fish=[...swimmingContacts.values()];
     const tour=makeTurtles(scene,resources,uniforms,settings,random,visibleWidth,options);
     tour(0,1);
-    const roam=makeInhabitants(scene,resources,uniforms,settings,random,width,[],food,{...options,swimmers:[...scene.children]});
+    const roam=makeInhabitants(scene,resources,uniforms,settings,random,width,[],food,
+      {...options,swimmers:scene.children.filter((node)=>node!==swim.school)});
     const [turtle]=visitors;
     assert.ok(fish.every(({mesh})=>mesh.visible) && visitors.every(({node})=>node.visible));
     let left=Infinity,right=-Infinity,encounters=0;

@@ -24,6 +24,37 @@
   white-space: nowrap;
 }
 #stats-date { color: var(--muted-text); font-size: calc(24px * var(--text-scale)); white-space: nowrap; }
+#stats-session-open[data-recording="true"] { border-color: #df684e; box-shadow: inset 0 -3px #df684e; }
+#stats-session {
+  margin: auto;
+  width: min(1120px, 94vw);
+  max-height: 92vh;
+  padding: 22px;
+  border: 1px solid var(--control-border);
+  border-radius: 20px;
+  background: var(--panel-surface);
+  color: var(--text);
+  font-size: calc(22px * var(--text-scale));
+}
+#stats-session::backdrop { background: rgb(0 0 0 / 55%); }
+#stats-session :is(header, footer) { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+#stats-session h2 { margin: 0 auto 0 0; font-size: 1.3em; }
+#stats-session p { margin-block: 12px; }
+#stats-session .session-readings { max-height: 48vh; overflow: auto; touch-action: pan-y; }
+#stats-session table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#stats-session :is(th, td) { padding: .3em; text-align: end; border-bottom: 1px solid var(--control-border); }
+#stats-session th:first-child { text-align: start; }
+#stats-session thead { position: sticky; top: 0; background: var(--card-surface); }
+#stats-energy { padding-block: .3em; border-block: 1px solid var(--control-border); margin-block: .5em; }
+#stats-energy summary { cursor: pointer; min-height: 44px; line-height: 44px; }
+#stats-energy label { display: flex; flex-wrap: wrap; align-items: center; gap: .6em; }
+#stats-energy input { color: inherit; background: var(--card-surface); border: 1px solid var(--control-border);
+  border-radius: 8px; padding: .35em; font: inherit; width: 8em; }
+#stats-energy [data-energy-results] { font-variant-numeric: tabular-nums; }
+#stats-energy[open] p { margin-block: .2em; }
+#stats-session:has(#stats-energy[open]) .session-readings { max-height: 20vh; }
+#stats-session [data-session-note]:empty { display: none; }
+#stats-session footer { margin-top: .5em; }
 #stats-groups { display: flex; flex-wrap: wrap; gap: 8px; }
 #stats-message { color: var(--muted-text); font-size: calc(23px * var(--text-scale)); }
 

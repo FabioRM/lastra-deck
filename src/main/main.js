@@ -19,6 +19,7 @@ const { DisplayBacklight } = require('./display-backlight');
 const { DisplayBacklightWidgets } = require('./display-backlight-widgets');
 const { restoreDeckWindow, watchDeckDisplay } = require('./display-lifecycle');
 const { DeckAppearance } = require('./deck-appearance');
+const { gamePowerActive, deckAppearance } = require('./game-power');
 const { DeckPet } = require('./deck-pet');
 const { AquariumSettings } = require('./aquarium-settings');
 const { ENVIRONMENTS, applySavedHabitat, matchSavedHabitat } = require('../shared/aquarium');
@@ -69,7 +70,8 @@ const { KeyConfirmation } = require('./key-confirmation');
 const { lucideIcon, shortcutPackIcons, imageDataUrl } = require('./icons');
 const { ImageLibrary } = require('./image-library');
 const { SensorPoller } = require('./sensors');
-const { StatsMonitor, GROUPS: STATS_GROUPS } = require('./stats');
+const { StatsMonitor, energyPoint, GROUPS: STATS_GROUPS } = require('./stats');
+const { StatsRecording } = require('./stats-recording');
 const { ProcessTelemetry } = require('./process-telemetry');
 const { StatsSelection, readingChoices } = require('./stats-selection');
 const { SensorWidgetSamples, checkedSensorIds } = require('./sensor-widget-samples');
@@ -216,6 +218,7 @@ let updater = null;
 let store = null;
 let sensors = null;
 let stats = null;
+const statsRecording = new StatsRecording();
 let processTelemetry = null;
 let statsSelection = null;
 let sensorWidgets = null;
@@ -277,6 +280,7 @@ let viewOnly = null;
 let deckReveal = null;
 let emojiUsage = null;
 let appearance = null;
+let gameSaving = false;
 let deckPet = null;
 let aquarium = null;
 let feeds = null;
@@ -784,6 +788,7 @@ function createDeckWindow(display = deckDisplay()) {
     if (win === deck) {
       feedsVisible = false;
       stats?.stop();
+      statsRecording.stop();
       kubernetesView?.stop();
       agentActivitySwitch?.interrupt();
       agentAppAudio?.interrupt();
@@ -882,7 +887,7 @@ function revealDisplay() {
 }
 
 function syncWebEmbedSuspension() {
-  webEmbedHost?.setSuspended(viewOnly.enabled || deckReveal.active || deckSession.blocked || Boolean(aquarium?.lightingPreview) || pomodoro?.focusScreen);
+  webEmbedHost?.setSuspended(gameSaving || viewOnly.enabled || deckReveal.active || deckSession.blocked || Boolean(aquarium?.lightingPreview) || pomodoro?.focusScreen);
 }
 
 function revealDesktop() {
@@ -1106,10 +1111,23 @@ function sendDashboardCalendar() {
   send('dashboard:calendar', calendar.url ? calendar.label : null);
 }
 
+function updateGamePower(foreground, force = false) {
+  const next = gamePowerActive(appearance.current, foreground, id => readForeground?.fullscreen?.(id));
+  if (!force && next === gameSaving) return;
+  if (next !== gameSaving) {
+    gameSaving = next;
+    panelMeasurement?.run?.powerSaverChanged(Date.now());
+    syncWebEmbedSuspension();
+    if (!next && feeds) refreshFeeds(true);
+  }
+  send('deck:appearance', deckAppearance(appearance.current, gameSaving));
+}
+
 function setAppearance(setting, value) {
   const previous = appearance.current;
   const current = appearance.set(setting, value);
-  send('deck:appearance', current);
+  if (previous.powerSaver !== current.powerSaver) panelMeasurement?.run?.powerSaverChanged(Date.now());
+  updateGamePower(current.gamePowerSaver ? readForeground?.context?.() : null, true);
   if (panelPreviewWindow && panelPreviewFrame) {
     panelPreviewFrame = { ...panelPreviewFrame, appearance: current };
     if (!panelPreviewWindow.webContents.isLoadingMainFrame()) panelPreviewWindow.webContents.send('panel-preview:update', panelPreviewFrame);
@@ -1209,8 +1227,10 @@ function setAquariumLightingPreview(value) {
 }
 
 function refreshFeeds(staleOnly = false) {
-  const markets = navigation.current.activity !== 'gaming' ||
-    (feedsVisible && navigation.current.view === 'feeds' && win?.isVisible() && !win.isMinimized() && !deckSession.blocked && !deckReveal.active);
+  const visible = feedsVisible && navigation.current.view === 'feeds' && win?.isVisible() &&
+    !win.isMinimized() && !deckSession.blocked && !deckReveal.active;
+  if (gameSaving && !visible) return;
+  const markets = navigation.current.activity !== 'gaming' || visible;
   return feeds?.refresh({ markets, staleOnly }).catch(() => log('Could not refresh Feeds.'));
 }
 
@@ -1677,7 +1697,33 @@ function registerIpc() {
   deck('stats:read', (range) => {
     const preferences = statsSelection.read();
     const chartIds = new Set(preferences.series.flatMap(({ id, readings }) => [id, ...readings.map((row) => row.id)]));
-    return { ...stats.snapshot({ range, chartIds }), preferences };
+    const snapshot = stats.snapshot({ range, chartIds });
+    if (navigation.current.view === 'stats' && !deckReveal.active && !deckSession.blocked && win?.isVisible() && !win.isMinimized()) {
+      statsRecording.record(snapshot, stats.frames.target);
+    } else statsRecording.stop();
+    return { ...snapshot, preferences, recording: statsRecording.snapshot() };
+  });
+  let exportingStats = false;
+  deck('stats:recording', async action => {
+    const owner = win;
+    if (navigation.current.view !== 'stats' || !owner?.isVisible() || owner.isMinimized() || exportingStats) return { ok: false };
+    if (action === 'start') {
+      if (!statsRecording.start()) return { ok: false };
+    } else if (action === 'stop') statsRecording.stop();
+    else if (action === 'clear' && !statsRecording.active) statsRecording.clear();
+    else if (action === 'export' && !statsRecording.active && statsRecording.rows.length) {
+      exportingStats = true;
+      try {
+        const choice = await dialog.showSaveDialog(owner, { title: 'Export Stats session',
+          defaultPath: path.join(app.getPath('documents'), 'Lastra-' + Date.now() + '.csv'),
+          filters: [{ name: 'CSV', extensions: ['csv'] }] });
+        if (choice.canceled) return { ok: true, canceled: true };
+        if (owner !== win || owner.isDestroyed() || deckSession.blocked || viewOnly.enabled ||
+          !choice.filePath || path.extname(choice.filePath).toLowerCase() !== '.csv') return { ok: false };
+        await writeAtomicAsync(choice.filePath, statsRecording.csv());
+      } finally { exportingStats = false; }
+    } else return { ok: false };
+    return { ok: true, recording: statsRecording.snapshot() };
   });
   deck('stats:processes', (command) => {
     if (command?.type === 'stop') return processTelemetry.stop();
@@ -1691,6 +1737,7 @@ function registerIpc() {
     ? incidentTimeline.request(command, (url) => shell.openExternal(url))
     : { ok: false, message: 'Open Stats to use the incident timeline.' });
   deck('stats:stop', () => {
+    statsRecording.stop();
     processTelemetry.stop();
     stats.stop();
   });
@@ -2252,7 +2299,7 @@ function registerIpc() {
   ipcMain.on('renderer:ready', (event) => {
     if (!fromWindow(event, win, RENDERER)) return;
     send('deck:window-visibility', win.isVisible() && !win.isMinimized());
-    send('deck:appearance', appearance.current);
+    send('deck:appearance', deckAppearance(appearance.current, gameSaving));
     send('deck:pet', deckPet.current);
     send('deck:aquarium', aquarium.lightingPreview?.settings ?? aquarium.current);
     send('deck:saved-habitats', savedHabitatState());
@@ -2575,6 +2622,7 @@ function start() {
         return {
           lastra: app.getVersion(), view: navigation.current.view, display: { width: bounds.width, height: bounds.height,
             rotation: display.rotation, scale: display.scaleFactor }, windowed: opts.windowed,
+          powerSaver: appearance.current.powerSaver || gameSaving,
           grid: page.grid ?? store.current.grid, keys: page.keys.filter(Boolean).length,
           widgets: page.widgets.length, barKeys: store.current.bar.keys.filter(Boolean).length,
           barWidgets: store.current.bar.widgets.length, providerIntervalsMs: { ...monitoring.intervals },
@@ -3062,7 +3110,8 @@ function start() {
   disposables.add('Stats', () => stats.stop());
   sensors.on('data', guarded(log, 'Sensor update', (data) => {
     liveSensors = data;
-    retainedTelemetry.record(data);
+    retainedTelemetry.record(data, retainedTelemetry.hours ?
+      energyPoint(data,sensors.detail(data.hardwareSource),Date.now()) : null);
     telemetryThresholds.observe(data);
     const bound = sensorWidgets.snapshot(undefined, { record: true });
     send('sensors', Object.keys(bound).length ? { ...data, sensorWidgets: bound } : data);
@@ -3072,6 +3121,7 @@ function start() {
   const updateForeground = guarded(log, 'Foreground check', () => {
     if (deckSession.blocked) return;
     const foreground = readForeground.context?.();
+    if (appearance.current.gamePowerSaver || gameSaving) updateGamePower(foreground);
     observeDeckForeground(foreground);
     if (deckReveal.active) return;
     const appViewContext = foreground?.shell ? '' : foreground?.executable ?? null;
@@ -3160,7 +3210,9 @@ declarePreviewScheme(protocol);
 if (opts.preview) {
   app.whenReady().then(runPreview).catch(failStartup);
 } else if (!app.requestSingleInstanceLock()) {
-  app.quit();
+  // The primary has received the request. This process owns no windows or pending writes.
+  // Exit before Chromium starts a second session against the primary's GPU cache.
+  app.exit(0);
 } else {
   app.whenReady().then(start).catch(failStartup);
   app.on('window-all-closed', () => {});

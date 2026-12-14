@@ -5,19 +5,26 @@
   const states = { active: 'Alerting', pending: 'Confirming', normal: 'In range', unavailable: 'Reading unavailable' };
   const colors = { active: 'down', pending: 'retrying', normal: 'up' };
   const valueFormat = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
+  const translate = text => window.LastraI18n?.t(text) ?? text;
 
   function card(rule) {
     const root = element('article', 'service-check');
     root.dataset.ruleId = rule.id;
     root.tabIndex = -1;
     const header = element('header');
-    const state = element('span', 'service-check-state', states[rule.state]);
+    const learning = rule.baselineSeconds && Number.isFinite(rule.value) && !Number.isFinite(rule.baseline);
+    const state = element('span', 'service-check-state', translate(learning ? 'Collecting baseline' : states[rule.state]));
     state.dataset.state = colors[rule.state] ?? '';
     header.append(element('h4', '', rule.name), state);
-    const condition = rule.direction === 'above' ? 'at or above' : 'at or below';
+    const higher = rule.direction === 'above';
+    const condition = higher ? 'at or above' : 'at or below';
+    const baseline = Number.isFinite(rule.baseline) ? valueFormat.format(rule.baseline) + ' ' + rule.unit : '…';
+    const limit = rule.baselineSeconds
+      ? `${higher ? '+' : '−'}${rule.limit} ${rule.unit === '%' ? 'pp' : rule.unit} vs ${rule.baselineSeconds} s mean (${baseline})`
+      : `${condition} ${rule.limit} ${rule.unit}`;
     const value = Number.isFinite(rule.value) ? ` · Now ${valueFormat.format(rule.value)} ${rule.unit}` : '';
     root.append(header, element('p', 'app-view-secondary',
-      `${rule.metricName} ${condition} ${rule.limit} ${rule.unit} for ${rule.holdSeconds} s${value}`));
+      `${rule.metricName} ${limit} for ${rule.holdSeconds} s${value} · ${translate('Cooldown')} ${rule.cooldownSeconds ?? 60} s`));
     return root;
   }
 

@@ -2,7 +2,8 @@
 // seed, population, light and a still camera:
 //
 //   npx electron scripts/capture-habitat.js -- --habitat=terrarium [--stock={"jerboa":2}] [--seed=1234]
-//     [--from=12] [--frames=16] [--every=0.1] [--focus=jerboa] [--zoom=2] [--touch] [--night] [--textures=0] [--user] [--out=out/capture]
+//     [--from=12] [--frames=16] [--every=0.1] [--focus=jerboa] [--zoom=2] [--touch] [--night] [--textures=0] [--user]
+//     [--furniture=[{"type":"monkeyLadder","x":0,"depth":45,"size":125,"rotation":30}]] [--quality=eco] [--out=out/capture]
 //
 // It draws the habitat offscreen at 2560 × 720 like the XENEON EDGE, runs it to --from seconds, then
 // saves --frames PNG frames --every seconds apart (a small step gives slow motion) and a contact sheet;
@@ -37,7 +38,7 @@ const options = {
   habitat, saved, stock: args.stock ? JSON.parse(args.stock) : null, seed: args.seed ? Number(args.seed) : null,
   from: Number(args.from ?? 12), frames: Number(args.frames ?? 16), every: Number(args.every ?? .1),
   night: Boolean(args.night), textures: args.textures !== '0', focus: args.focus ?? null, touch: Boolean(args.touch),
-  zoom: Math.max(1, Number(args.zoom ?? 1)),
+  zoom: Math.max(1, Number(args.zoom ?? 1)), furniture: args.furniture ? JSON.parse(args.furniture) : null, quality: args.quality ?? null,
 };
 const rootUrl = pathToFileURL(root + path.sep).href;
 const page = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#000">
@@ -51,9 +52,10 @@ window.__frames = []; window.__spots = [];
 try {
   const { normalizeAquarium, activeHabitat } = window.LastraAquariumSettings;
   const env = options.habitat;
-  let settings = normalizeAquarium({ ...options.saved, environment: env });
+  let settings = normalizeAquarium({ ...options.saved, environment: env, ...(options.quality ? { quality: options.quality } : {}) });
   const habitats = { ...settings.habitats, [env]: { ...settings.habitats[env], plantsOnly: false,
     ...(options.stock ? { stock: options.stock } : {}), ...(options.seed !== null ? { seed: options.seed } : {}),
+    ...(options.furniture ? { decorations: options.furniture } : {}),
     texturesEnabled: options.textures } };
   settings = normalizeAquarium({ ...settings, habitats });
   settings = { ...settings, ...activeHabitat(settings) };

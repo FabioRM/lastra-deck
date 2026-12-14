@@ -6,14 +6,19 @@ import { liveryFor } from './habitat-liveries.mjs';
 // leg or tail, so every individual can articulate without a draw call for each appendage.
 // Each species also has its own livery (colours by body region, up to two marking layers, a finish,
 // iris and pupil) and its own proportions and optional parts, so no two species of a habitat share a shape.
-export const JOINT = { fixed:0, leg:1, wing:2, tail:3, ripple:4, feeler:5, paddle:6, shin:7, sole:8, perchFoot:9 };
+export const JOINT = { fixed:0, leg:1, wing:2, tail:3, ripple:4, feeler:5, paddle:6, shin:7, sole:8, perchFoot:9, load:10, fruit:11 };
 export const REGION = { body:0, head:1, tail:2, limb:3, wing:4, fin:5, eye:6, crest:7, shell:8 };
 const fixed = [JOINT.fixed,0,0,0,0];
+// A part fixed to the body but hinged for a gesture (an ear that turns, the fiddler crab's big claw, the
+// flower mantis's display wings) keeps joint kind 0 and carries its hinge point in the joint, which a
+// gesture reads; the gait leaves it alone.
+const hinged = (x,y,z) => [JOINT.fixed,x,y,z,0];
 const axes = new THREE.Vector3(0,1,0);
 const sphereCache = new Map();
 function sphere(quality) {
   if (!sphereCache.has(quality)) {
-    const segments = {eco:8,balanced:12,high:16}[quality] ?? 12;
+    // A fin that bends in a wave along its length needs more stations along it than any quality gives.
+    const segments = {eco:8,balanced:12,high:16,fin:28}[quality] ?? 12;
     sphereCache.set(quality,new THREE.SphereGeometry(1,segments,segments/2+1));
   }
   return sphereCache.get(quality);
@@ -84,6 +89,7 @@ function buildModel(species,quality) {
   const beak = new THREE.Color(livery.beak ?? (['toucan','parrot'].includes(species.form) ? livery.accent : '#2a2522'));
   const legs = new THREE.Color(livery.legs ?? '#3a3330');
   const mat = {skin:primary,body:primary,accent,belly,dark:shadow,shell,eye,light:catchlight,iris,beak,legs,leaf:new THREE.Color('#659554')};
+  mat.tongue=new THREE.Color(species.id==='blueTongue'?'#345aff':'#da7f86');
   const regionColors = Object.fromEntries(Object.entries(livery.regions).map(([key, value]) => [REGION[key], new THREE.Color(value)]));
   const layers = livery.marks.map(([pattern, color, scale = 1, where = 'body head tail']) => ({
     code: patternCode(pattern, scale), color: new THREE.Color(color), where: new Set(where.split(/\s+/)),
@@ -161,15 +167,17 @@ function buildModel(species,quality) {
       }
       if (livery.glow && (ink==='accent' || region===REGION.crest)) light=Math.max(light,livery.glow);
       colors.push(shade.r,shade.g,shade.b);
-      joints.push(rig[0],rig[1],rig[2],rig[3]); details.push(rig[4],light);
+      joints.push(rig[0],rig[1],rig[2],rig[3]);
+      // Only the coloured eye and pupil retract beneath the green eyelid.
+      details.push(species.id==='redEye' && region===REGION.eye ? -2 : rig[4],species.id==='nightStalker' && ink==='iris' ? 2 : light);
     }
     if(geometry.index) for(const i of geometry.index.array) indices.push(offset+i);
     else for(let i=0;i<at.count;i++) indices.push(offset+i);
   }
-  function oval(ink,x,y,z,sx,sy,sz,rig=fixed,angles=null,light=0) {
+  function oval(ink,x,y,z,sx,sy,sz,rig=fixed,angles=null,light=0,detail=quality) {
     rot.setFromEuler(euler.set(...(angles ?? [0,0,0])));
     matrix.compose(center.set(x,y,z),rot,size.set(sx,sy,sz));
-    append(sphere(quality),ink,rig,light);
+    append(sphere(detail),ink,rig,light);
   }
   function box(ink,x,y,z,sx,sy,sz,rig=fixed,angles=null,light=0) {
     rot.setFromEuler(euler.set(...(angles ?? [0,0,0])));
@@ -235,8 +243,14 @@ function buildModel(species,quality) {
     for(const side of [-1,1]) {
       oval('body',x,y,z*side,r*1.06,r*.87,r*.55,rig);
       oval('iris',x+r*.07,y,(z+r*.25)*side,r*.88,r*.71,r*.40,rig);
-      const [px,py]=pupil==='slit' ? [.24,.64] : pupil==='horizontal' ? [.60,.26] : pupil==='heart' ? [.40,.40] : [.57,.64];
-      oval('eye',x+r*.13,y,(z+r*.52)*side,r*px,r*py,r*.24,rig);
+      if(pupil==='triangle') {
+        const face=(z+r*.66)*side;
+        membrane('eye',[[x-.46*r,y+.36*r,face],[x+.67*r,y+.36*r,face],[x+.1*r,y-.58*r,face]],
+          [x+.1*r,y,face+side*.08*r],rig);
+      } else {
+        const [px,py]=pupil==='slit' ? [.24,.64] : pupil==='horizontal' ? [.60,.26] : pupil==='heart' ? [.40,.40] : [.57,.64];
+        oval('eye',x+r*.13,y,(z+r*.52)*side,r*px,r*py,r*.24,rig);
+      }
       oval('light',x+r*.29,y+r*.23,(z+r*.72)*side,r*.15,r*.12,r*.07,rig);
       if (parts.has('eyelids')) oval('body',x+r*.05,y+r*.42,(z+r*.25)*side,r*.95,r*.32,r*.5,rig);
     }
@@ -252,11 +266,12 @@ function buildModel(species,quality) {
     const toes=webbed || skinType===tissue.scale || form==='wader';
     const sole=[f[0]+radius*.53,f[1],f[2]];
     const pads=parts.has('pads') ? 1.35 : 1;
-    oval('body',...sole,radius*(toes?1.16:1.42),radius*.39,radius*(webbed?1.05:.69),lower);
+    const footInk=species.id==='egret'?'accent':'body';
+    oval(footInk,...sole,radius*(toes?1.16:1.42),radius*.39,radius*(webbed?1.05:.69),lower);
     if(toes) for(let j=-1;j<=1;j++) {
       const length=(form==='wader'?4.4:webbed?2.45:1.86)*S.toes-.33*Math.abs(j);
       const end=[sole[0]+radius*length,f[1]-.012,sole[2]+j*radius*(webbed?1.42:1.25)];
-      segment('body',sole,end,radius*.20,true,lower);
+      segment(footInk,sole,end,radius*.20,true,lower);
       if(webbed || pads>1) oval('belly',...end,radius*.34*pads,radius*.13,radius*.29*pads,lower);
     }
     if (parts.has('hairyLegs')) for (let j=1;j<=3;j++) {
@@ -292,7 +307,28 @@ function buildModel(species,quality) {
       segment('dark',[hx(.513),h+.019,s*.145*hs],[hx(.686),h+.032,s*.051*hs],.007,true);
       oval('dark',hx(.663),h+.081*hs,s*.061*hs,.012,.008,.007);
     }
+    if(species.id==='crocSkink') for(const s of [-1,1])
+      oval('iris',hx(.52),h+.145*hs,s*.157*hs,.079*hs,.069*hs,.021);
     eyes(hx(.52),h+.145*hs,(gecko?.182:.16)*hs,(chameleon?.109:.055)*hs);
+    if(species.id==='blueTongue' || species.id==='whiptail') {
+      const wide=species.id==='blueTongue', lip=[hx(.65),h+.055*hs,0];
+      const rig=[JOINT.load,...lip,0];
+      oval('tongue',lip[0]+.13,lip[1]-.016,0,.155,.017,wide?.064:.013,rig);
+      if(!wide) for(const side of [-1,1]) segment('tongue',[lip[0]+.23,lip[1]-.016,0],
+        [lip[0]+.34,lip[1]-.02,side*.034],.009,true,rig);
+    }
+    if(['dayGecko','crestedGecko','pantherChameleon'].includes(species.id)) {
+      const lip=[hx(.674),h+.031*hs,0], tip=species.id==='crestedGecko'
+        ? [hx(.52),h+.148*hs,.228*hs] : [hx(.725),lip[1]-.055,0];
+      const tongue=[JOINT.load,...lip,0];
+      segment('tongue',lip,tip,.023,false,tongue);
+      oval('tongue',...tip,.038,.03,.031,tongue);
+    }
+    if(species.id==='spottedSalamander') for(const s of [-1,1]) for(let i=0;i<6;i++) {
+      const x=-.32+i*.108;
+      oval('accent',x,h+.154,s*.086,.039,.024,.036);
+      segment('dark',[x,h+.11,s*.159],[x-.014,h-.064,s*.196],.009,true);
+    }
     if(trait==='eyelash'||trait==='helmet'||parts.has('helmetPlates')) for(const s of [-1,1]) {
       if (trait==='helmet' || parts.has('helmetPlates')) {
         // Flat bony plates rather than soft spines.
@@ -340,7 +376,8 @@ function buildModel(species,quality) {
     if(parts.has('sideSpines')) for(const s of [-1,1]) spines('shell',[-.36*S.length,h-.02,s*girth*1.02],[.16*S.length,h-.02,s*girth*.92],6,.06,.026,.02);
     if(parts.has('tubercles')) for(let j=0;j<10;j++) for(const s of [-1,1]) {
       const x=(-.42+j*.065)*S.length;
-      oval('accent',x,h+stomach*.82,s*girth*(.32+.18*(j%2)),.018,.016,.018);
+      if(species.id==='ribbedNewt') oval('accent',x,h+.025,s*girth*(.82+.17*Math.sin(j*.35)),.025,.035,.025);
+      else oval('accent',x,h+stomach*.82,s*girth*(.32+.18*(j%2)),.018,.016,.018);
     }
     if(parts.has('fringe')) for(const s of [-1,1]) {
       membrane('skin',[[hx(.62),h-.02,s*.13*hs],[hx(.36),h-.05,s*.2*hs],[.1,h-.06,s*girth*1.35],[-.4,h-.04,s*girth*1.1]],
@@ -369,13 +406,16 @@ function buildModel(species,quality) {
       const tail=[];
       for(let j=0;j<=7;j++) {
         const t=j/7, radius=(.007+(1-t)**.81*(gecko?.133:.092))*S.tailGirth;
-        tail.push([root[0]+.03-t*.78*S.tail,h-.11*t,radius*(parts.has('flatTail')?.6:1),radius*(gecko?1.16:1)*(parts.has('flatTail')?1.5:1),.072*Math.sin(t*4.3)]);
+        // A tail carried low (tailDrop) sinks further towards the ground on its way to the tip.
+        const blade=form==='newt' || species.id==='waterDragon';
+        tail.push([root[0]+.03-t*.78*S.tail,h-.11*t*S.tailDrop,radius*(blade?1.48:parts.has('flatTail')?.6:1),
+          radius*(blade?.64:gecko?1.16:1)*(parts.has('flatTail') && !blade?1.5:1),.072*Math.sin(t*4.3)]);
       }
       body('skin',tail.reverse(),rig);
       const last=[tail[0][0],tail[0][1],tail[0][4]];
       if(trait==='knob') oval('accent',...last,.083,.061,.067,rig);
       if(trait==='leafTail') oval('skin',last[0]+.1,h-.09,.06,.24,.048,.15,rig,[0,-.24,0]);
-      if(parts.has('paddleTail')) oval('skin',last[0]+.18,h-.06,0,.26,.09,.025,rig);
+      if(parts.has('paddleTail')) oval('skin',last[0]+.18,h-.06,0,.26,.138,.025,rig);
     }
   }
   function serpent() {
@@ -385,7 +425,8 @@ function buildModel(species,quality) {
     const spine=[];
     for(let i=0;i<19;i++) {
       const t=i/18,x=(-1.24+t*2.15)*length,z=Math.sin(t*7.4)*curve;
-      const r=(.043+.097*Math.sin(Math.PI*t*.85))*girth*(t<.2 ? S.tail+(1-S.tail)*t/.2 : 1);
+      const taper=species.id==='ribbonSnake'?.22+.78*Math.min(1,t*3):t<.2 ? S.tail+(1-S.tail)*t/.2 : 1;
+      const r=(.043+.097*Math.sin(Math.PI*t*.85))*girth*taper;
       spine.push([x,.020+r,r*(parts.has('flat')?.55:1),alien||parts.has('flat')?r*1.48:r,z]);
       if(alien && i%2===0 && !parts.has('noFins')) segment('accent',[x,.16,z],[x-.058,.29+r,z],.05,true,rig,.72);
       if(parts.has('tufts') && i%2===1) oval('accent',x,.04+2*r,z,.035,.05,.035,rig,null,.4);
@@ -400,6 +441,11 @@ function buildModel(species,quality) {
       [tip+.194*hl,.134*girth,.038,.045,z],[tip+.203*hl,.134*girth,.01,.01,z]);
     body('skin',spine,rig);
     for(const s of [-1,1]) {
+      if(species.id==='grassSnake') {
+        oval('dark',tip-.147,.116,s*.075,.061,.095,.075,rig);
+        oval('accent',tip-.099,.139,z*.73+s*.077,.038,.089,.056,rig);
+      }
+      if(species.id==='ribbonSnake') segment('light',[tip,.096,z+s*.096],[tip+.192,.09,z+s*.044],.013,true,rig);
       oval('eye',tip+.063*hl,.201*girth,z+s*.108*S.head,.039*S.eyes,.037*S.eyes,.031,rig);
       oval('iris',tip+.06*hl,.201*girth,z+s*.1*S.head,.046*S.eyes,.042*S.eyes,.03,rig);
       if(trait==='horns') segment('accent',[tip+.01,.23*girth,z+s*.11*S.head],[tip-.014,(.23+.095*S.horns)*girth,z+s*.145*S.head],.039,true,rig,.33);
@@ -411,9 +457,13 @@ function buildModel(species,quality) {
   }
   function chelonian() {
     const dome=(trait==='flatShell'?.68:1)*S.dome, len=S.length;
-    oval('belly',0,.23*S.height,0,.53*len,.18,.36*S.girth);
+    const musk=species.id==='muskTurtle', painted=species.id==='paintedTurtle', spotted=species.id==='spottedTurtle';
+    oval('belly',0,.23*S.height,0,(musk?.39:.53)*len,.18,(musk?.22:.36)*S.girth);
     zone=REGION.shell;
-    oval('skin',-.04,.33*S.height,0,.55*len,.31*dome,.378*S.girth);
+    // Keep the high dome above the plastron, so the feet set the ground plane.
+    const trim=musk?.055:0;
+    oval('skin',-.04,.33*S.height+trim,0,.55*len,.31*dome-trim,.378*S.girth);
+    if(painted) oval('accent',-.04,.293,0,.563*len,.046,.389*S.girth);
     const shellPoint=(u,v,lift)=>[-.04+.55*len*u,.33*S.height+.31*dome*Math.sqrt(Math.max(.02,1-u*u-v*v))+lift,.378*S.girth*v];
     for(let row=-1;row<=1;row++) for(let i=0;i<5-Math.abs(row);i++) {
       const u=(i-(row===0?2:1.5))*.35, v=row*(.50-.09*u*u);
@@ -423,20 +473,34 @@ function buildModel(species,quality) {
       });
       const peak=parts.has('pyramids') ? .08 : .031;
       membrane('shell',outline(1,.006),shellPoint(u,v,peak),fixed);
-      membrane(livery.scuteInk ?? (species.id==='starTortoise'?'accent':'skin'),outline(.68,.021),shellPoint(u,v,peak+.004),fixed,.10);
+      membrane(livery.scuteInk ?? (species.id==='starTortoise'?'accent':'skin'),outline(painted?.88:.68,.021),shellPoint(u,v,peak+.004),fixed,.10);
+      if(spotted) oval('belly',...shellPoint(u,v,peak+.009),.032,.018,.032);
     }
     if(parts.has('keel')) for(let j=0;j<5;j++) oval('shell',-.04+(-.36+j*.18)*len,.33*S.height+.31*dome+.02,0,.06,.025,.025);
     if(parts.has('waist')) for(const s of [-1,1]) oval('shell',-.04,.3*S.height,s*.33*S.girth,.2*len,.12*dome,.04);
     zone=null;
     if(parts.has('gular')) oval('shell',.5*len,.2*S.height,0,.1,.03,.12);
     const neck=S.neck;
-    oval(eyeSpec,(.54+.06*(neck-1))*len,.32*S.height,0,.23*neck,.12*S.head,.14*S.head);
+    if(musk) {
+      body('skin',[[.30,.3,.085,.092],[.56,.33,.13,.15],[.69,.34,.12,.143],[.79,.315,.075,.103],[.87,.30,.02,.026]]);
+      for(const s of [-1,1]) for(const y of [.29,.384])
+        segment('accent',[.43,y,.115*s],[.74,y+.008,.132*s],.012);
+    } else oval(eyeSpec,(.54+.06*(neck-1))*len,.32*S.height,0,.23*neck,.12*S.head,.14*S.head);
+    if(spotted || painted) for(const s of [-1,1]) {
+      if(spotted) oval('accent',.536,.366,s*.131,.037,.028,.019);
+      else segment('accent',[.34,.283,s*.109],[.55,.30,s*.138],.017);
+    }
     eyes((.64+.1*(neck-1))*len,.36*S.height,.105*S.head,.043);
-    if(parts.has('barbels')) for(const s of [-1,1]) segment('belly',[.66*len,.29*S.height,s*.03],[.68*len,.24*S.height,s*.04],.008,true);
+    if(parts.has('barbels')) for(const s of [-1,1]) segment('belly',[.70*len,.24*S.height,s*.03],[.74*len,.15*S.height,s*.04],.016,true);
     segment('body',[-.48*len,.21,0],[-.72*len,.13,0],.067,true);
+    // A tortoise walks in diagonal pairs whose hind foot leaves the ground a seventh of a step before the
+    // forefoot across from it, so its feet lift one after another (left hind, right fore, right hind, left
+    // fore) instead of two at once as in a trot. A pond turtle walks out on the bank the same way, and in the
+    // water the hind foot of each pair strokes a little before the forefoot.
+    const lead=form==='tortoise' || form==='turtle' ? .3*Math.PI : 0;
     for(const s of [-1,1]) {
       limb(s,[.29*len,.21,.21*S.girth],[.35*len,.17,.34*S.girth*S.legs],[.39*len,.06,.36*S.girth*S.legs],.09*S.limbGirth,0,form==='turtle');
-      limb(s,[-.29*len,.21,.21*S.girth],[-.32*len,.16,.34*S.girth*S.legs],[-.38*len,.06,.33*S.girth*S.legs],.09*S.limbGirth,Math.PI,form==='turtle');
+      limb(s,[-.29*len,.21,.21*S.girth],[-.32*len,.16,.34*S.girth*S.legs],[-.38*len,.06,.33*S.girth*S.legs],.09*S.limbGirth,Math.PI+lead,form==='turtle');
     }
   }
   function anuran() {
@@ -448,7 +512,30 @@ function buildModel(species,quality) {
       const a=j*2.4, r=.08+.11*((j*7)%5)/5;
       oval('accent',-.15+Math.cos(a)*r*1.3,.37*S.height+.04,Math.sin(a)*r*1.6,.026,.018,.026);
     }
-    if(parts.has('vocalSacs')) for(const s of [-1,1]) oval('belly',.33,.25,s*.2*hs,.05,.045,.04);
+    // A marsh frog has two lateral sacs, the reed frog one below its jaw.
+    // The fixed pivot lets each membrane inflate without pulling the face.
+    if(parts.has('vocalSacs')) for(const s of [-1,1]) {
+      const z=s*.207*hs;
+      oval('accent',.31,.27,z,.071,.066,.059,[JOINT.fixed,.31,.27,z,0]);
+    }
+    if(species.id==='reedFrog') oval('accent',.32,.161,0,.085,.064,.083,[JOINT.fixed,.32,.161,0,0]);
+    if(species.id==='strawberryDart') {
+      const rider=[JOINT.load,-.09,.446,0,0];
+      oval('dark',-.09,.485,0,.11,.064,.076,rider);
+      segment('dark',[-.14,.47,0],[-.335,.435,.048],.038,true,rider);
+      for(const side of [-1,1]) oval('iris',-.021,.518,side*.039,.016,.016,.016,rider);
+    }
+    if(species.id==='goldDart') {
+      const tongue=[JOINT.load,.504,.23,0,0];
+      oval('tongue',.52,.23,0,.036,.022,.021,tongue);
+    }
+    if(species.id==='belliedToad') {
+      oval('belly',-.016,.17,0,.385,.116,.281);
+      for(const s of [-1,1]) for(const x of [-.19,.035,.19])
+        oval('dark',x,.067+Math.abs(x)*.1,s*(.081+.17*x),.053,.019,.049);
+    }
+    if(species.id==='leopardFrog' || species.id==='marshFrog') for(const s of [-1,1])
+      segment('belly',[-.31,.345,.148*s],[.25,.408,.157*s],.015);
     for(const s of [-1,1]) {
       if(trait==='brows') segment('accent',[.30,.411,s*.154*hs],[.21,.577,s*.213*hs],.093,true);
       if(parts.has('heelFrill')) oval('accent',-.42,.12,s*.36,.08,.02,.05);
@@ -469,13 +556,16 @@ function buildModel(species,quality) {
     const nose=((tapir?.733:.663)+(S.snout-1)*.15)*L;
     oval('dark',nose,h+.17*S.neck,0,.05,.056,.073);
     if(parts.has('proboscis')) segment('skin',[nose-.02,h+.17*S.neck,0],[nose+.13,h+.1*S.neck,0],.045,false);
-    if(parts.has('pouches')) for(const s of [-1,1]) oval('skin',.45*L,h+.16*S.neck,s*.12*hs,.08*hs,.07*hs,.06*hs);
+    if(parts.has('pouches')) for(const s of [-1,1]) oval('skin',.45*L,h+.16*S.neck,s*.12*hs,.12*hs,.10*hs,.096*hs,
+      [JOINT.load,.45*L,h+.16*S.neck,s*.12*hs,0]);
     eyes(.46*L,h+.253*S.neck,.149*hs,.046);
     for(const s of [-1,1]) {
       const earHeight=(hare?.29:trait==='largeEars'?.249:.096)*S.ears;
-      oval('shell',.31*L,h+.37*S.neck+earHeight*.41,s*.117*hs,.080*S.earWidth,earHeight,.074,fixed,[s*.22,0,-.12]);
-      oval('belly',.337*L,h+.39*S.neck+earHeight*.41,s*.144*hs,.054*S.earWidth,earHeight*.70,.042);
-      if(parts.has('earTips')) oval('dark',.31*L,h+.37*S.neck+earHeight*1.25,s*.117*hs,.05,earHeight*.25,.05,fixed,[s*.22,0,-.12]);
+      // Each ear turns about its own base.
+      const ear=hinged(.31*L,h+.37*S.neck,s*.117*hs);
+      oval('shell',.31*L,h+.37*S.neck+earHeight*.41,s*.117*hs,.080*S.earWidth,earHeight,.074,ear,[s*.22,0,-.12]);
+      oval('belly',.337*L,h+.39*S.neck+earHeight*.41,s*.144*hs,.054*S.earWidth,earHeight*.70,.042,ear);
+      if(parts.has('earTips')) oval('dark',.31*L,h+.37*S.neck+earHeight*1.25,s*.117*hs,.05,earHeight*.25,.05,ear,[s*.22,0,-.12]);
       if(trait==='earTufts'||trait==='mane') for(let j=0;j<5;j++) {
         const a=j*.48;
         oval(trait==='earTufts'?'belly':'accent',.31*L-.069*Math.sin(a),h+.22+.14*Math.cos(a),
@@ -503,13 +593,36 @@ function buildModel(species,quality) {
   function avian() {
     const wader=form==='wader',toucan=form==='toucan',parrot=form==='parrot',hummer=form==='hummingbird';
     const y=(wader?.64:.23)*(wader ? S.legs : 1)+(!wader ? (S.legs-1)*.12 : 0);
-    const head=wader?y+.42*S.neck:y+.175*S.neck;
+    const head=wader?y+.52*S.neck:y+.175*S.neck;
+    const skull=wader?[JOINT.fixed,.348,head,1,0]:fixed;
     const p2=S.plump;
-    body('skin',[[-.482,y+.035,.016,.025],[-.325,y+.018,.125*p2,.132*p2],[-.131,y,.187*p2,.18*p2],
-      [.066,y,.193*p2,.199*p2],[.161,y+.036,.163*p2,.152*p2],[.245,wader?y+.236*S.neck:y+.117*S.neck,wader?.074:.12*S.neck,wader?.061:.105],
+    const torso=[[-.482,y+.035,.016,.025],[-.325,y+.018,.125*p2,.132*p2],[-.131,y,.187*p2,.18*p2],
+      [.066,y,.193*p2,.199*p2],[.161,y+.036,.163*p2,.152*p2]];
+    if(wader) {
+      body('skin',[...torso,[.252,y+.06,.073,.085],[.276,y+.055,.014,.017]]);
+      // Each ring pivots around its centre as the folded neck straightens.
+      // Keep the skull, eye and bill on the very last pivot.
+      const curve=new THREE.CatmullRomCurve3([
+        new THREE.Vector3(.18,y+.05,0),new THREE.Vector3(.27,y+.19*S.neck,0),
+        new THREE.Vector3(.18,y+.38*S.neck,0),new THREE.Vector3(.348,head,0)]);
+      const rings=quality==='eco'?9:15, sides=quality==='eco'?7:10;
+      const tube=new THREE.TubeGeometry(curve,rings,species.id==='egret'?.059:.088,sides);
+      const start=joints.length;
+      matrix.identity(); append(tube,'belly',fixed,0); tube.dispose();
+      for(let i=0;i<=rings;i++) {
+        const centre=curve.getPointAt(i/rings);
+        for(let j=0;j<=sides;j++) {
+          const offset=start+4*(i*(sides+1)+j);
+          joints[offset+1]=centre.x; joints[offset+2]=centre.y; joints[offset+3]=i/rings;
+        }
+      }
+      zone=REGION.head;
+      oval('skin',.348,head,0,.165,.135,.137,skull);
+      zone=null;
+    } else body('skin',[...torso,[.245,y+.117*S.neck,.12*S.neck,.105],
       [.348,head,.156*S.head,.141*S.head],[.442,head-.004,.103*S.head,.106*S.head],[.50,head-.014,.031,.051]]);
     headFrom=.27;
-    eyes(.388,head+.039,.122*S.head,.040);
+    eyes(.388,head+.039,.122*S.head,.040,skull);
     const length=(trait==='bigBill'?.51:toucan?.40:wader?.41:hummer?.37:form==='kingfisher'?.30:.17)*S.beak;
     const depth=S.beakDepth;
     const from=[.46,head-.018,0],to=[.46+length,head-(toucan?.081:.012)-(parts.has('curvedBill')?.09:0),0];
@@ -517,15 +630,38 @@ function buildModel(species,quality) {
       const mid=[.46+length*.55,head-.01,0];
       segment('beak',from,mid,(hummer?.023:.05)*depth,false);
       segment('beak',mid,to,(hummer?.02:.04)*depth,true);
-    } else segment('beak',from,to,(toucan?.131:hummer?.023:.067)*depth,true);
+    } else segment('beak',from,to,(toucan?.131:hummer?.023:.067)*depth,true,skull);
+    if(species.id==='finch') {
+      mat.grass=new THREE.Color('#dbc888');
+      segment('grass',[to[0],to[1],-.28],[to[0]-.02,to[1]+.03,.26],.015,true,[JOINT.load,...to,8]);
+    }
+    if(form==='kingfisher') {
+      // A silver minnow held across the bill on the return flight.
+      const jaw=[JOINT.load,.715,head-.02,0,0];
+      mat.silver=new THREE.Color('#a7c7c7');
+      oval('silver',.715,head-.046,0,.052,.071,.202,jaw);
+      oval('eye',.75,head-.028,.123,.014,.014,.014,jaw);
+      membrane('silver',[[.715,head-.04,-.15],[.715,head+.05,-.28],[.715,head-.14,-.28]],
+        [.724,head-.04,-.215],jaw);
+      for(const s of [-1,1]) oval('light',.293,head-.048,.165*s,.063,.071,.026);
+      oval('light',.41,head-.13,0,.065,.054,.084);
+    }
     if(toucan) {
       // The deep, laterally compressed upper bill gives toucans their characteristic profile.
+      if(species.id==='toco') {
+        const x=.48+length*.73;
+        mat.berry=new THREE.Color('#d73540');
+        oval('berry',x,head+.104,0,.074,.073,.074,[JOINT.fruit,x,head+.104,0,0]);
+      }
       oval('beak',.49+length*.31,head+.015,0,length*.53,.109*depth,.081*Math.min(1,depth),fixed,[0,0,-.065]);
       oval(parts.has('billTipRed')?'shell':'dark',.48+length*.81,head-.012,0,length*.15,.065*depth,.052,fixed,[0,0,-.30]);
     }
     if(parts.has('facePatch')) for(const s of [-1,1]) oval('accent',.40,head+.01,s*.1*S.head,.06,.055,.02);
-    if(trait==='plume') for(const s of [-1,1]) segment('belly',[.27,head+.088,s*.055],[.025,head+.129,s*.091],.02,true);
-    if(parts.has('crest')) for(let j=0;j<4;j++) segment('accent',[.36-j*.03,head+.12*S.head,0],[.24-j*.05,head+(.24+.03*j)*S.head,0],.022,true);
+    if(trait==='plume' && !parts.has('crest')) for(const s of [-1,1]) segment('belly',[.27,head+.088,s*.055],[.025,head+.129,s*.091],.02,true,skull);
+    if(species.id==='greenHeron') {
+      const crest=[JOINT.fixed,.348,head,2,0];
+      for(let j=0;j<4;j++) segment('beak',[.36-j*.03,head+.095,0],[.21-j*.046,head+.158-j*.008,0],.024,true,crest);
+    } else if(parts.has('crest')) for(let j=0;j<4;j++) segment('accent',[.36-j*.03,head+.12*S.head,0],[.24-j*.05,head+(.24+.03*j)*S.head,0],.022,true);
     if(parrot) segment('beak',[.56,head+.01,0],[.59,head-.13*depth,0],.057*depth,true);
     for(const s of [-1,1]) {
       const rig=wader?fixed:[JOINT.wing,0,y+.045,s*.102,s];
@@ -550,7 +686,8 @@ function buildModel(species,quality) {
       const tailLength=(trait==='shortFan'?.34:trait==='longFan'||parrot?.61:hummer?.28:.39)*S.tail;
       const tailRig=[JOINT.tail,-.30,y,0,0];
       if(parts.has('forkTail')) oval('shell',-.42-tailLength*.30,y+.016,s*.11,tailLength,.03,.05,tailRig,[0,s*.28,.09],.13);
-      else oval('shell',-.42-tailLength*.30,y+.016,s*.064,tailLength,.034,.071,tailRig,[0,s*.13,.09],.13);
+      else oval(trait==='longFan'?'skin':'shell',-.42-tailLength*.30,y+.016,s*.064,tailLength,.034,.071,tailRig,[0,s*.13,.09],.13);
+      if(trait==='longFan') segment('light',[-.38,y+.028,s*.12],[-.42-tailLength*1.27,y-.045,s*.22],.017,true,tailRig);
       if(parts.has('spikeTail')) segment('shell',[-.4,y+.01,s*.04],[-.4-tailLength*1.4,y+.03,s*.12],.012,true,tailRig);
     }
     if(parts.has('longCentralTail')) segment('belly',[-.4,y+.02,0],[-.4-.62*S.tail,y+.03,0],.02,true,[JOINT.tail,-.30,y,0,0]);
@@ -562,6 +699,8 @@ function buildModel(species,quality) {
     for(let i=0;i<6;i++) {
       const x=(-.02-i*.085)*L, y=.255-.13*(i/5)**1.65, radius=(.124-.010*i)*S.girth;
       oval(crystal && i%2===0?'accent':'shell',x,y,0,.10,radius,radius*.92);
+      if(species.id==='amano') for(const s of [-1,1])
+        oval('accent',x,y-.006,s*(radius*.92+.004),.034,.014,.009);
     }
     segment('shell',[.27,.29,0],[.27+.35*S.snout,.35,0],.042,true);
     eyes(.37,.32,.085,.044);
@@ -593,31 +732,52 @@ function buildModel(species,quality) {
       }
       if(alien && parts.has('stalks')) for(const s of [-1,1]) segment('shell',[.55*L,h+.05,s*.08],[.6*L,h+.25,s*.1],.016);
     } else if(crab) {
-      oval('skin',0,h,0,.37*S.width,.17*S.height,.345*S.girth);
+      body('skin',[[-.35,.04,.16],[-.29,.135,.31],[-.19,.16,.35],[.19,.17,.35],[.31,.13,.32],[.36,.06,.24]]
+        .map(([x,r,w])=>[x*S.width,h,r*S.height,w*S.girth]));
     } else if(stick) {
       segment('skin',[-.63*L,h-.03,0],[.43*L,h+.06,0],.075*S.girth);
       segment('accent',[-.43*L,h+.05,.023],[.18*L,h+.09,.03],.020);
       if(parts.has('thoraxSpines')) spines('shell',[-.2*L,h+.06,0],[.3*L,h+.1,0],5,.05,.02);
     } else {
       oval('skin',(ant?-.37:-.20)*L,h,0,(mantis?.38:.31)*L*S.abdomen,(spider?.205:.146)*S.girth*S.abdomen,(spider?.224:.159)*S.girth*S.abdomen*(parts.has('flatBody')?1.3:1));
+      // Forewings folded flat over the abdomen, hinged at the thorax; the startle display raises and
+      // spreads them to show the eyespots.
+      if(parts.has('displayWings')) {
+        const top=h+.146*S.girth*S.abdomen-.012;
+        for(const s of [-1,1]) oval('accent',-.11*L,top,s*.07,.27*L,.016,.115,hinged(.08,top,s*.03),[0,s*.10,0]);
+      }
       oval('shell',.14,h+.02,0,(ant?.12:.208)*S.thorax,.133*S.thorax*(parts.has('flatBody')?.6:1),(spider?.151:.134)*S.thorax);
     }
     const hx=(segments?.62:mantis?.41:.38)*(segments?L:1),hy=mantis?.46*S.height:h+.045;
     headFrom=hx-.08;
     if(mantis) segment('body',[.13,h,0],[hx,hy,0],.082);
-    oval(eyeSpec,hx,hy,0,(mantis?.118:.139)*S.head,.103*S.head,(mantis?.148:.118)*S.head);
-    eyes(hx+.055*S.head,hy+.046,.091*S.head,trait==='wideEyes'?.076:.044);
+    if(!crab) {
+      oval(eyeSpec,hx,hy,0,(mantis?.118:.139)*S.head,.103*S.head,(mantis?.148:.118)*S.head);
+      if(parts.has('stalks')) eyes(.6*L,h+.25,.1,.047);
+      else eyes(hx+.055*S.head,hy+.046,.091*S.head,trait==='wideEyes'?.076:.044);
+    }
     if(parts.has('pronotumShield')) oval('accent',hx-.02,hy+.04,0,.15,.04,.13);
     for(const s of [-1,1]) {
       for(let j=0;j<legs;j++) {
         const t=j/Math.max(1,legs-1), x=segments?(.52-t*1.10)*L:.21-t*.59;
         const reach=(spider?.49:stick?.44:crab?.39:segments?.22:.30)*S.legs;
-        if(mantis&&j===0) {
+        if(mantis&&j===0&&parts.has('foldedForelegs')) {
+          // A mantis walks on its four hind legs and carries its raptorial forelegs folded before the
+          // thorax, the tibia closed back along the underside of the femur, off the ground: built on the
+          // body, they stay gathered instead of hanging from a raised knee like a leg about to step.
+          const hip=[.30,.37,s*.08],knee=[.46,.27,s*.12],claw=[.37,.36,s*.11];
+          segment('body',hip,knee,.059,false);
+          segment('shell',knee,claw,.040,true);
+          oval('body',...knee,.047,.051,.048);
+        } else if(mantis&&j===0) {
           limb(s,[.30,.39,.09],[.53,.61,.26],[.57,.37,.28],.059,0);
           if(trait==='petalLegs') oval('accent',.41,.47,s*.184,.11,.050,.079,[JOINT.leg,.30,.39,s*.09,0],null,.35);
         } else {
-          limb(s,[x,h,.105],[x+(t-.5)*-.15,h*(cricket && j===2?2.45*S.hindLegs:1.04)*(spider?S.kneeHeight:1),reach*.75],
-            [x+(t-.5)*-.26,.033,reach+.053*Math.sin(t*Math.PI)],(segments?.027:spider?.050:.039)*S.limbGirth,
+          // A cricket's long hind thigh slopes up and back from the hip, its knee above and behind it, and the
+          // shin folds down and forward under it to the foot: a thigh standing straight up looked like a spike.
+          const hindKnee=cricket && j===2;
+          limb(s,[x,h,.105],[hindKnee ? x-.22*S.hindLegs : x+(t-.5)*-.15,hindKnee ? h*(1+S.hindLegs) : h*1.04*(spider?S.kneeHeight:1),reach*.75],
+            [x+(t-.5)*-.26,.033,reach+.053*Math.sin(t*Math.PI)],(segments?.027:spider?.050:species.id==='reedBeetle' && j===2?.058:.039)*S.limbGirth,
             segments ? j*.71 : spider || scorpion ? j*2.35 : j*Math.PI);
           if(parts.has('petalAllLegs') && !segments) oval('accent',x+(t-.5)*-.08,h*.95,s*reach*.5,.07,.03,.05,[JOINT.leg,x,h,s*.105,0],null,.3);
         }
@@ -631,17 +791,23 @@ function buildModel(species,quality) {
       }
       if(crab || scorpion) {
         const claw=S.claws, thin=parts.has('thinClaws') ? .55 : 1;
-        segment('body',[.26,h+.018,s*.12],[.46,h+.06,s*.38*S.armSpread],.074*thin);
-        oval('accent',.51,h+.09,s*.39*S.armSpread,.139*claw,.109*claw*thin,.095*claw*thin);
-        segment('accent',[.56,h+.11,s*.42*S.armSpread],[.56+.17*claw,h+.149,s*.44*S.armSpread],.052*claw*thin,true);
-        segment('body',[.55,h+.066,s*.36*S.armSpread],[.55+.17*claw,h+.080,s*.39*S.armSpread],.038*claw*thin,true);
-        if(trait==='largeClaw' && s>0) oval('accent',.53,h+.115,s*.406,.197,.159,.124);
+        // The fiddler crab's big claw is hinged at the shoulder so it can wave it.
+        const arm=trait==='largeClaw' && s>0 ? hinged(.26,h+.018,s*.12) : fixed;
+        segment('body',[.26,h+.018,s*.12],[.46,h+.06,s*.38*S.armSpread],.074*thin,false,arm);
+        oval('accent',.51,h+.09,s*.39*S.armSpread,.139*claw,.109*claw*thin,.095*claw*thin,arm);
+        segment('accent',[.56,h+.11,s*.42*S.armSpread],[.56+.17*claw,h+.149,s*.44*S.armSpread],.052*claw*thin,true,arm);
+        segment('body',[.55,h+.066,s*.36*S.armSpread],[.55+.17*claw,h+.080,s*.39*S.armSpread],.038*claw*thin,true,arm);
+        if(trait==='largeClaw' && s>0) oval('accent',.53,h+.115,s*.406,.197,.159,.124,arm);
         if(crab && parts.has('eyeStalks')) {
-          segment('shell',[.3,h+.1,s*.06],[.33,h+.1+.12*S.stalks,s*.08],.014);
-          oval('iris',.33,h+.12+.12*S.stalks,s*.08,.03,.03,.03);
+          const top=h+.12+.12*S.stalks, r=species.id==='vampireCrab'?.057:.04;
+          segment('shell',[.27,h+.08,s*.115],[.33,top,s*.165],.022);
+          oval('iris',.33,top,s*.165,r,r,r,fixed,null,species.id==='vampireCrab'?.21:0);
+          oval('eye',.33+r*.69,top,s*(.165+r*.43),r*.44,r*.55,r*.45);
         }
       }
       if(beetle||cricket) oval('skin',-.179*L,h+.089*S.elytra,s*.079,.326*L,.096*S.elytra,.095*S.girth,fixed,[s*.21,s*.054,0],.10);
+      if(species.id==='desertLocust') oval('belly',-.18,h+.12,s*.34,.29,.018,.33,
+        [JOINT.load,.06,h+.12,s*.06,0],[s*.18,s*.45,0]);
       if(trait==='mandibles'||trait==='fork') segment('dark',[.394,h+.11,s*.07],
         [.394+.256*S.horns,h+(trait==='fork'?.30:.136),s*(trait==='fork'?.062:.16)],.062,true);
       if(parts.has('ovipositor') && s>0) segment('shell',[-.45*L,h,0],[-.75*L,h+.12,0],.025,true);
@@ -661,10 +827,25 @@ function buildModel(species,quality) {
       segment('dark',[.21,h+.14,0],[.21+.51*S.horns,h+.31,0],.08,true);
       if(parts.has('cephalicHorn')) segment('dark',[.42,h+.1,0],[.42+.3*S.horns,h+.24,0],.05,true);
     }
+    if(species.id==='harvesterAnt') {
+      mat.seed=new THREE.Color('#ffdc83');
+      oval('seed',.56,h+.11,0,.104,.051,.056,[JOINT.load,.46,h+.09,0,0],[0,.28,.4]);
+    }
     if(trait==='broadLeaf'||trait==='carryLeaf') {
       const x=trait==='carryLeaf'?.44:-.092,y=trait==='carryLeaf'?.45:h+.05;
-      oval(trait==='carryLeaf'?'leaf':'skin',x,y,0,.36*(trait==='broadLeaf'?S.width:1),.056,.17*(trait==='broadLeaf'?S.width:1),fixed,[0,0,trait==='carryLeaf'?.79:.08]);
-      segment('accent',[x-.24,y+.044,0],[x+.25,y+.061,0],.017,true);
+      // The leafcutter's leaf is a load held in its mandibles (JOINT.load, hinged there): the shader shows it
+      // only while the ant carries it.
+      const held=trait==='carryLeaf' ? [JOINT.load,.394,h+.11,0,0] : fixed;
+      oval(trait==='carryLeaf'?'leaf':'skin',x,y,0,.36*(trait==='broadLeaf'?S.width:1),.056,.17*(trait==='broadLeaf'?S.width:1),held,[0,0,trait==='carryLeaf'?.79:.08]);
+      segment('accent',[x-.24,y+.044,0],[x+.25,y+.061,0],.017,true,trait==='carryLeaf' ? held : undefined);
+      if(species.id==='leafcutter') {
+        // A minim rides on the fragment and leaves with the load.
+        for(const [u,r] of [[-.042,.031],[.008,.021],[.046,.025]]) {
+          oval('dark',x+u,y+.122+u,0,r,r*.86,r*.9,held);
+        }
+        for(const side of [-1,1]) for(const u of [-.024,.012,.034])
+          segment('legs',[x+u,y+.11+u,0],[x+u+.024,y+.084+u,.049*side],.006,true,held);
+      }
     }
     if(parts.has('spinyAbdomen')) spines('shell',[-.4*L,h+.12,0],[-.05*L,h+.14,0],4,.07,.025,.02);
     if(parts.has('hornY')) { segment('dark',[hx+.05,hy+.08,0],[hx+.12,hy+.2,0],.03,false);
@@ -686,6 +867,12 @@ function buildModel(species,quality) {
     if(parts.has('proboscis')) segment('dark',[.3,.25,0],[.52,.17,0],.008,true);
     for(const s of [-1,1]) {
       const rig=[JOINT.wing,.09,.28,s*.06,s];
+      // Three pairs of legs under the thorax meet the seed head or leaf at the same height.
+      if(dragon || species.id==='peacock') for(let j=-1;j<=1;j++) {
+        const knee=[.10+j*.115,.105,s*.108];
+        segment('dark',[.10+j*.052,.20,s*.052],knee,.012);
+        segment('dark',knee,[.04+j*.083,.012,s*.042],.009);
+      }
       if(parts.has('featherAntennae')) oval('dark',.34,.35,s*.12,.08,.008,.04,fixed,[0,s*.6,.4]);
       else segment('dark',[.19,.28,s*.05],[.36,.37,s*.144],.013,true);
       for(let j=0;j<2;j++) {
@@ -698,7 +885,9 @@ function buildModel(species,quality) {
         if(!dragon && !firefly && !damsel) {
           oval('dark',x-.025,.307,z*.70,lead*.40,.013,.105,rig);
           oval('accent',x-.022,.319,z*.70,lead*.26,.012,.067,rig,null,.79);
-          if(trait==='trailingWings'&&j===1) oval('accent',x-.27,.272,z*.83,.252,.017,.041,rig,[0,s*.24,0],.48);
+          // The comet moth's hind wings run out into long, slender tails, twice the length of the body, that
+          // trail behind it from the lobe at the back of each hind wing, a little apart.
+          if(trait==='trailingWings'&&j===1) oval('shell',x-.80,.262,z*.42,.52,.014,.038,rig,[0,s*.07,0],.48);
           if(trait==='hookedWings'&&j===0) oval('accent',x+lead*.60,.29,z*.94,.092,.019,.063,rig,null,.48);
           if(parts.has('tails')&&j===1) segment('shell',[x-trail*.6,.265,z*.6],[x-trail*.6-.22*S.tails,.26,z*.7],.018,true,rig);
           if(parts.has('jaggedEdge')&&j===0) oval('shell',x+lead*.2,.29,z*.98,.05,.012,.04,rig);
@@ -709,6 +898,7 @@ function buildModel(species,quality) {
   }
   function fish() {
     const y=.19;
+    const medaka=species.id==='ricefish', panda=species.id==='pandaCory';
     const shoaling=form==='fish', height=(shoaling ? (species.id==='rainbowfish'?.78:.61) : 1)*S.height;
     const girth=(shoaling ? .72 : 1)*S.girth, L=S.length;
     const spine=[[-.488*L,y,.030,.031],[-.39*L,y,.063,.045],[-.19*L,y,.171,.112],[.046,y,.208,.144],
@@ -718,32 +908,88 @@ function buildModel(species,quality) {
       mat.skin=primary.clone().lerp(new THREE.Color('#a5bdb4'),.31);
       mat.shell=mat.skin.clone().lerp(belly,.32);
     }
+    if(medaka) {
+      // Flat back and a short upturned mouth at the film.
+      spine[2][1]+=.019; spine[4][1]+=.013; spine[5][1]+=.036;
+      spine[6][1]=y+.077; spine[7][1]=y+.099;
+    }
     body('skin',spine.map(([x,cy,h,r])=>[x,cy,h*height,r*girth]));
+    if(panda) {
+      mat.dark=new THREE.Color('#141414');
+      // Keep the eye mask and caudal spot readable with procedural texture disabled.
+      for(const s of [-1,1]) {
+        oval('dark',.31,y+.051,s*.095,.062,.123,.033,fixed,[0,0,-.32]);
+        oval('dark',-.31,y,s*.05,.069,.086,.022);
+      }
+    }
     eyes(.324,y+.061*height,.105*girth,.048*(shoaling?.78:1));
     const rig=[JOINT.tail,-.34*L,y,0,0];
     const tail=S.tail, lyre=parts.has('lyreTail');
-    membrane('accent',[[-.35*L,y,0],[(-.75*tail-(lyre?.15:0))*L,y+(.22+(lyre?.1:0))*height*tail,.014],[(shoaling?-.55:-.66)*L*(parts.has('forkTail')?.92:1),y,.010],
-      [(-.72*tail-(lyre?.15:0))*L,y-(.206+(lyre?.1:0))*height*tail,.012]],[-.54*L,y,.024],rig,.31);
-    membrane('shell',[[.17,y+.14*height,0],[-.17,y+.42*height*S.fins,.01],[-.27,y+.14*height,0]],[0,y+.20*height,.02],fixed,.14);
-    if(parts.has('twinDorsal')) membrane('shell',[[-.05,y+.13*height,0],[-.28,y+.32*height*S.fins,.01],[-.36,y+.12*height,0]],[-.2,y+.17*height,.02],fixed,.14);
+    if(species.id==='pearlDanio') {
+      membrane('accent',[[-.35*L,y,0],[-.65*L,y+.12,.01],[-.75*L,y+.075,.012],[-.76*L,y-.075,.012],
+        [-.65*L,y-.12,.01]],[-.54*L,y,.024],rig,.18);
+      for(const s of [-1,1]) segment('dark',[-.47*L,y+s*.018,0],[-.72*L,y+s*.079,.01],.013,false,rig);
+    } else {
+      membrane('accent',[[-.35*L,y,0],[(-.75*tail-(lyre?.15:0))*L,y+(.22+(lyre?.1:0))*height*tail,.014],[(shoaling?-.55:-.66)*L*(parts.has('forkTail')?.92:1),y,.010],
+        [(-.72*tail-(lyre?.15:0))*L,y-(.206+(lyre?.1:0))*height*tail,.012]],[-.54*L,y,.024],rig,.31);
+    }
+    if(lyre) {
+      for(const s of [-1,1]) {
+        const tip=[(s>0?-.75*tail-.15:-.72*tail-.15)*L,y+s*(s>0?.32:.306)*height*tail,.014];
+        segment('accent',[-.42*L,y+s*.045,0],tip,.027,false,rig);
+        segment('light',[-.54*L,y+s*.12,.008],tip,.011,true,rig);
+      }
+    }
+    if(medaka) {
+      membrane('shell',[[-.18,.266,0],[-.35,.352,.01],[-.38,.221,0]],[-.29,.268,.012],fixed,.14);
+      membrane('accent',[[.06,.107,0],[-.03,.026,.008],[-.35,.059,.008],[-.33,.142,0]],[-.15,.095,.01],fixed,.12);
+    } else if(parts.has('twinDorsal')) {
+      // Separate fan bases. A zero phase distinguishes the dorsal rays from the paired paddles.
+      mat.dark=new THREE.Color('#25251b');
+      for(const [x,w,h] of [[.126,.21,.23],[-.112,.25,.18]]) {
+        const base=y+(x>0?.13:.10), fan=[JOINT.paddle,x,base,0,0];
+        const front=[x-w*.44,base+h,0], back=[x-w,base+h*.67,.01];
+        membrane('accent',[[x,base,0],front,back,[x-w,base-.05,0]],[x-w*.6,base+h*.32,.02],fan,.13);
+        segment('dark',[x,base,0],front,.012,true,fan);
+        segment('dark',[x-w*.5,base,0],back,.011,true,fan);
+        segment('light',front,back,.012,false,fan);
+      }
+    } else {
+      membrane(panda?'dark':'shell',[[.17,y+.14*height,0],[-.17,y+.42*height*S.fins,.01],[-.27,y+.14*height,0]],[0,y+.20*height,.02],fixed,panda?0:.14);
+    }
     for(const s of [-1,1]) {
       const fin=[JOINT.paddle,.15,y,s*.105*girth,s];
       membrane('accent',[[.16,y,s*.10*girth],[-.11,y-.09*height,s*.34*girth*S.fins],[-.08,y-.11*height,s*.14*girth]],
         [-.02,y-.05*height,s*.18*girth],fin,.30);
-      if(form==='catfish' || parts.has('barbels')) for(let j=0;j<(parts.has('barbels')?3:1);j++)
+      const pairs=panda ? 2 : parts.has('barbels') ? 3 : form==='catfish' ? 1 : 0;
+      for(let j=0;j<pairs;j++)
         segment('shell',[.44*S.snout,y-.03,s*.03],[.6*S.snout,y-.10-j*.02,s*(.19-j*.05)],.012,true);
     }
   }
   function gastropod() {
+    const amber=species.id==='amberSnail', banded=species.id==='bandedSnail';
     oval('belly',-.09,.102,0,.55*S.length,.095,.15,[JOINT.sole,0,0,0,0]);
     oval('body',.34*S.length,.182,0,.176,.144,.139);
     zone=REGION.shell;
     const shellSize=S.shell, spire=S.spire;
     // A tall spire grows upwards from the same base.
-    oval('skin',-.12,.324*shellSize+.284*shellSize*Math.max(0,spire-1),0,.294*shellSize*(spire>1.2?.8:1),.284*shellSize*spire,.227*shellSize);
+    if(amber) {
+      oval('skin',-.12,.313,0,.37,.197,.191,fixed,[0,0,-.23]);
+      oval('skin',-.39,.391,0,.116,.106,.112);
+      oval('dark',.093,.228,0,.118,.123,.179);
+    } else oval('skin',-.12,.324*shellSize+.284*shellSize*Math.max(0,spire-1),0,.294*shellSize*(spire>1.2?.8:1),.284*shellSize*spire,.227*shellSize);
     if(spire>1.2) for(let j=1;j<=3;j++) oval('skin',-.15-j*.04,.324*shellSize+.18*j*spire*.35,0,.2*shellSize*(1-j*.2),.13*shellSize*(1-j*.18),.17*shellSize*(1-j*.2));
-    if(parts.has('lip')) oval('accent',-.02,.2,0,.06,.16*shellSize,.2*shellSize);
+    if(banded || amber) {
+      const rim=amber ? 'shell' : 'accent';
+      let prev;
+      for(let j=0;j<=12;j++) {
+        const t=j*Math.PI/6, point=[.108+.045*Math.cos(t),.242+.142*Math.cos(t),.194*Math.sin(t)];
+        if(prev) segment(rim,prev,point,amber?.012:.022);
+        prev=point;
+      }
+    } else if(parts.has('lip')) oval('accent',-.02,.2,0,.06,.16*shellSize,.2*shellSize);
     for(const s of [-1,1]) {
+      if(banded || amber) continue;
       let last=[-.075,.32*shellSize,s*.232*shellSize];
       for(let j=1;j<=14;j++) {
         const a=j*.51,r=(.018+j*.012)*shellSize,next=[-.12+Math.cos(a)*r,.322*shellSize+Math.sin(a)*r,s*(.235-r*.22)*shellSize];
@@ -765,26 +1011,37 @@ function buildModel(species,quality) {
     body('skin',[[-.52*S.length,h+.014,.013,.022],[-.39*S.length,h+.037,.162*S.girth,breadth*.82],[-.19*S.length,h+.044,(spire?.294:.216)*S.girth,breadth],
       [.018,h+.075,(spire?.322:hopper?.169:.217)*S.girth,breadth*.89],[.17,h+.048,.152,breadth*.65],
       [.31,h+.106*S.neck,.142*S.head,.159*S.head],[.438,h+.16*S.neck,.109*S.head,.147*S.head],[.506,h+.115*S.neck,.062,.105],[.53,h+.09*S.neck,.017,.041]],fixed,facets);
+    // Tall parts on the back (crests, the spire's crown, turret, needles, salt cubes, shield, blades) are
+    // hinged at their base: the carriage leans them against the body's accelerations.
     const crown=Math.round((spire?3:grazer?6:2)*S.crownCount);
     for(let j=0;j<crown;j++) {
       const x=-.35+(j+.50)*.7/crown,lift=(spire?.484:grazer?.19:.23)*S.crown;
-      segment('accent',[x,h+.14,0],[x-.111,h+lift+.13+.054*Math.sin(j),0],(spire?.105:.084)*S.crownWidth,true,fixed,.82);
+      segment('accent',[x,h+.14,0],[x-.111,h+lift+.13+.054*Math.sin(j),0],(spire?.105:.084)*S.crownWidth,true,hinged(x,h+.14,0),.82);
     }
     if(parts.has('turret')) {
-      oval('shell',-.05,h+.3,0,.13,.12,.13); segment('accent',[-.05,h+.36,0],[.15,h+.4,0],.035,false,fixed,.6);
-      oval('accent',.16,h+.4,0,.04,.04,.04,fixed,null,.95);
+      const mount=hinged(-.05,h+.2,0);
+      oval('shell',-.05,h+.3,0,.13,.12,.13,mount); segment('accent',[-.05,h+.36,0],[.15,h+.4,0],.035,false,mount,.6);
+      oval('accent',.16,h+.4,0,.04,.04,.04,mount,null,.95);
     }
     if(parts.has('needles')) for(let j=0;j<16;j++) { const a=j*2.4, e=(j%4)*.3+.2;
-      segment('accent',[-.1,h+.08,0],[-.1+Math.cos(a)*.18,h+.08+e*.35,Math.sin(a)*.22],.014,true,fixed,.5); }
-    if(parts.has('cubes')) for(let j=0;j<6;j++) box('accent',-.15+(j%3)*.08,h+.2+Math.floor(j/3)*.12+j*.02,(j%2-.5)*.08,.09,.09,.09,fixed,[j*.3,j*.5,0],.4);
+      segment('accent',[-.1,h+.08,0],[-.1+Math.cos(a)*.18,h+.08+e*.35,Math.sin(a)*.22],.014,true,hinged(-.1,h+.08,0),.5); }
+    // The salt spire's crown is a column of salt cubes on its back, each smaller and turned a little on the
+    // one below, hinged where it stands on the shell. In a heap the cubes lay inside the shell's curve and
+    // the panel saw one or two at most.
+    if(parts.has('cubes')) for(let j=0,y=h+.33;j<6;j++) {
+      const side=.11-.01*j;
+      box('accent',-.12+(j%2)*.014,y+side*.5,((j%3)-1)*.012,side,side,side,hinged(-.12,h+.33,0),[(j%2)*.12,j*.55,((j%3)-1)*.08],.4);
+      y+=side*.94;
+    }
     if(parts.has('sac')) oval('accent',-.25,h-.02,0,.16,.12,.14,fixed,null,.55);
-    if(parts.has('shield')) oval('shell',-.1,h+.17,0,.42,.05,breadth*1.25);
-    if(parts.has('blades')) for(let j=0;j<6;j++) membrane('accent',[[-.3+j*.11,h+.15,0],[-.34+j*.11,h+.5,0],[-.4+j*.11,h+.16,0]],[-.35+j*.11,h+.25,.005],fixed,.8);
+    if(parts.has('shield')) oval('shell',-.1,h+.17,0,.42,.05,breadth*1.25,hinged(-.1,h+.12,0));
+    if(parts.has('blades')) for(let j=0;j<6;j++) membrane('accent',[[-.3+j*.11,h+.15,0],[-.34+j*.11,h+.5,0],[-.4+j*.11,h+.16,0]],[-.35+j*.11,h+.25,.005],hinged(-.35+j*.11,h+.15,0),.8);
     if(parts.has('cracks')) for(let j=0;j<8;j++) segment('accent',[-.35+j*.09,h+.17,(j%2-.5)*.1],[-.31+j*.09,h+.19,(j%2-.5)*.18],.01,false,fixed,1.1);
     if(parts.has('gills')) for(const s of [-1,1]) oval('accent',-.05,h,s*breadth*.9,.12,.1,.06,fixed,null,.5);
     if(parts.has('proboscis')) segment('skin',[.5,h+.1,0],[.7,h-.05,0],.03,true);
-    if(parts.has('lanternTop')) { segment('shell',[.45,h+.15,0],[.65,h+.35,0],.02); oval('accent',.67,h+.37,0,.05,.05,.05,fixed,null,1); }
-    if(parts.has('spiral')) for(let j=0;j<10;j++) { const a=j*1.1; oval('accent',-.05+Math.cos(a)*.05,h+.2+j*.05,Math.sin(a)*.05,.05,.025,.05,fixed,null,.4); }
+    if(parts.has('lanternTop')) { const stalk=hinged(.45,h+.15,0);
+      segment('shell',[.45,h+.15,0],[.65,h+.35,0],.02,false,stalk); oval('accent',.67,h+.37,0,.05,.05,.05,stalk,null,1); }
+    if(parts.has('spiral')) for(let j=0;j<10;j++) { const a=j*1.1; oval('accent',-.05+Math.cos(a)*.05,h+.2+j*.05,Math.sin(a)*.05,.05,.025,.05,hinged(-.05,h+.15,0),null,.4); }
     if(parts.has('moss')) for(let j=0;j<12;j++) oval('accent',-.25+(j%6)*.08,h+.15+(j%3)*.01,(Math.floor(j/6)-.5)*.1,.05,.03,.05);
     if(parts.has('puffs')) for(let j=0;j<6;j++) oval('accent',-.25+j*.09,h+.16,(j%2-.5)*.12,.06,.06,.06,fixed,null,.3);
     if(parts.has('plasmaTail')) segment('accent',[-.5,h,0],[-.95,h+.15,0],.02,true,[JOINT.tail,-.5,h,0,0],1);
@@ -798,11 +1055,14 @@ function buildModel(species,quality) {
         oval('shell',x,h+.01,z,.111,.109,.044,fixed,[s*.25,0,-.31]);
         oval('accent',x-.053,h+.014,z+s*.025,.026,.076,.022,fixed,[s*.25,0,-.31],.49);
       }
-      const legCount=parts.has('tripod') ? (s>0 ? 2 : 1) : hopper?2:3;
+      const tripod=parts.has('tripod'), legCount=tripod ? (s>0 ? 2 : 1) : hopper?2:3;
       for(let j=0;j<legCount;j++) {
-        const x=.27-j*(hopper?.52:legCount===1?0:.26);
-        const foot=[x+(j===0?.19:-.20),.059,(tall?.47:.42)*S.legs];
-        limb(s,[x,h-.055,.13],[x+(j===0?.12:-.15),h*(hopper?1.35:.65),.37*S.legs],foot,(hopper&&j===1?.108:.059)*S.limbGirth,j*Math.PI);
+        // Three legs move one at a time: front right, then the left one, then rear right. The single left
+        // leg stands between the two right ones, so the three feet enclose the body's weight.
+        const single=legCount===1, x=single ? .08 : .27-j*(hopper?.52:.26);
+        const spread=S.spread, foot=[single ? .02 : x+(j===0?.19:-.20),.059,(tall?.47:.42)*S.legs*spread];
+        const phase=tripod ? (single ? 2*Math.PI/3-Math.PI : j*4*Math.PI/3) : j*Math.PI;
+        limb(s,[x,h-.055,.13],[single ? .06 : x+(j===0?.12:-.15),h*(hopper?1.35:.65),.37*S.legs*spread],foot,(hopper&&j===1?.108:.059)*S.limbGirth,phase);
         if(parts.has('racketFeet')) oval('shell',foot[0],.03,s*foot[2],.09,.012,.07);
       }
       const stalk=[.24,h+.12,s*.115],tip=[.46,h+.28*S.stalks,s*.213];
@@ -838,8 +1098,9 @@ function buildModel(species,quality) {
       if(petal) {
         const count=Math.round(3*S.petals);
         for(let j=0;j<count;j++) {
+          // The orchid ray's fins are finely divided along their length, for the wave that runs out along them.
           oval(j===1?'accent':'skin',.20-j*.22*3/count,h+.053,s*(.43+.06*Math.sin(j))*S.wings,.145*S.chord,.044,.39*S.wings*(parts.has('ribbonPetals')?1.5:1),rig,
-            [s*.11,s*(.28-j*.21*3/count),0],.44+j*.097);
+            [s*.11,s*(.28-j*.21*3/count),0],.44+j*.097,parts.has('rayFins') ? 'fin' : quality);
           if(parts.has('pointedPetals')) segment('accent',[.2-j*.22*3/count,h+.06,s*.6*S.wings],[.2-j*.22*3/count,h+.06,s*.95*S.wings],.03,true,rig,.5);
         }
       } else {
@@ -871,6 +1132,11 @@ function buildModel(species,quality) {
   geometry.computeBoundingBox(); geometry.computeBoundingSphere();
   return geometry;
 }
+
+// Most vertices one species may have at each quality. The many-legged millipedes are the largest today
+// (7.3, 11.6 and 17.2 thousand); a habitat of forty animals stays within a few hundred thousand vertices.
+// A test holds every species to it.
+export const VERTEX_BUDGET=Object.freeze({ eco:7500, balanced:12000, high:18000 });
 
 export function makeHabitatAnimalGeometry(resources,species,quality='balanced') {
   return resources.keep(buildModel(species,quality));

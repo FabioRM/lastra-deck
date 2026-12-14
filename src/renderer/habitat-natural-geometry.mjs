@@ -29,16 +29,19 @@ function rings(sides,levels,point) {
 }
 
 export function erodedStone(kind='boulder') {
-  const small=kind==='chip',mesa=kind==='mesa',slate=kind==='slate',chimney=kind==='chimney';
+  const small=kind==='chip',mesa=kind==='mesa',slate=kind==='slate',chimney=kind==='chimney',round=kind==='round';
   return rings(small ? 10 : 30, small ? 6 : 20,(a,t)=>{
     const y=2*t-1;
-    const bevel=Math.max(.005,Math.sqrt(Math.max(0,1-Math.pow(Math.abs(y),mesa||slate ? 6 : 3.25))));
+    const bevel=Math.max(.005,Math.sqrt(Math.max(0,1-Math.pow(Math.abs(y),mesa||slate ? 6 : round ? 2.5 : 3.25))));
     const facet=(.61+.39*Math.cos(a*3+1.5))*.11+.09*Math.sin(a*5.0-.76)+.051*Math.cos(a*8+.4);
     let profile=1;
     if(mesa) profile=1.08-.32*t+.19*Math.exp(-((t-.12)**2)/.022)+.14*Math.exp(-((t-.80)**2)/.018);
     if(chimney) profile=.97-.67*t+.24*Math.cos(t*7.6)*Math.sin(Math.PI*t)+.079*Math.sin(t*21.);
     if(slate) profile=1.13-.19*t+.092*Math.cos(t*15.3+a*.0);
-    const erosion=.071*Math.sin(t*22.2+Math.sin(a*3.0)*.62)+.047*Math.sin(t*42.1+Math.cos(a*2.0))+facet;
+    // Most stones are worn into fine rings, like layered rock. A round boulder is worn into broad lumps
+    // instead, so that squashed flat it never reads as a stack of slabs.
+    const erosion=round ? .065*Math.sin(a*2.0+t*5.3+.7)*Math.cos(t*3.7-a)+.035*Math.sin(t*7.9-a*2.0)+facet
+      : .071*Math.sin(t*22.2+Math.sin(a*3.0)*.62)+.047*Math.sin(t*42.1+Math.cos(a*2.0))+facet;
     const radius=bevel*(profile+erosion);
     const lean=(chimney ? .39 : .12)*Math.sin(t*3.1-.4)+.097*t;
     const top=.055*Math.sin(a*3.0+.45)*bevel+.085*Math.cos(a*1.0)*bevel;

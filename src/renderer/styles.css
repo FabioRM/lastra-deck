@@ -17,6 +17,25 @@
 :root[data-screen-dim='55'] { filter: brightness(.55); }
 :root[data-screen-dim='35'] { filter: brightness(.35); }
 
+#game-power-badge {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+  inset: 3px auto auto 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  border: 1px solid #6bc6a0;
+  border-radius: 12px;
+  padding: 1px 12px;
+  color: #b6ffda;
+  background: #102a24;
+  font: 600 16px/20px 'Barlow Semi Condensed', sans-serif;
+}
+:root[data-game-power-active="true"] #game-power-badge { display: block; }
+:root[data-game-power-active="true"] #stage :is(.lastra-widget, #feeds-panel, #dashboard-panel) * {
+  animation-play-state: paused;
+}
+
 #windows-session-cover {
   position: fixed;
   inset: 0;

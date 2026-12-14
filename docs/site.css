@@ -83,6 +83,14 @@ h1 { margin-block: .65rem 1.25rem; font-size: clamp(2.65rem, 7vw, 5.5rem); lette
 .pet-guide p { margin-top: .45rem; color: var(--muted); font-size: .94rem; }
 .pet-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
 
+.release-showcase { padding-block: 2rem clamp(3rem, 6vw, 5rem); border-top: 1px solid var(--border); }
+.release-showcase .platform { color: var(--accent); margin-bottom: .65rem; }
+.release-showcase .section-intro p + p { margin-block: 1rem; }
+.release-showcase .pet-gallery figure { display: flex; flex-direction: column; justify-content: space-between; }
+#habitats { display: grid; gap: 1rem; }
+#habitats > h3 { font-size: clamp(1.5rem, 3vw, 2.25rem); letter-spacing: -.025em; }
+#habitats > p { max-width: 82ch; color: var(--muted); }
+#habitats figcaption { margin-top: .65rem; color: var(--muted); font-size: .875rem; }
 .aquarium-showcase {
   background: radial-gradient(ellipse at 48% 0%, #163b48, transparent 56%), #111e28;
   border-block-start: 1px solid #355663;

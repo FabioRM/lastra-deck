@@ -32,6 +32,25 @@
     return { root, header, title, state, source };
   }
 
+  const summaries = { mean30: 'Avg 30 s', peak30: 'Max 30 s', low30: 'Min 30 s', change30: 'Δ 30 s' };
+  const summaryNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+  function summaryCard(view, value, shape, label, points, stamp, gap, current, unit, source, factor = 1) {
+    const name = window.LastraI18n?.t(summaries[shape]) ?? summaries[shape];
+    const reading = Number.isFinite(current) ? window.TelemetryHistory.calculate(shape, points, stamp, gap) : null;
+    const available = Number.isFinite(reading);
+    const suffix = unit === '%' ? (shape === 'change30' ? ' pp' : '%') : ' ' + unit;
+    const amount = reading * factor;
+    setText(view.title, label);
+    setText(view.state, name);
+    view.state.hidden = false;
+    setText(value, available ? summaryNumber.format(amount) + suffix : 'N/A');
+    const detail = catalog['system-metric'].fields.shape.choices[shape];
+    view.root.title = window.LastraI18n?.t(detail) ?? detail;
+    const attribution = [source, available ? lastReading(stamp) : 'Unavailable'].filter(Boolean).join(' · ');
+    setText(view.source, attribution);
+    view.source.title = attribution;
+  }
+
   function metricCard({ settings }) {
     if (settings.sensorId) return sensorMetricCard(settings);
     const view = card();
@@ -53,11 +72,13 @@
       const reading = sample[metric];
       const available = Number.isFinite(reading);
       const { at: stamp, maxAge: gap, provider } = readingClock(sample, metric);
+      const source = (system ? 'Operating system' : sensorSources[provider]) ?? 'No source';
+      if (Object.hasOwn(summaries, shape)) return summaryCard(view, value, shape, label, sample.history?.[metric],
+        stamp, gap, reading, isTemperature ? '°C' : '%', source, isTemperature ? 1 : 100);
       const stale = available && Number.isFinite(stamp) && Date.now() - stamp >= gap;
       const amount = available ? Math.round(isTemperature ? reading : reading * 100) : 0;
       const unit = isTemperature ? ' °C' : '%';
       setText(value, available ? `${amount}${unit}` : 'N/A');
-      const source = (system ? 'Operating system' : sensorSources[provider]) ?? 'No source';
       const attribution = [source, available && lastReading(stamp)].filter(Boolean).join(' · ');
       setText(view.source, attribution);
       view.source.title = attribution;
@@ -97,6 +118,8 @@
       const available = Number.isFinite(reading?.value);
       const cached = available && Date.now() - reading.at >= reading.maxAge;
       const title = reading?.name ?? 'Selected sensor';
+      if (Object.hasOwn(summaries, shape)) return summaryCard(view, value, shape, title, reading?.points, reading?.at,
+        reading?.maxAge, reading?.value, reading?.unit ?? '', reading?.device ?? reading?.source);
       setText(view.title, title);
       setText(value, available ? `${formatter.format(reading.value)}${reading.unit === '%' ? '' : ' '}${reading.unit}` : 'N/A');
       const attribution = [reading?.device, reading?.source, available && lastReading(reading.at)].filter(Boolean).join(' · ');
@@ -391,6 +414,7 @@
     let error = '';
     let signature;
     let readOnly = false;
+    let active = false;
     let stop;
     let tick;
     view.root.classList.add('widget-timers');
@@ -408,25 +432,30 @@
         const remove = action('Remove', () => void change({ type: 'remove', id: timer.id }), '✕');
         name.title = timer.label;
         row.append(name, clock, toggle, remove);
-        entries.set(timer.id, { timer, row, clock, toggle, remove });
+        entries.set(timer.id, { row, clock, toggle, remove });
         return row;
       }));
     }
 
     function render() {
       const ready = current.status === 'ready';
-      const next = JSON.stringify(current.timers.map(({ id, label, status }) => [id, label, status]));
+      const next = JSON.stringify(current.timers.map(({ id, label }) => [id, label]));
       if (next !== signature) {
         signature = next;
         build();
       }
       const now = Date.now();
-      let running = false;
-      for (const { timer, row, clock, toggle, remove } of entries.values()) {
+      let running = false, finished = 0;
+      for (const timer of current.timers) {
+        const { row, clock, toggle, remove } = entries.get(timer.id);
         const { status, state, time } = timerSummary(timer, now);
         running ||= status === 'running';
-        row.dataset.status = status;
+        if (status === 'complete') finished++;
         setText(clock, status === 'complete' ? state : status === 'paused' ? `${time} paused` : time);
+        const disabled = readOnly || pending || !ready;
+        if (toggle.disabled !== disabled) toggle.disabled = remove.disabled = disabled;
+        if (row.dataset.status === status) continue;
+        row.dataset.status = status;
         const label = `${status === 'running' ? 'Pause' : 'Resume'} ${timer.label}`;
         toggle.hidden = status === 'complete';
         toggle.setAttribute('aria-label', label);
@@ -435,7 +464,6 @@
         const removal = `${status === 'complete' ? 'Dismiss' : 'Remove'} ${timer.label}`;
         remove.setAttribute('aria-label', removal);
         remove.title = removal;
-        toggle.disabled = remove.disabled = readOnly || pending || !ready;
       }
       rows.hidden = !entries.size;
       empty.hidden = Boolean(entries.size) || !ready;
@@ -443,11 +471,22 @@
       const note = error || current.warning || (ready ? '' : current.status === 'loading' ? 'Reading timers…' : 'Timers unavailable');
       setText(view.source, note || catalog.timers.provider);
       view.source.title = note;
-      const finished = current.timers.filter(({ status }) => status === 'complete').length;
       setText(view.state, finished ? `${finished} finished` : '');
       view.state.hidden = !finished;
-      if (running && !tick) tick = setInterval(render, 500);
-      else if (!running && tick) tick = void clearInterval(tick);
+      if (active && running) tick ??= setInterval(updateClocks, 500);
+      else if (tick) tick = void clearInterval(tick);
+    }
+
+    // A clock tick changes only the displayed time unless a countdown has just expired.
+    function updateClocks() {
+      const now = Date.now();
+      for (const timer of current.timers) {
+        if (timer.status !== 'running') continue;
+        const { row, clock } = entries.get(timer.id);
+        const { status, time } = timerSummary(timer, now);
+        if (status !== row.dataset.status) return render();
+        if (status === 'running') setText(clock, time);
+      }
     }
 
     async function change(command) {
@@ -476,6 +515,8 @@
       },
       setReadOnly(value) { readOnly = value; render(); },
       setVisible(visible) {
+        if (visible === active) return;
+        active = visible;
         stop?.();
         stop = visible ? providers.timers.subscribe((state) => {
           current = state;

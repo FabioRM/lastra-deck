@@ -209,7 +209,7 @@
   }
 
   function show(snapshot) {
-    if (!snapshot || panel.hidden || document.hidden) return;
+    if (!snapshot || !visible()) return;
     solar = snapshot.weather ?? null;
     const reading = snapshot.weather;
     applySky();
@@ -255,16 +255,21 @@
 
   async function refresh() {
     try { show(await api.readFeeds()); }
-    catch (error) { if (!panel.hidden && !document.hidden) status.textContent = error.message; }
+    catch (error) { if (visible()) status.textContent = error.message; }
+  }
+
+  function visible() {
+    return !panel.hidden && !document.hidden && !window.LastraDeckViews.paused;
   }
 
   function updateVisibility() {
+    const showing = visible();
+    if (showing === (timer !== null)) return;
     clearInterval(timer);
     timer = null;
-    const visible = !panel.hidden && !document.hidden;
-    api.setFeedsVisible?.(visible);
-    weather.toggleAttribute('data-motion', visible);
-    if (visible) {
+    api.setFeedsVisible?.(showing);
+    weather.toggleAttribute('data-motion', showing);
+    if (showing) {
       applySky();
       void refresh();
       timer = setInterval(refresh, 60_000);
@@ -278,6 +283,7 @@
   }
 
   document.addEventListener('visibilitychange', updateVisibility);
+  document.addEventListener('lastra:panel-pause', updateVisibility);
   panel.addEventListener('lastra:close-view', () => setOpen(false));
   api.onFeeds?.(show);
   window.LastraFeeds = { setOpen };

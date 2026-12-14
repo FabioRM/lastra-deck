@@ -65,7 +65,9 @@ const alertSchema = object({ id: text, source: enumeration(['service', 'threshol
   target: nullable(text), openedAt: nullable(time), updatedAt: nullable(time), acknowledgedAt: nullable(time), occurrences: count,
   revision: { ...text, pattern: ALERT_REVISION.source } }, ['id', 'source', 'status', 'target', 'openedAt', 'updatedAt', 'acknowledgedAt', 'occurrences']);
 const thresholdSchema = object({ id: text, metric: text, unit: enumeration(UNITS), direction: enumeration(['above', 'below']),
-  limit: number, holdSeconds: count, status: enumeration(THRESHOLD_STATUSES), value: nullable(number), sampledAt: nullable(time) });
+  limit: number, holdSeconds: count, status: enumeration(THRESHOLD_STATUSES), value: nullable(number), sampledAt: nullable(time),
+  baselineSeconds: count, baseline: nullable(number), cooldownSeconds: count },
+  ['id', 'metric', 'unit', 'direction', 'limit', 'holdSeconds', 'status', 'value', 'sampledAt']);
 const watchlistStates = [...new Set([...METRIC_STATUSES, ...USAGE_STATUSES, ...SERVICE_STATUSES])];
 const watchlistSchema = object({ id: text, kind: enumeration(['hardware', 'app', 'service']), status: enumeration(watchlistStates), value: nullable(number),
   unit: nullable(enumeration([...UNITS, 'containers'])), sampledAt: nullable(time), partial: boolean });
@@ -209,6 +211,8 @@ function thresholdReads(snapshot, now) {
       UNITS.includes(entry.unit) && ['above', 'below'].includes(entry.direction) && numeric(entry.limit, 0) !== null ? [{
     id: alias('threshold', entry.id), metric: entry.metric, unit: entry.unit, direction: entry.direction, limit: entry.limit,
     holdSeconds: cardinal(entry.holdSeconds) ?? 0, status: allowed(entry.state, THRESHOLD_STATUSES, 'unavailable'),
+    ...(entry.baselineSeconds ? { baselineSeconds: cardinal(entry.baselineSeconds) ?? 0, baseline: numeric(entry.baseline) } : {}),
+    ...(entry.cooldownSeconds ? { cooldownSeconds: cardinal(entry.cooldownSeconds) ?? 0 } : {}),
     value: numeric(entry.value), sampledAt: sampleTime(entry.lastAt, now),
   }] : []);
 }

@@ -64,8 +64,9 @@
 
   window.LastraPanelMeasurement = {
     measuring() { return Boolean(active(Date.now())); },
-    webgl(surface, quality, at, interval, callbacks, simulationMs, reversals) {
-      report({kind:'webgl',surface,quality,at:performance.timeOrigin+at,interval,callbacks,simulationMs,reversals});
+    webgl(surface, quality, at, interval, callbacks, powerSaver, canvas, drawMs, metrics) {
+      report({ kind:'webgl', surface, quality, at:performance.timeOrigin+at, interval, callbacks, powerSaver,
+        pixels:canvas.width * canvas.height, drawMs, simulationMs:metrics?.simulationMs, reversals:metrics?.reversals });
     },
     contact(event) {
       if (!run || !event.isTrusted || event.pointerType !== 'touch' || event.button !== 0) return null;

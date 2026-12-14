@@ -1,4 +1,37 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
+import { gestureChoices } from './habitat-gestures.mjs';
+
+// React to a switch, or to the leading edge of a passing pool of light.
+// Only inspect the few point lights actually being drawn, at most four times
+// a second. A resident is never alerted by its own glow or a stationary neighbour.
+export function habitatLightResponse(actors) {
+  let lastLevel, nextSample=0;
+  return (time,level,night,slots)=>{
+    if(!actors?.length) return;
+    const switched=lastLevel!==undefined && level-lastLevel>=.24;
+    lastLevel=level;
+    if(!switched && time<nextSample) return;
+    nextSample=time+.25;
+    for(const a of actors) {
+      if(!a.visible) continue;
+      let strength=0;
+      for(const {owner,light} of slots ?? []) {
+        if(!light.visible || owner===a.lightSource || light.intensity<.06) continue;
+        const d2=light.position.distanceToSquared(a.renderPosition);
+        if(d2>=light.distance**2) continue;
+        strength=Math.max(strength,light.intensity*(1-d2/light.distance**2)/(1+d2));
+      }
+      const entering=!a.inGlow && strength>.17;
+      a.inGlow=strength>(a.inGlow ? .07 : .17);
+      if(!(switched || entering) || time<(a.lightAgain ?? 0) || a.refuge || a.buried>.5 ||
+        a.tuck>0 || a.strikePending || a.carryFish || a.drinking || a.buzz || a.gesturePending) continue;
+      a.lightAgain=time+5+(a.phase ?? 0);
+      // Stagger the response to a room light, keeping feet on the support.
+      a.lightStart=time+(a.phase ?? 0)*.06;
+      a.lightGesture=gestureChoices(a,night)?.[0];
+    }
+  };
+}
 
 // Sources are persistent objects. A slot fades out before it moves to a new
 // source, so changing priorities cannot sweep a detached light across the scene.
@@ -12,11 +45,11 @@ export function movingHabitatLights(scene, sources, count, {stationary = false, 
   });
   let untilSelection=0;
   return (dt,glow)=>{
-    if(!slots.length) return;
+    if(!slots.length) return slots;
     if(glow<=0) {
       for(const slot of slots) {slot.light.visible=false;slot.weight=0;}
       untilSelection=0;
-      return;
+      return slots;
     }
     untilSelection-=dt;
     if(untilSelection<=0) {
@@ -66,5 +99,6 @@ export function movingHabitatLights(scene, sources, count, {stationary = false, 
         light.intensity=slot.weight*glow*source.power*(source.pulse??1);
       }
     }
+    return slots;
   };
 }

@@ -146,6 +146,7 @@
   }
 
   async function refresh() {
+    if (window.LastraDeckViews?.paused) return;
     const generation = openGeneration;
     const revision = ++request;
     try {
@@ -164,7 +165,7 @@
 
   async function poll(generation) {
     await refresh();
-    if (generation === openGeneration && !mixer.hidden) {
+    if (generation === openGeneration && !mixer.hidden && !window.LastraDeckViews?.paused) {
       timer = setTimeout(() => poll(generation), 1000);
     }
   }
@@ -200,6 +201,12 @@
     if (keyboardFocused && !mixer.hidden) close.focus({ preventScroll: true });
   });
   panel.addEventListener('lastra:close-view', () => setOpen(false));
+  document.addEventListener('lastra:panel-pause', () => {
+    if (mixer.hidden) return;
+    clearTimeout(timer);
+    openGeneration++;
+    if (!window.LastraDeckViews.paused) void poll(openGeneration);
+  });
   close.addEventListener('click', closeAndFocus);
   mixer.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeAndFocus();

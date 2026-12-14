@@ -230,11 +230,15 @@
     }
 
     function poll() {
-      const blocking = stage.inert && !gate.idle || Boolean(document.querySelector('dialog[open]'))
+      if (gate.suspended) return;
+      if (gate.idle) {
+        paint();
+        return;
+      }
+      const blocking = stage.inert || Boolean(document.querySelector('dialog[open]'))
         || Array.from(document.querySelectorAll('[role="dialog"]:not([hidden]), #obs-confirm:not([hidden])'))
           .some((node) => node.getClientRects().length > 0);
       gate.tick(blocking);
-      if (gate.idle) paint();
     }
 
     function visibility() { gate.suspend(document.hidden || profile?.desktopRevealed === true || profile?.sessionBlocked === true); }
@@ -255,7 +259,7 @@
       settings = appearance;
       gate.configure(appearance.idleScreenSeconds ?? 0);
       clearInterval(interval);
-      if (gate.timeout) interval = setInterval(poll, 250);
+      if (gate.timeout) interval = setInterval(poll, appearance.powerSaver ? 1000 : 250);
       visibility();
     });
     visibility();

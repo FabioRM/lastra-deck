@@ -447,7 +447,7 @@ function previewStats({ sample, history, verify }) {
     framesExecutable: 'preview',
     readFrames: () => {
       if (verify) throw Object.assign(new Error('Test error'), { stderr: 'access denied' });
-      return { fps: 119.4, ms: 8.4, p95: 10.6, minFps: 84 };
+      return { fps: 119.4, ms: 8.4, p95: 10.6, p99: 11.2, lowFps: 86, minFps: 84 };
     },
     readWindows: () => ({ memorySpeeds: [6000], volumes: [
       { id: 'C:', busy: 18, capacity: 1e12, free: 4e11 }, { id: 'D:', busy: 2, capacity: 2e12, free: 1e12 },

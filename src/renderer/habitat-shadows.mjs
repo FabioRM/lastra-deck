@@ -27,6 +27,9 @@ export function habitatShadows(renderer, scene, sun, resources, quality, movingR
       const pair = [new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking}), new THREE.MeshDistanceMaterial()];
       for (const shadow of pair) {
         resources.keep(shadow);
+        // The vertex deformation also depends on the source's compile-time switches.
+        // Without HABITAT_VARIANT the coat declares the skeleton's joint a second time.
+        shadow.defines = { ...source.defines, ...shadow.defines };
         shadow.defaultAttributeValues = source.defaultAttributeValues;
         shadow.customProgramCacheKey = () => source.customProgramCacheKey();
         shadow.onBeforeCompile = shader => {

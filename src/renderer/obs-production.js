@@ -167,7 +167,7 @@
     function display(target, time, name = '') {
       const label = [name, time.label, time.state === 'overrun' ? 'overrun' : time.state === 'paused' ? 'paused' : ''].filter(Boolean).join(' · ');
       if (target.textContent !== label) target.textContent = label;
-      target.dataset.state = time.state;
+      if (target.dataset.state !== time.state) target.dataset.state = time.state;
     }
 
     function sourceTime(output) {
@@ -179,7 +179,18 @@
       return providerTime(sample, Math.max(0, performance.now() - providerAt));
     }
 
+    function syncTick() {
+      const running = Boolean(state?.countdown || state?.rundown?.elapsedMs != null
+        || obs.recording?.active || obs.streaming?.active);
+      if (visible && !settingsOnly && running) ticks ??= setInterval(paint, 250);
+      else if (ticks !== undefined) {
+        clearInterval(ticks);
+        ticks = undefined;
+      }
+    }
+
     function paint() {
+      syncTick();
       display(stream, sourceTime('streaming'));
       display(record, sourceTime('recording'));
       edit.disabled = !state || pending;
@@ -275,11 +286,8 @@
       if (visible !== open) {
         visible = open;
         const epoch = ++loadEpoch;
-        clearInterval(ticks);
-        if (open) {
-          void load(epoch);
-          if (!settingsOnly) ticks = setInterval(paint, 250);
-        }
+        if (open) void load(epoch);
+        else syncTick();
       }
       if (!settingsOnly) watchProvider();
       if (visible) paint();

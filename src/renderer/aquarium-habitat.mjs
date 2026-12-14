@@ -324,15 +324,22 @@ function makeReef(scene, resources, uniforms, ridges, random, quality, style, de
     const base = floorAt(px,pz);
     addLight?.(px,pz,2.1,.29,'coral',base+.65);
     const anemone = new THREE.Group();
-    anemone.name = 'anemone';
     anemone.position.set(px,base,pz);
     scene.add(anemone);
-    const foot = waterLit(resources, uniforms, { color:'#947b58', roughness:.72 });
-    obstacles.add(placeMesh(anemone, bulb,foot,0,.17,0,.61,.25,.61));
-    const material = waterLit(resources, uniforms, { color:'#ffffff', roughness:.65, side:THREE.DoubleSide,
-      vertexColors:true }, { grain:'organic', sway:.055, nightPattern:HABITAT_LIGHT.tentacle });
-    placeMesh(anemone, resources.keep(bladesGeometry(random, 45, 'anemone')), material, 0,.13,0);
+    makeAnemone(anemone,resources,uniforms,random,obstacles);
   }
+}
+
+// A sea anemone: a squat foot and a crown of tentacles that sway in the current and part where a fish
+// rubs through them. The group is named so that clownfish find it and take it as their home.
+export function makeAnemone(group,resources,uniforms,random,obstacles) {
+  group.name = 'anemone';
+  const bulb = resources.keep(new THREE.IcosahedronGeometry(1,1));
+  const foot = waterLit(resources, uniforms, { color:'#947b58', roughness:.72 });
+  obstacles?.add(placeMesh(group, bulb,foot,0,.17,0,.61,.25,.61));
+  const material = waterLit(resources, uniforms, { color:'#ffffff', roughness:.65, side:THREE.DoubleSide,
+    vertexColors:true }, { grain:'organic', sway:.055, nightPattern:HABITAT_LIGHT.tentacle });
+  placeMesh(group, resources.keep(bladesGeometry(random, 45, 'anemone')), material, 0,.13,0);
 }
 
 export function makeCoralThicket(scene,resources,uniforms,random,quality,obstacles) {

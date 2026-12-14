@@ -10,6 +10,63 @@ const { tempDir } = require('./helpers/temp-dir');
 const rule = { id: 'gpu', name: 'High GPU load', metric: 'gpu', limit: 80, holdSeconds: 4 };
 const config = (rules) => ({ version: 1, rules });
 
+function monitorRules(t, rules) {
+  let now = 0;
+  const alerts = [];
+  const file = path.join(tempDir(t, 'lastra-baseline-'), 'rules.json');
+  fs.writeFileSync(file, JSON.stringify(config(rules)));
+  const monitor = new TelemetryThresholds(file, { now: () => now,
+    onResult: (entry, active) => { if (active) alerts.push([entry.id, now]); } });
+  monitor.reload();
+  assert.equal(monitor.snapshot().error, null);
+  return { alerts, monitor, read(second, gpu, extra = {}) {
+    now = second * 1000;
+    monitor.observe({ gpu, sampledAt: now, hardwareAt: now, ...extra });
+    return monitor.snapshot().rules[0];
+  } };
+}
+
+test('long sustained drift is measured against the pre-spike mean and does not repeat', t => {
+  const { read, alerts } = monitorRules(t, [{ ...rule, baselineSeconds: 10, limit: 20, holdSeconds: 900 }]);
+  for (let second = 0; second < 10; second++) assert.equal(read(second, .3).baseline, null);
+  assert.equal(read(10, .5).baseline, 30);
+  for (let second = 11; second < 910; second++) assert.equal(read(second, .5).state, 'pending');
+  assert.equal(read(910, .5).state, 'active');
+  assert.equal(read(911, .6).baseline, 30);
+  assert.equal(read(912, .3).state, 'normal');
+  assert.deepEqual(alerts, [['gpu', 910_000]]);
+});
+
+test('baseline resets on missing data, provider changes and long gaps and ignores cached readings', t => {
+  const { read } = monitorRules(t, [{ ...rule, baselineSeconds: 10, limit: 15, direction: 'below' }]);
+  for (let i = 0; i < 10; i++) read(i, .75);
+  assert.equal(read(10, .55).state, 'pending');
+  assert.equal(read(14, .55, { hardwareAt: 10_000 }).state, 'pending');
+  assert.equal(read(15, .55).state, 'active');
+  assert.equal(read(16, null).baseline, null);
+  for (let i = 17; i <= 27; i++) read(i, .65);
+  assert.equal(read(28, .64).baseline, 65);
+  assert.equal(read(34, .6).baseline, null);
+  for (let i = 35; i <= 45; i++) read(i, .65);
+  assert.equal(read(46, .5, { hardwareSource: 'http' }).baseline, null);
+});
+
+test('one cooldown per metric across rules survives reload and never blocks another metric', t => {
+  const { read, monitor, alerts } = monitorRules(t, [
+    { ...rule, cooldownSeconds: 10 }, { ...rule, id: 'gpu2', limit: 85 }, { ...rule, id: 'ram', metric: 'ram' },
+  ]);
+  for (let i = 0; i <= 4; i++) read(i, .9, { ram: .81 });
+  assert.deepEqual(alerts, [['gpu', 4000], ['ram', 4000]]);
+  monitor.reload();
+  for (let i = 5; i <= 14; i++) read(i, .95, { ram: .6 });
+  assert.deepEqual(alerts.at(-1), ['gpu2', 14_000]);
+  assert.equal(alerts.length, 3);
+  for (const invalid of [{ baselineSeconds: 9 }, { baselineSeconds: 20, limit: 0 }, { cooldownSeconds: 0 },
+    { baselineSeconds: 3601 }, { cooldownSeconds: 86401 }, { baselineSeconds: '10' }]) {
+    assert.throws(() => normalizeRules(config([{ ...rule, ...invalid }])), /Rule 1/);
+  }
+});
+
 test('hardware thresholds validate measured units and use an inclusive configurable limit', () => {
   const [normalized] = normalizeRules(config([rule]));
   assert.equal(normalized.direction, 'above');

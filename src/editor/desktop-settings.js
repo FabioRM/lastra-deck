@@ -74,7 +74,7 @@
     'appearance-settings': [
       ['Deck display', 'deck-display-heading', 'monitor touch schermo'],
       ['Appearance', 'display-settings-heading', 'theme accent text size contrast tema colore caratteri contrasto'],
-      ['Clock and idle', 'clock-settings-heading', 'time dim night orologio notte inattività luminosità'],
+      ['Clock and idle', 'clock-settings-heading', 'time dim night orologio notte inattività luminosità cpu gpu power saver risparmio energia consumi prestazioni fps'],
       ['Telemetry', 'telemetry-settings-heading', 'cpu ram gpu percent gauge percentuale indicatore'],
     ],
     'behavior-settings': [

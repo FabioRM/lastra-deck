@@ -62,6 +62,7 @@
     <button id="panel-preview-close" type="button">Close preview</button>
   </aside>
   <main id="stage">
+    <span id="game-power-badge" role="status">Game saver</span>
     <section id="aquarium-panel" aria-label="Habitats" hidden>
       <canvas id="aquarium-canvas" role="button" aria-label="Feed the aquarium" tabindex="-1"></canvas>
       <p id="aquarium-status" role="status" hidden>Could not start the 3D habitat.</p>
@@ -632,10 +633,31 @@
           <time id="stats-date"></time>
         </div>
         <nav id="stats-groups" aria-label="Telemetry groups">
+          <button id="stats-session-open" class="stats-group" type="button" aria-haspopup="dialog" aria-controls="stats-session" hidden>Session</button>
           <button id="stats-timeline-open" type="button" class="stats-group" aria-haspopup="dialog" aria-controls="stats-timeline-dialog" hidden>Timeline</button>
           <button id="stats-processes-open" type="button" class="stats-group" aria-haspopup="dialog" aria-controls="stats-processes-dialog">Processes</button>
         </nav>
       </header>
+      <dialog id="stats-session" aria-labelledby="stats-session-title">
+        <header><h2 id="stats-session-title">Diagnostic session</h2><button class="stats-group" type="button" data-session-close>Close</button></header>
+        <p data-session-summary></p>
+        <details id="stats-energy" hidden>
+          <summary>Energy history</summary>
+          <label>Price per kWh (optional)<input type="number" inputmode="decimal" min="0" max="1000000" step="any"></label>
+          <p data-energy-period></p>
+          <div data-energy-results></div>
+        </details>
+        <div class="session-readings">
+          <table><thead><tr><th>Reading</th><th>Min</th><th>Mean</th><th>Max</th><th>Samples</th></tr></thead><tbody></tbody></table>
+        </div>
+        <p role="status" data-session-note></p>
+        <footer>
+          <button class="stats-group" type="button" data-session-action="start">Start recording</button>
+          <button class="stats-group" type="button" data-session-action="stop" hidden>Stop recording</button>
+          <button class="stats-group" type="button" data-session-action="export" hidden>Export CSV</button>
+          <button class="stats-group" type="button" data-session-action="clear" hidden>Clear session</button>
+        </footer>
+      </dialog>
       <div id="stats-controls">
         <div id="stats-view-options" hidden>
           <label id="stats-layout-control">Layout<select id="stats-layout"></select></label>

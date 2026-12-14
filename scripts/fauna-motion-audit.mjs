@@ -30,14 +30,15 @@ const rate = options.rate ?? '30';
 const smartModes = options.smart === 'on' ? [true] : options.smart === 'off' ? [false] : [false, true];
 const WIDTH = 2560, HEIGHT = 720;
 
-function frameDelta(index) {
+function frameDelta(index, rate) {
   if (rate === 'irregular') return [1 / 30, 1 / 60, 1 / 24, 1 / 45, 1 / 30, .05][index % 6];
   return 1 / Number(rate);
 }
 
-export function auditHabitat(habitat, seed, smart) {
+export function auditHabitat(habitat, seed, smart, run = {}) {
   const value = normalizeAquarium({ environment: habitat });
   const settings = { ...value, ...activeHabitat(value), seed };
+  if (run.stock) settings.stock = run.stock;
   const scene = new THREE.Scene(), resources = aquariumResources();
   const section = habitat === 'paludarium';
   const camera = new THREE.PerspectiveCamera(36, WIDTH / HEIGHT, .12, 150);
@@ -58,8 +59,8 @@ export function auditHabitat(habitat, seed, smart) {
   const tracks = new Map();
   const ndc = new THREE.Vector3(), attitude = new THREE.Quaternion(), euler = new THREE.Euler();
   let time = 0;
-  for (let index = 0; time < seconds; index++) {
-    const delta = frameDelta(index);
+  for (let index = 0; time < (run.seconds ?? seconds); index++) {
+    const delta = frameDelta(index, run.rate ?? rate);
     time += delta;
     camera.position.x = Math.sin(time * .085) * Math.min(.60, width * .045);
     camera.lookAt(target);
@@ -83,17 +84,17 @@ export function auditHabitat(habitat, seed, smart) {
           console.log(`${actor.info.id} t=${time.toFixed(2)} stall=${track.stall.toFixed(2)} v=${actor.velocity.toFixed(3)} rest=${actor.rest.toFixed(2)}`
             + ` goal=${Math.hypot(actor.goalX - actor.x, actor.goalZ - actor.z).toFixed(2)} man=${actor.maneuver} jump=${actor.jumpPhase?.toFixed?.(2)}`
             + ` wait=${actor.jumpWait?.toFixed?.(2)} turn=${actor.turnRate.toFixed(2)} stuck=${actor.stuck?.toFixed?.(2)} touch=${actor.touchX}`
-            + ` climb=${actor.climbTarget ? actor.climbTarget.stage : '-'} allowed=${actor.lastAllowed}`
+            + ` climb=${actor.climbTarget ? actor.climbTarget.stage : '-'} stem=${actor.stemClimb?.stage ?? '-'} allowed=${actor.lastAllowed}`
             + ` edge=${(Math.abs(actor.x)/visibleWidth(actor.z)).toFixed(4)} x=${actor.x.toFixed(2)} z=${actor.z.toFixed(2)} ndc=${ndc.x.toFixed(2)} sup=${actor.onSupport} intent=${actor.intent} graze=${actor.grazingUntil} plan=${actor.planIn?.toFixed?.(2)} course=${actor.hasCourse}`);
         }
         track.longestStall = Math.max(track.longestStall, track.stall);
         if (options.trace === actor.info.id && (step > .2 || options.from && time > Number(options.from) && time < Number(options.from) + .5)) {
           console.log(`${actor.info.id} t=${time.toFixed(2)} JUMP=${step.toFixed(3)} from=${track.position.toArray().map((v) => v.toFixed(2))} to=${position.toArray().map((v) => v.toFixed(2))}`
-            + ` state=${fauna.stateOf?.(actor)} intent=${actor.intent} sup=${actor.onSupport} glass=${actor.glass?.stage} climb=${actor.climbTarget?.stage} offset=${actor.climbOffset?.toFixed?.(2)} base=${actor.base.toFixed(2)} y=${actor.y.toFixed(2)} bridge=${actor.bridge ? JSON.stringify({u:actor.bridge.u, t:actor.bridge.time ?? actor.bridge.duration}) : "-"} supLen=${actor.support?.length?.toFixed?.(2)} supT=${actor.supportT?.toFixed?.(3)} v=${actor.velocity.toFixed(3)}`);
+            + ` state=${fauna.stateOf?.(actor)} intent=${actor.intent} sup=${actor.onSupport} stem=${actor.stemClimb?.stage} climb=${actor.climbTarget?.stage} offset=${actor.climbOffset?.toFixed?.(2)} base=${actor.base.toFixed(2)} y=${actor.y.toFixed(2)} bridge=${actor.bridge ? JSON.stringify({u:actor.bridge.u, t:actor.bridge.time ?? actor.bridge.duration}) : "-"} supLen=${actor.support?.length?.toFixed?.(2)} supT=${actor.supportT?.toFixed?.(3)} v=${actor.velocity.toFixed(3)}`);
         }
         track.step = Math.max(track.step, step);
-        // The turn of the whole attitude, so the same attitude written another way (a gecko stepping off
-        // the glass) is no turn at all.
+        // The turn of the whole attitude, so the same attitude written another way (a frog stepping off
+        // a stem) is no turn at all.
         attitude.setFromEuler(euler.set(actor.roll, actor.heading, actor.pitch, 'YXZ'));
         const turn = attitude.angleTo(track.attitude);
         if (options.trace === actor.info.id && turn > .2) {
@@ -126,7 +127,7 @@ export function auditHabitat(habitat, seed, smart) {
   return [...bySpecies.values()];
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/').replace(/^\//, '')}`) {
+if (process.argv[1] && import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/').replace(/^\//, '')}`) {
   const report = {};
   for (const habitat of habitats) {
     const merged = new Map();

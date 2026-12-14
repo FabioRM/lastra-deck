@@ -58,7 +58,7 @@
     zebraTail: 'scurry', collaredLizard: 'scurry', blondTarantula: 'amble', redKnee: 'amble', blueBeetle: 'amble',
     finch: 'hop', wheatear: 'hop', yellowWagtail: 'hop', pitta: 'hop',
     sphinxMoth: 'hover', milkFrog: 'amble', redEye: 'amble', tomatoFrog: 'amble', hornedFrog: 'amble',
-    fireSalamander: 'amble', tigerSalamander: 'amble', pinkToe: 'amble', orchidMantis: 'amble', flowerMantis: 'amble',
+    fireSalamander: 'amble', tigerSalamander: 'amble', spottedSalamander: 'amble', pinkToe: 'amble', orchidMantis: 'amble', flowerMantis: 'amble',
     sunBeetle: 'amble', flowerChafer: 'amble', rainbowStag: 'amble', regalJumping: 'hop', basilisk: 'scurry',
     harlequinFrog: 'walk', splendidLeaf: 'amble', goldenOrb: 'amble', hercules: 'amble', goliath: 'amble', scarab: 'amble',
   };
@@ -228,7 +228,7 @@
       ['glassFrog','Emerald glass frog','Rana di vetro smeraldo','mint','spots'],
       ['leopardFrog','Northern leopard frog','Rana leopardo','leaf','rosettes'],
     ],
-    toad: [['belliedToad','Oriental fire-bellied toad','Ululone orientale','fire','spots']],
+    toad: [['belliedToad','Oriental fire-bellied toad','Ululone orientale','leaf','spots']],
     salamander: [['spottedSalamander','Spotted salamander','Salamandra maculata','poison','spots']],
     newt: [
       ['alpineNewt','Alpine newt','Tritone alpestre','lapis','spots'],

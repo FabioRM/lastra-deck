@@ -52,6 +52,7 @@
     let lostContext = false;
     let frame;
     let frameWake;
+    let powerSaver = false;
     let measuredFrame;
     let statusTimer;
     let feedbackTimer;
@@ -171,14 +172,17 @@
       frame = undefined;
       if (!visible || panel.hidden || document.hidden || !scene || !world || lostContext) return;
       const motion = animate();
+      const measuring = window.LastraPanelMeasurement?.measuring();
+      const started = measuring ? performance.now() : 0;
       const effect = scene.draw(now / 1000, motion, reaction, sleeping, needs, emotion, climate, positionStation);
-      if (window.LastraPanelMeasurement?.measuring()) {
-        window.LastraPanelMeasurement.webgl('pet', now < fastUntil ? 'active' : 'ambient', now, now - measuredFrame, 1);
+      if (measuring) {
+        window.LastraPanelMeasurement.webgl('pet', now < fastUntil ? 'active' : 'ambient', now, now - measuredFrame, 1,
+          powerSaver, canvas, performance.now() - started);
         measuredFrame = motion ? now : undefined;
       } else measuredFrame = undefined;
       if (effect && !passive()) void applyHabitatCare(effect);
       if (motion) {
-        const period = 1_000 / (now < fastUntil ? 60 : 30);
+        const period = 1_000 / (powerSaver ? 20 : now < fastUntil ? 60 : 30);
         // Wake shortly before the target refresh instead of running a callback on every refresh.
         const delay = Math.max(0, now + period - performance.now() - 5);
         if (delay > 0) frameWake = setTimeout(() => {
@@ -201,9 +205,9 @@
       if (!scene || !visible || lostContext) return;
       const { width, height } = canvas.parentElement.getBoundingClientRect();
       if (width < 1 || height < 1) return;
-      const settings = state.settings;
+      const settings = powerSaver ? { ...state.settings, shadows: false, occlusion: false } : state.settings;
       const nextWorld = `${settings.habitat}:${settings.species}`;
-      scene.resize(width, height);
+      scene.resize(width, height, powerSaver);
       if (world !== nextWorld) {
         scene.setWorld(settings);
         world = nextWorld;
@@ -531,6 +535,13 @@
       if (!visible) return;
       stopDrawing();
       render();
+      updateScene();
+    });
+    api.onDeckAppearance?.((appearance) => {
+      const enabled = appearance.powerSaver === true;
+      if (enabled === powerSaver) return;
+      powerSaver = enabled;
+      stopDrawing();
       updateScene();
     });
     api.onDeckWindowVisibility?.((shown) => {

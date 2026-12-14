@@ -19,12 +19,16 @@ import { makeTurtles } from './aquarium-turtles.mjs';
 import { aquariumObstacles } from './aquarium-obstacles.mjs';
 import { habitatPlacement, habitatViewport } from './habitat-viewport.mjs';
 import { makeSandPuffs } from './aquarium-sand-puffs.mjs';
-const CURRENTS = { calm: .21, gentle: .74, strong: 1.48 };
+import { biteUniform, makeGrazingBites } from './aquarium-grazing.mjs';
+import { faunaBatchLayers } from './aquarium-batches.mjs';
+// Exported with viewMiddle for the headless motion audit (scripts/aquarium-motion-audit.mjs), which
+// rebuilds this tank and its camera without a renderer.
+export const CURRENTS = { calm: .21, gentle: .74, strong: 1.48 };
 const LIGHT_TONES = { neutral: '#d9fcff', warm: '#ffdcac', blue: '#91c7ff' };
-const DEPTHS = { shallow: { lens: 33, eye: 4.1, aim: 3.05, waterline: 6.8 },
+export const DEPTHS = { shallow: { lens: 33, eye: 4.1, aim: 3.05, waterline: 6.8 },
   standard: { lens: 35, eye: 3.82, aim: 3.18, waterline: 7.25 },
   deep: { lens: 39, eye: 4.03, aim: 3.31, waterline: 8.15 } };
-const EYE_Z = 17.5;
+export const EYE_Z = 17.5;
 
 function fitSunShadow(light, width) {
   light.shadow.radius = 2.6;
@@ -38,7 +42,7 @@ function fitSunShadow(light, width) {
 // The middle of the view across the tank at a depth, at mid-water. The camera stands right of the tank's
 // centre line, looks a little across it and sways, and its wide lens magnifies that turn at the sides,
 // so the sides of the view are not at ±visibleWidth: the left one lies inside it and the right one beyond.
-function viewMiddle(camera, level) {
+export function viewMiddle(camera, level) {
   const top = new THREE.Vector3(), bottom = new THREE.Vector3();
   const left = new THREE.Vector3(), right = new THREE.Vector3();
   function side(x, normal) {
@@ -123,8 +127,10 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const uniforms = { tankTime: { value: 0 }, tankLight: { value: .76 }, tankNight: { value: 0 }, tankFlow: { value: flow },
     tankNeon: { value: realistic ? .16 : 1 },
     tankDisturbance: { value: new THREE.Vector4(0,0,0,-10) },
-    tankContacts: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0,-100,0,0)) },
-    tankRockMap: { value: textures.rock }, tankSandMap: { value: textures.sand }, surfaceHeight: { value: depth.waterline } };
+    tankContacts: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0,-100,0,0)) }, tankBites: biteUniform(),
+    tankRockMap: { value: textures.rock }, tankSandMap: { value: textures.sand }, surfaceHeight: { value: depth.waterline },
+    // The animals' micro-detail (organic grain, growth lines, fine flecks) follows the textures switch.
+    tankTextured: { value: settings.texturesEnabled === false ? 0 : 1 } };
   const daylight = new THREE.Color(LIGHT_TONES[settings.lightTone]), moonlight = new THREE.Color('#b1d2f7'), evening = new THREE.Color('#ffd29b');
   const dayFloor = new THREE.Color('#92c2c6'), nightFloor = new THREE.Color('#7299b6');
   const water = WATERS[settings.water];
@@ -182,6 +188,8 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   scene.traverse(node=>{ if (node.name==='anemone') anemones.push(node.position); });
   const shelters=decorations.filter(node=>['arch','wreck','ruins','boulders','driftwood','jar','sponge'].includes(node.userData.decoration));
   const cleaners=[];
+  // The pistol shrimps' burrows, dug as the shrimps first come out; the shrimp gobies keep watch at them.
+  const burrows=[];
   const puffs=makeSandPuffs(scene,resources,floorAt,{ current:flow });
   let touchSurface=()=>{};
   // Whether any part of a body lies within the camera's view across, wherever it is in height.
@@ -194,16 +202,19 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const idle = () => {};
   const animateFish = settings.plantsOnly ? idle : makeFish(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 82717),width,habitat,food,
     { visibleWidth, viewCentre:middle.at, waterline:depth.waterline, obstacles, smart, visitors, swimmingContacts, emitters, edgeExits:true,
-      anemones, shelters, cleaners, puff:puffs.puff, surface:(x,z)=>touchSurface(x,z), current:flow, seen });
+      anemones, shelters, cleaners, burrows, puff:puffs.puff, surface:(x,z)=>touchSurface(x,z), current:flow, seen });
   const animateTurtles = settings.plantsOnly ? idle : makeTurtles(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 8139),visibleWidth,
-    { visitors, swimmingContacts, obstacles, smart, waterline:depth.waterline,
+    { visitors, swimmingContacts, obstacles, smart, waterline:depth.waterline, current:flow,
       scare:(x,y,z,radius)=>animateFish.startle?.(x,y,z,radius,.5), surface:(x,z)=>touchSurface(x,z) });
   animateTurtles(0,1);
-  const swimmers=scene.children.slice(firstSwimmer);
+  // The fish school only draws the fish; the animals watch the fish themselves.
+  const swimmers=scene.children.slice(firstSwimmer).filter(node=>node!==animateFish.school);
   const animateInhabitants = settings.plantsOnly ? idle : makeInhabitants(scene,resources,uniforms,settings,seededRandom(settings.seed ^ 52773),width,habitat,food,
     { smart, obstacles, visibleWidth, viewCentre:middle.at, waterline:depth.waterline, swimmers, current:flow, visitors, swimmingContacts, emitters,
-      cleaners, puff:puffs.puff, mark:puffs.mark, shelters, scare:(x,y,z,radius)=>animateFish.startle?.(x,y,z,radius,.7) });
+      cleaners, burrows, puff:puffs.puff, mark:puffs.mark, snap:puffs.snap, shelters, scare:(x,y,z,radius)=>animateFish.startle?.(x,y,z,radius,.7) });
   const residents = scene.children.slice(firstSwimmer);
+  // The plants answer the grazers' bites.
+  const grazing = makeGrazingBites(uniforms.tankBites, swimmingContacts, visitors);
   // Soft shadows on the sand under swimmers near the bed, fading towards the surface.
   const contact = makeContactShadows(scene, resources, Math.max(1, swimmingContacts.size), { strength: .42, far: 40 });
   function shadeBed() {
@@ -242,6 +253,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   // With realistic light the glowing animals and colonies light more of what is around them.
   const colonyLights=movingHabitatLights(scene,sources,(settings.quality==='high'?2:1)+(realistic?1:0),{stationary:true,receivers});
   const fishLights=movingHabitatLights(scene,emitters,(settings.quality==='eco'?1:settings.quality==='high'?3:2)+(realistic?1:0),{receivers});
+  faunaBatchLayers(scene,camera);
   const lampPower = realistic ? 1.9 : 1;
   const shadows = habitatShadows(renderer, scene, sun, resources, settings.quality, residents);
   shadows.configure(settings.shadows);
@@ -288,7 +300,11 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
     }
   });
   return {
-    ratio, setTextures: texturesControl.setEnabled,
+    ratio,
+    setTextures(enabled) {
+      uniforms.tankTextured.value = enabled ? 1 : 0;
+      return texturesControl.setEnabled(enabled);
+    },
     configure(value) {
       appearance = value;
       shadows.configure(value.shadows);
@@ -347,7 +363,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       return true;
     },
     draw(delta, measuring = false, firstFrame = false) {
-      if (!resize()) return;
+      if (!resize(appearance.powerSaver)) return;
       const started = measuring ? performance.now() : 0;
       const steps=Math.max(1,Math.ceil(delta/(1/40)));
       const step=delta/steps;
@@ -360,8 +376,13 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
         animateFish(step,light);
         animateInhabitants(elapsed,step,light);
       }
+      animateTurtles.commit?.();
+      animateInhabitants.commit?.();
+      animateFish.commit?.();
       if (!settings.plantsOnly) {
+        grazing.update(elapsed);
         brushPlants(delta);
+        particles.bodies(swimmingContacts);
         shadeBed();
         puffs.update(delta,light);
       }

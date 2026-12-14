@@ -47,6 +47,19 @@ function fixture(t) {
     setServices: (data) => { services = data; } };
 }
 
+test('monitoring drafts retain drift and cooldown parameters and can switch back to fixed thresholds', t => {
+  const f = fixture(t);
+  const draft = f.call({ command: 'create', target: 'thresholds', source: 'active' });
+  const edit = (revision, rule) => f.call({ command: 'edit', draft: draft.id, revision,
+    edits: [{ op: 'update-rule', id: thresholdAlias, rule }] });
+  const edited = edit(1, { baselineSeconds: 600, cooldownSeconds: 900 });
+  assert.equal(edited.rules[0].baselineSeconds, 600);
+  assert.equal(edited.rules[0].cooldownSeconds, 900);
+  const { comparison } = f.call({ command: 'compare', draft: draft.id, revision: 2 });
+  assert.deepEqual(comparison.rules[0].fields.sort(), ['baselineSeconds', 'cooldownSeconds']);
+  assert.equal(edit(2, { baselineSeconds: 0 }).rules[0].baselineSeconds, undefined);
+});
+
 test('threshold drafts use existing aliases, validate a full batch and compare only redacted normalized fields', async (t) => {
   const f = fixture(t);
   f.thresholds.reload();

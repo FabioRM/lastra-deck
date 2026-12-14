@@ -20,6 +20,8 @@
     yellowTang: { label: 'Yellow tang', group: 'fish', max: 5 },
     regal: { label: 'Regal angelfish', group: 'fish', max: 4 },
     mandarin: { label: 'Mandarin dragonet', group: 'fish', max: 5 },
+    // Keeps watch at the mouth of a pistol shrimp's burrow and shares it.
+    goby: { label: 'Yellow watchman goby', group: 'fish', max: 4 },
     gramma: { label: 'Royal gramma', group: 'fish', max: 6 },
     flame: { label: 'Flame angelfish', group: 'fish', max: 4 },
     butterfly: { label: 'Copperband butterflyfish', group: 'fish', max: 5 },
@@ -65,12 +67,13 @@
     arch: 'Limestone arch', wreck: 'Sunken boat', ruins: 'Stone ruins', driftwood: 'Branching driftwood',
     vent: 'Bubble vent', sponge: 'Barrel sponges', boulders: 'Basalt pillars', jar: 'Ceramic shelter',
     kelpPatch: 'Kelp cluster', redAlgae: 'Red algae cluster', tubeSponges: 'Tube sponge colony',
-    fanSponge: 'Fan sponge colony', musselBed: 'Mussel bed', coralThicket: 'Coral thicket',
+    fanSponge: 'Fan sponge colony', musselBed: 'Mussel bed', coralThicket: 'Coral thicket', anemone: 'Sea anemone',
   };
   const DECORATION_LIMIT = 48;
   const PRESETS = {
     reef: { label: 'Coral reef', layout: 'lagoon', substrate: 'aragonite', growth: 'corals', water: 'clear',
       algae: 'mixed', algaeDensity: 57, coralDensity: 83, spongeDensity: 39,
+      decorations: [{ type: 'anemone', x: -28, depth: 62, size: 115 }, { type: 'anemone', x: 34, depth: 58, size: 100 }],
       stock: { clown: 4, tang: 3, anthias: 11, cardinal: 4, cleaner: 2, hermit: 2, star: 3, urchin: 2, greenTurtle: 1, mussel: 3 } },
     forest: { label: 'Kelp forest', layout: 'canyon', substrate: 'basalt', growth: 'kelp', water: 'coastal',
       algae: 'kelp', algaeDensity: 70, coralDensity: 9, spongeDensity: 25,
@@ -80,9 +83,10 @@
       stock: { tetra: 15, discus: 4, cory: 5, cherry: 5, nerite: 3 } },
     atoll: { label: 'Turquoise atoll', layout: 'shelf', substrate: 'pink', growth: 'coralGarden', water: 'lagoon',
       algae: 'mixed', algaeDensity: 64, coralDensity: 94, spongeDensity: 53,
-      decorations: [{ type: 'arch', x: 30, depth: 65, size: 122 }],
+      decorations: [{ type: 'arch', x: 30, depth: 65, size: 122 }, { type: 'anemone', x: -36, depth: 60, size: 115 },
+        { type: 'anemone', x: 8, depth: 55, size: 100 }],
       stock: { blackClown: 4, yellowTang: 3, regal: 3, mandarin: 3, gramma: 5, butterfly: 4, porcelain: 2,
-        pistol: 2, pomPom: 2, clam: 2, conch: 2, turbo: 2, nudibranch: 3, featherStar: 2, hawksbill: 1, oyster: 4 } },
+        pistol: 2, goby: 2, pomPom: 2, clam: 2, conch: 2, turbo: 2, nudibranch: 3, featherStar: 2, hawksbill: 1, oyster: 4 } },
     wreck: { label: 'Sunken wreck', layout: 'canyon', substrate: 'basalt', growth: 'meadow', water: 'coastal',
       algae: 'red', algaeDensity: 62, coralDensity: 33, spongeDensity: 48,
       decorations: [{ type: 'wreck', x: -12, depth: 63, size: 155, rotation: 16 }, { type: 'vent', x: 57, depth: 54 }],
@@ -128,7 +132,7 @@
     quality: { eco: 'Economy', balanced: 'Balanced', high: 'High detail' },
   };
   const STOCK_LIMIT = 68;
-  const NEW_INHABITANTS = ['mussel','oyster','greenTurtle','hawksbill'];
+  const NEW_INHABITANTS = ['mussel','oyster','greenTurtle','hawksbill','goby'];
   const validTime = (value) => typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
   const choose = (values, value, fallback) => typeof value === 'string' && Object.hasOwn(values, value) ? value : fallback;
   const stockCount = (value, max) => Number.isInteger(value) ? Math.min(max, Math.max(0, value)) : 0;
@@ -307,7 +311,7 @@
         const id = pick(pool);
         stock[id] = (stock[id] ?? 0) + between(1, Math.max(1, Math.min(4, SPECIES[id].max)));
       }
-      const marine = ['arch', 'wreck', 'ruins', 'vent', 'sponge', 'boulders', 'kelpPatch', 'redAlgae', 'tubeSponges', 'fanSponge', 'musselBed', 'coralThicket'];
+      const marine = ['arch', 'wreck', 'ruins', 'vent', 'sponge', 'boulders', 'kelpPatch', 'redAlgae', 'tubeSponges', 'fanSponge', 'musselBed', 'coralThicket', 'anemone'];
       const river = ['driftwood', 'jar', 'ruins', 'boulders'];
       const decorations = [...(PRESETS[preset].decorations ?? []), ...spread(fresh ? river : marine, between(0, 3))];
       return normalizeAquarium({ ...base, stock, decorations, seed: seed(),
@@ -436,7 +440,18 @@
       look: entry.look, scene: entry.scene }) === signature) ?? null;
   }
 
+  function habitatFrameRate(quality, powerSaver) {
+    return powerSaver ? 20 : quality === 'eco' ? 30 : 60;
+  }
+
+  function habitatRenderSettings(settings, powerSaver) {
+    if (!powerSaver) return settings;
+    return { ...settings, powerSaver, ambientOcclusion: false,
+      shadows: settings.shadows === 'dynamic' ? 'static' : settings.shadows };
+  }
+
   const aquarium = { SPECIES, PRESETS, CHOICES, DECORATIONS, DECORATION_LIMIT, STOCK_LIMIT, ENVIRONMENTS, activeHabitat,
+    habitatFrameRate, habitatRenderSettings,
     normalizeAquarium, normalizeNightLighting, regenerateHabitats, applyAquariumPreset, generateScenery, aquariumLight, solarElevation,
     SAVED_LIMIT, NAME_LIMIT, captureHabitat, applySavedHabitat, normalizeSavedHabitats, matchSavedHabitat, savedName };
   if (typeof module === 'object') module.exports = aquarium;

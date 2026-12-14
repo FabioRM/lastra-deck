@@ -19,6 +19,19 @@ test('residents of every land habitat keep moving outside their declared rests, 
   }
 });
 
+// The foot audit follows each walker's planted feet in the world with the shader's own formula. Through
+// turns, and when the steps only carry the animal round a pivot, a planted foot stays near where it was
+// put down: before the turn was undone at the feet, the worst walkers slid 0.6–0.8 of a stride.
+test('planted feet stay put through turns and steps round a pivot', async () => {
+  const { auditFeet } = await import('../scripts/foot-contact-audit.mjs');
+  for (const habitat of ['terrarium', 'vivarium', 'alien', 'rainforest']) {
+    for (const entry of auditFeet(habitat, 32356, 30).filter((row) => row.stances >= 30)) {
+      assert.ok(entry.p95 < .4, `${habitat} ${entry.id}: 95th percentile slide ${entry.p95.toFixed(3)} of a stride`);
+      assert.ok(entry.median < .15, `${habitat} ${entry.id}: median slide ${entry.median.toFixed(3)} of a stride`);
+    }
+  }
+});
+
 test('two residents resting against each other walk apart instead of freezing together', async () => {
   const { habitatLocomotion } = await import('../src/renderer/habitat-locomotion.mjs');
   const { seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
@@ -66,4 +79,70 @@ test('a resting frog strikes at an insect in front of it, which always gets away
   assert.equal(butterfly.intent, 'escape');
   assert.ok(butterfly.goalX > 1.5, 'and the butterfly flies off away from it');
   assert.equal(traceStyle({ visible: true, info: SPECIES.vivarium.forestSnail }), 'slime');
+});
+
+// A fiddler crab resting on the emerged bank leaves balls of sifted mud round itself; under water, or
+// walking, it leaves none.
+test('a fiddler crab feeding on the bank leaves little balls of mud', async () => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { aquariumResources } = await import('../src/renderer/aquarium-materials.mjs');
+  const { makeHabitatTraces, TRACE_KINDS } = await import('../src/renderer/habitat-traces.mjs');
+  const { SPECIES } = require('../src/shared/habitat-fauna.js');
+  const resources = aquariumResources();
+  try {
+    const balls = (floor, velocity) => {
+      const scene = new THREE.Scene();
+      const traces = makeHabitatTraces(scene, resources, { habitat: 'paludarium', floorAt: () => floor, waterLevel: .38 });
+      const crab = { info: SPECIES.paludarium.fiddlerCrab, visible: true, velocity, beat: 0, heading: 0, scale: 1, halfX: .3, halfZ: .2,
+        renderPosition: new THREE.Vector3(0, floor, 0) };
+      for (let time = 0; time < 3; time += 1 / 30) traces.update([crab], time);
+      const prints = scene.children.find((node) => node.isInstancedMesh);
+      let count = 0;
+      for (let index = 0; index < prints.count; index++) {
+        if (prints.instanceColor.getY(index) === TRACE_KINDS.pellet && prints.instanceColor.getX(index) > 0) count++;
+      }
+      return count;
+    };
+    assert.ok(balls(.5, 0) >= 4, 'resting on the bank');
+    assert.equal(balls(.2, 0), 0, 'nothing under water');
+    assert.equal(balls(.5, .4), 0, 'nothing while it walks');
+  } finally { resources.dispose(); }
+});
+
+// Startled, a jackrabbit runs off weaving from side to side in soft curves, never turning sharply.
+test('a startled jackrabbit zig-zags away in soft curves', async () => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { normalizeAquarium, activeHabitat } = require('../src/shared/aquarium.js');
+  const { SPECIES } = require('../src/shared/habitat-fauna.js');
+  const { aquariumResources, seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
+  const { makeHabitatScenery, habitatChannelZ, HABITAT_WATER_LEVEL } = await import('../src/renderer/habitat-scenery.mjs');
+  const { makeHabitatFauna } = await import('../src/renderer/habitat-fauna.mjs');
+  const value = normalizeAquarium({ environment: 'terrarium' });
+  const settings = { ...value, ...activeHabitat(value), seed: 3, stock: { jackrabbit: 1 } };
+  const resources = aquariumResources();
+  try {
+    const visibleWidth = (z) => Math.max(.7, (17.5 - z) * Math.tan(Math.PI / 10) * (2560 / 720));
+    const scene = new THREE.Scene();
+    const scenery = makeHabitatScenery(scene, resources, { ...settings, plantDensity: settings.plants, rockDensity: settings.rocks }, visibleWidth);
+    const fauna = makeHabitatFauna({ scene, resources, habitat: 'terrarium', stock: settings.stock, species: SPECIES.terrarium,
+      width: visibleWidth(0), floorAt: scenery.floorAt, visibleWidth, decorations: scenery.nodes, staticObstacles: scenery.staticObstacles,
+      smart: () => false, ecology: scenery.ecology, onContact: scenery.contact, random: seededRandom(3), quality: 'eco',
+      channelZ: habitatChannelZ, waterLevel: HABITAT_WATER_LEVEL });
+    const hare = fauna.actors.find((a) => a.info.id === 'jackrabbit');
+    let time = 0, reversals = 0, sharpest = 0;
+    const step = () => { time += 1 / 30; fauna.update(time, 1 / 30, 1, 0); };
+    for (let round = 0; round < 6; round++) {
+      for (let frame = 0; frame < 150; frame++) step();
+      fauna.attract(hare.x + .5, hare.z + .2);
+      let sign = 0;
+      for (let frame = 0; frame < 60; frame++) {
+        step();
+        const turn = Math.atan2(Math.sin(hare.heading - hare.oldYaw), Math.cos(hare.heading - hare.oldYaw));
+        sharpest = Math.max(sharpest, Math.abs(turn));
+        if (Math.abs(turn) > .004) { if (sign && Math.sign(turn) !== sign) reversals++; sign = Math.sign(turn); }
+      }
+    }
+    assert.ok(reversals >= 12, `it weaves (${reversals} changes of direction in six escapes)`);
+    assert.ok(sharpest < .25, `in soft curves (${sharpest.toFixed(3)} rad in one frame at most)`);
+  } finally { resources.dispose(); }
 });

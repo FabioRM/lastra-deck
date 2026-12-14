@@ -49,6 +49,11 @@ class MeasurementRun {
 
   active(at) { return Number.isFinite(at) && this.startedAt <= at && at < this.endedAt; }
 
+  powerSaverChanged(at) {
+    // Include the settling period, since setup is captured before it begins.
+    if (at < this.endedAt) this.setup.powerSaver = 'mixed';
+  }
+
   observe(at, input) {
     if (at >= this.endedAt + CURSOR_OBSERVATION_MS || !input || this.observations.length >= 4_000) return;
     this.observations.push({ at, cursor: input.cursor, window: input.window });
@@ -86,8 +91,11 @@ class MeasurementRun {
       } else if (event.kind === 'webgl' && this.active(event.at)) {
         const presets = event.surface === 'aquarium' ? ['eco','balanced','high'] : event.surface === 'pet' ? ['ambient','active'] : [];
         if (!presets.includes(event.quality)) continue;
-        const key = event.surface + '/' + event.quality;
-        if (!this.webgl.has(key)) this.webgl.set(key, {draws:0, callbacks:0, intervals:[], simulation:[], longFrames:[], reversals:[]});
+        const saver = event.powerSaver === true;
+        const key = event.surface + '/' + event.quality + (saver ? '/saver' : '');
+        const targetFps = saver ? 20 : ['eco', 'ambient'].includes(event.quality) ? 30 : 60;
+        if (!this.webgl.has(key)) this.webgl.set(key, {draws:0, callbacks:0, intervals:[], simulation:[], longFrames:[], reversals:[],
+          targetFps, lateFrames:0, drawTimes:[], pixels:[]});
         const row = this.webgl.get(key);
         if (row.draws >= 12000) continue;
         const offsetMs = Math.round(event.at-this.startedAt);
@@ -96,7 +104,10 @@ class MeasurementRun {
         if (Number.isFinite(event.interval) && event.interval>0 && event.interval<=offsetMs+1) {
           row.intervals.push(event.interval);
           if (event.interval>50) row.longFrames.push(offsetMs);
+          if (event.interval > 1500 / targetFps) row.lateFrames++;
         }
+        if (Number.isFinite(event.drawMs) && event.drawMs >= 0 && event.drawMs <= RUN_MS) row.drawTimes.push(event.drawMs);
+        if (Number.isInteger(event.pixels) && event.pixels > 0 && event.pixels <= 16384 ** 2) row.pixels.push(event.pixels);
         if (Number.isFinite(event.simulationMs) && event.simulationMs>=0) row.simulation.push(event.simulationMs);
         if (Array.isArray(event.reversals) && event.reversals.length && row.reversals.length<1000) {
           const fish=event.reversals.slice(0,128).filter(id=>Number.isInteger(id) && id>=0 && id<256);
@@ -159,6 +170,7 @@ class MeasurementRun {
       setup: this.setup, resources, resourceSampleCount: this.resources.length,
       providerReads: this.providerReads, redrawFrames: this.redraws,
       webgl: Object.fromEntries([...this.webgl].map(([key,row])=>[key,{draws:row.draws,callbacks:row.callbacks,
+        targetFps:row.targetFps,lateFrames:row.lateFrames,drawMs:statistics(row.drawTimes),renderPixels:statistics(row.pixels),
         frameIntervalMs:statistics(row.intervals),simulationMs:statistics(row.simulation),
         longFrameOffsetsMs:row.longFrames,reversals:row.reversals}])),
       input: { pollMs: INPUT_POLL_MS, samples: measured.length, foregroundTransitions,
@@ -178,7 +190,8 @@ function compareRuns(idle, active) {
   if (!idle || !active) return { status: 'awaiting-pair' };
   if (Date.parse(active.startedAt) < Date.parse(idle.startedAt) + idle.durationMs) return { status: 'idle-is-newer' };
   const setupFields = new Set([...Object.keys(idle.setup), ...Object.keys(active.setup)]);
-  const differences = [...setupFields].filter((field) => !isDeepStrictEqual(idle.setup[field], active.setup[field]));
+  const differences = [...setupFields].filter((field) => !isDeepStrictEqual(idle.setup[field], active.setup[field])
+    || (field === 'powerSaver' && idle.setup.powerSaver === 'mixed'));
   if (idle.durationMs !== active.durationMs) differences.push('durationMs');
   if (differences.length) return { status: 'different-setup', differences };
   const delta = (before, after) => before === null || after === null ? null : Math.round((after - before) * 100) / 100;

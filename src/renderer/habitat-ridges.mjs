@@ -6,7 +6,7 @@ const CROSS_SECTION = [[0,1.05,.10],[.32,.49,.30],[.70,.30,.15],[.78,.26,.56],
 
 // Each band has a foot, scree slope, exposed cliff, crest and back slope.
 // Adjacent layers share vertices so the silhouette holds up to a camera orbit.
-export function habitatRidge(scene,resources,{width,z,height,depth,opening,color,accent,random,quality}) {
+export function habitatRidge(scene,resources,{width,z,height,depth,opening,color,accent,random,quality,lift=0}) {
   const segments=quality==='eco'?52:80, positions=[], colors=[], indices=[];
   const stone=new THREE.Color(color), strata=new THREE.Color(accent), tint=new THREE.Color();
   const phase=random()*Math.PI*2;
@@ -18,7 +18,7 @@ export function habitatRidge(scene,resources,{width,z,height,depth,opening,color
     const line=z+depth*(.30*Math.sin(u*8+phase)+.15*random());
     const x=u*width;
     for(const [j,[rise,offset,band]] of CROSS_SECTION.entries()) {
-      positions.push(x+.25*depth*Math.sin(u*18+j*.23),-1+crest*rise,line+depth*offset);
+      positions.push(x+.25*depth*Math.sin(u*18+j*.23),lift-1+crest*rise,line+depth*offset);
       tint.copy(stone).lerp(strata,band+.045*random());
       colors.push(tint.r,tint.g,tint.b);
       if(i && j) {

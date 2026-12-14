@@ -2,7 +2,7 @@ import * as THREE from '../../node_modules/three/build/three.module.js';
 import { placeInstances, placeMesh, waterLit } from './aquarium-materials.mjs';
 import { makeAlgaePatch, makeSpongePatch } from './aquarium-growth.mjs';
 import { makeMusselBed } from './aquarium-molluscs.mjs';
-import { makeCoralThicket } from './aquarium-habitat.mjs';
+import { makeAnemone, makeCoralThicket } from './aquarium-habitat.mjs';
 import { HABITAT_LIGHT } from './aquarium-habitat-light.mjs';
 
 const HORIZONTAL_LIMIT = .88;
@@ -175,12 +175,13 @@ export function makeDecorations(scene, resources, uniforms, floorAt, width, deco
       case 'musselBed': makeMusselBed(group,resources,uniforms,random); break;
       case 'coralThicket': makeCoralThicket(group,resources,uniforms,random,quality,{add:register}); break;
       case 'jar': vase(group,false); break;
+      case 'anemone': makeAnemone(group,resources,uniforms,random,{add:register}); break;
       case 'vent':
         placeMesh(group,pebble,iron,0,.08,0,.64,.15,.57);
         vents.push(group.position);
         break;
     }
-    const solid = !['kelpPatch','redAlgae','coralThicket'].includes(item.type);
+    const solid = !['kelpPatch','redAlgae','coralThicket','anemone'].includes(item.type);
     group.traverse((node)=>{
       if (!node.isMesh) return;
       if (node.material.isMeshStandardMaterial) node.castShadow=true;

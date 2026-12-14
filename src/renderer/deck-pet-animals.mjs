@@ -6,7 +6,9 @@ const ANIMALS = {
   fox: { coat: '#ee9553', cream: '#ffe5bb', paws: '#5e3c36', ears: 'pointed', earBack: '#6a4036', earHeight: 1.08 },
   rabbit: { coat: '#e0bbea', cream: '#fff0eb', paws: '#ba84ca', ears: 'long' },
   cat: { coat: '#a8bce1', cream: '#edf2ff', paws: '#6e87b4', ears: 'pointed', earTufts: true, earHeight: .92 },
-  panda: { coat: '#c66a43', cream: '#ffe7c3', paws: '#603a3e', ears: 'round' },
+  // The red panda's ears are large and triangular, white inside and dark rust behind.
+  panda: { coat: '#c66a43', cream: '#ffe7c3', paws: '#603a3e', ears: 'pointed', earBack: '#8a4430', earInner: '#fff1dc',
+    earWidth: 1.3, earHeight: .86 },
   axolotl: { coat: '#f4abd0', cream: '#ffdfeb', paws: '#db83b6', ears: 'gills' },
   penguin: { coat: '#303f67', cream: '#fff2df', paws: '#eb9e5b', ears: 'none' },
 };
@@ -38,13 +40,12 @@ function earRig(model, head, side, palette) {
   } else if (ears === 'long') {
     mesh(rig, 'ball', coat, [0, .29, 0], [.22, .49, .17]);
     mesh(rig, 'ball', '#ffb2c3', [0, .31, .12], [.122, .345, .076]);
-  } else if (ears === 'round') {
-    mesh(rig, 'ball', cream, [0, .12, -.005], [.228, .241, .15]);
-    mesh(rig, 'ball', paws, [0, .13, .111], [.142, .156, .07]);
-    mesh(rig, 'ball', '#f19a89', [0, .116, .159], [.087, .112, .026]);
   } else {
-    mesh(rig, 'cone', palette.earBack ?? coat, [0, .18, 0], [.24, .58 * (palette.earHeight ?? 1), .176]);
-    mesh(rig, 'cone', '#ffb4b7', [0, .15, .103], [.126, .35 * (palette.earHeight ?? 1), .081]).material.userData.nightGlow = .7;
+    const width = palette.earWidth ?? 1, inner = palette.earInner;
+    mesh(rig, 'cone', palette.earBack ?? coat, [0, .18, 0], [.24 * width, .58 * (palette.earHeight ?? 1), .176]);
+    const lining = mesh(rig, 'cone', inner ?? '#ffb4b7', [0, inner ? .16 : .15, .103],
+      [(inner ? .19 : .126) * width, (inner ? .46 : .35) * (palette.earHeight ?? 1), .081]);
+    if (!inner) lining.material.userData.nightGlow = .7;
     if (palette.earTufts) mesh(rig, 'cone', cream, [0, .47 * (palette.earHeight ?? 1), 0], [.05, .14, .04]);
   }
   return { rig, side, tilt: rig.rotation.z };
@@ -89,10 +90,14 @@ function makeAnimal(model, scene, species) {
   const axolotl = species === 'axolotl';
   const root = group(scene, .25, 0, .57);
   const body = group(root);
-  mesh(body, 'ball', coat, [0, .54, -.11], [.47, .56, .415]);
-  mesh(body, 'ball', species === 'panda' ? '#3a2428' : cream, [0, .46, .21], [penguin ? .365 : .304, penguin ? .442 : .365, .226]);
-  const head = group(body, 0, axolotl ? .93 : 1.03, .152);
-  mesh(head, 'ball', coat, [0, .25, 0], [axolotl ? .68 : .631, .49, .531]);
+  // The cat's body is longer and the red panda's lower than the other furry pets'.
+  const cat = species === 'cat', low = species === 'panda' ? .06 : 0;
+  mesh(body, 'ball', coat, [0, .54 - low, cat ? -.17 : -.11], [.47, .56 - low, cat ? .50 : .415]);
+  mesh(body, 'ball', species === 'panda' ? '#3a2428' : cream, [0, .46 - low * .8, .21], [penguin ? .365 : .304, penguin ? .442 : .365, .226]);
+  const head = group(body, 0, (axolotl ? .93 : 1.03) - low, .152);
+  mesh(head, 'ball', coat, [0, .25, 0], [axolotl ? .68 : cat ? .60 : .631, cat ? .47 : .49, .531]);
+  // A cat's head narrows to the chin under wide cheeks, so it reads as a soft triangle.
+  if (cat) for (const side of [-1, 1]) mesh(head, 'ball', coat, [side * .26, .12, .12], [.27, .21, .3]);
   const eyes = [];
   const brows = [];
   const ears = [];
@@ -108,6 +113,12 @@ function makeAnimal(model, scene, species) {
     const arm = group(body, side * .369, .63, .088);
     mesh(arm, 'ball', penguin || axolotl ? coat : paws, [0, -.215, .05],
       [penguin ? .121 : .135, penguin ? .323 : .233, axolotl ? .109 : .167]);
+    // The axolotl's thin fingers, spread at the end of each arm.
+    if (axolotl) {
+      for (const finger of [-1, 0, 1]) {
+        mesh(arm, 'ball', palette.paws, [finger * .045, -.43, .085 + Math.abs(finger) * -.012], [.017, .05, .017]).rotation.z = finger * .35;
+      }
+    }
     if (!penguin && !axolotl) mesh(arm, 'ball', coat, [0, -.13, .003], [.141, .18, .147]);
     limbs.push({ rig: arm, side });
     if (palette.ears !== 'none') ears.push(earRig(model, head, side, palette));
@@ -127,10 +138,12 @@ function makeAnimal(model, scene, species) {
     if (!penguin) mesh(head, 'ball', cream, [side * .144, .095, .366], [axolotl ? .29 : .258, .201, .197]);
     const eye = group(head, side * (axolotl ? .28 : .263), .292, penguin ? .50 : .470);
     const dark = '#241b2e';
-    const iris = mesh(eye, 'ball', dark, [0, 0, 0], [.107, .135, .049], 'eye');
+    // The axolotl's eyes are small, round and lidless.
+    const size = axolotl ? .64 : 1;
+    const iris = mesh(eye, 'ball', dark, [0, 0, 0], [.107 * size, (axolotl ? .107 : .135) * size, .049], 'eye');
     iris.rotation.y = side * .17;
-    mesh(eye, 'ball', '#fff8e9', [-.035, .046, .047], [.032, .035, .015], 'glow');
-    mesh(eye, 'ball', '#e3c9f0', [.030, -.049, .042], [.015, .016, .01], 'glow');
+    mesh(eye, 'ball', '#fff8e9', [-.035 * size, .046 * size, .047], [.032 * size, .035 * size, .015], 'glow');
+    mesh(eye, 'ball', '#e3c9f0', [.030 * size, -.049 * size, .042], [.015 * size, .016 * size, .01], 'glow');
     eyes.push(eye);
     brows.push(mesh(head, 'ball', paws, [side * (axolotl ? .28 : .263), .487, penguin ? .49 : .463],
       [.061, .015, .019]));
@@ -191,6 +204,9 @@ const smooth = (number) => {
 };
 export const easeInOut = (age, start, end) => smooth((age - start) / (end - start));
 export const pulse = (age, start, peak, end) => easeInOut(age, start, peak) * (1 - easeInOut(age, peak, end));
+
+// Pets that follow a scent along the ground as they walk.
+const SCENT_FOLLOWERS = new Set(['fox', 'rabbit', 'robodog']);
 export function arc(age, start, end) {
   return age > start && age < end ? Math.sin((age - start) / (end - start) * Math.PI) : 0;
 }
@@ -251,7 +267,8 @@ function motorOf(pet, time) {
 const TAIL_WRAP = { panda: 1.25, fox: 1.1, cat: .9 };
 
 export function poseCompanion(pet, time, motion, clip, age, movement, needs, emotion) {
-  const { sleeping, walking: pace, turn, gaze, x, z, elevation = 0, yawRate = 0, stride: travelled, running = 0, wind = 0, slide = 0 } = movement;
+  const { sleeping, walking: pace, turn, gaze, x, z, elevation = 0, yawRate = 0, stride: travelled, running = 0, wind = 0, slide = 0,
+    perch = 0 } = movement;
   // On its belly the penguin slides rather than steps.
   const walking = pace * (1 - slide);
   const first = !pet.motor;
@@ -312,6 +329,11 @@ export function poseCompanion(pet, time, motion, clip, age, movement, needs, emo
   const flick = motion ? pulse(time - motor.twitchAt, 0, .06, .24) : 0;
   const breeze = motion ? wind * (.6 + .4 * Math.sin(time * 1.7)) : 0;
   const sniff = motion && !clip ? Math.sin(time * 9) * pulse(time % 4.5, 1.93, 2.23, 2.55) * hungry : 0;
+  // On a scent: a fox and a rabbit lower their nose to the ground every couple of metres as they walk,
+  // and the robot dog sweeps its scanner down the same way; at rest a rabbit's nose twitches.
+  const scent = motion && !clip && !running && SCENT_FOLLOWERS.has(pet.species)
+    ? pulse((travelled ?? 0) % 2.6, 0, .14, .46) * Math.min(1, walking * 3) : 0;
+  const twitch = motion && !clip && pet.species === 'rabbit' && walking < .05 && !sleeping ? Math.sin(time * 21) * .011 : 0;
   const mouth = Math.max(open, feelingOpen, chew * (.56 + Math.sin(age * 23) * .44));
   const direction = turn ?? 0;
   let faceAngle = .33 + direction;
@@ -368,7 +390,7 @@ export function poseCompanion(pet, time, motion, clip, age, movement, needs, emo
   pet.body.scale.set(1 + squash * .29 - lift * .08, 1 + idle * .028 - squash + lift * .13 - tired * .075 + panting, 1 + squash * .22);
   const itch = motion ? Math.sin(age * 31) * scratch : 0;
   const wobble = motion ? dizzy : 0;
-  pet.head.rotation.set(pitch + gazePitch + feelingPitch + (tired * .10 + lowMood * .06) + step * .053 + sniff * .13 + motor.headPitch
+  pet.head.rotation.set(pitch + gazePitch + feelingPitch + (tired * .10 + lowMood * .06) + step * .053 + sniff * .13 + scent * .36 + twitch + motor.headPitch
     + Math.cos(time * 7) * .10 * wobble - running * .08 - slide * .95,
   yaw + gazeYaw + vibration * .24 + motor.headYaw - yawRate * .05 - wiggle * .6,
   tilt + feelingTilt + .032 * tailWag + vibration * .16 - motor.headYaw * .18 + itch * .035 + Math.sin(time * 7) * .22 * wobble);
@@ -398,14 +420,28 @@ export function poseCompanion(pet, time, motion, clip, age, movement, needs, emo
   pet.mouth.scale.set(1 + mouth * .11 + smile, 1 + mouth * 2.3 - smile * .50, 1);
   pet.stains.visible = dirty > .03;
   pet.dirt.opacity = dirty * .49;
+  // Without eyelids the axolotl never blinks or droops its lids; it only narrows its eyes in a gesture.
+  const lidless = pet.species === 'axolotl';
   for (const [index, eye] of pet.eyes.entries()) {
     const side = index === 0 ? -1 : 1;
-    eye.scale.y = Math.max(.065, 1 - Math.max(eyes, blink * .94, lid + tired * .15 + lowMood * .07));
+    eye.scale.y = Math.max(.065, 1 - (lidless ? eyes : Math.max(eyes, blink * .94, lid + tired * .15 + lowMood * .07)));
     eye.rotation.z = side * (brow * .43 + motor.sleep * .08);
     if (pet.brows) {
       pet.brows[index].rotation.z = side * brow;
       pet.brows[index].position.y = .474 + perk * .15 - droop * .045;
     }
+  }
+  if (pet.tailLight) {
+    // The robot dog's tail light flares at each end of the wag, brighter the happier the dog, and dims
+    // while it charges.
+    const flare = .42 + .58 * Math.abs(tailWag) * Math.min(1, .45 + wag + feelingWag);
+    pet.tailLight.color.set(pet.faceColor).multiplyScalar(flare * (1 - motor.sleep * .6));
+  }
+  if (pet.scanBeam) {
+    // The scanner's beam shows while the robot dog sweeps it down to the ground on a scent.
+    pet.scanBeam.visible = scent > .02;
+    pet.scanBeam.children[0].material.opacity = .30 * scent;
+    pet.scanBeam.rotation.y = Math.sin(time * 5.5) * .32;
   }
   if (pet.faceLight) {
     // The robot's display fades to its new colour.
@@ -414,13 +450,25 @@ export function poseCompanion(pet, time, motion, clip, age, movement, needs, emo
     else pet.faceLight.color.lerp(ink, 1 - Math.exp(-dt * 4));
   }
   for (const cheek of pet.blush) cheek.scale.set(.087 + (wag + cheeks) * .033, .045 + (wag + cheeks) * .023, .025);
+  // A rabbit lays its ears back along its back when it rests, sleeps or is content, and lifts them again
+  // when it is alert; the change takes about a second.
+  const earsDown = pet.species === 'rabbit' && (sleeping || ['curl', 'loaf', 'rest', 'sigh'].includes(clip)
+    || emotion === 'relaxed' || emotion === 'sleepy') ? 1 : 0;
+  motor.earsBack = first || !dt ? earsDown : (motor.earsBack ?? 0) + (earsDown - (motor.earsBack ?? 0)) * (1 - Math.exp(-dt * 2.6));
   for (const ear of pet.ears) {
     const twitch = ear.side === motor.twitchSide ? flick : 0;
     const flutter = Math.sin(time * 13 + ear.side * 1.7) * breeze * .05;
     ear.rig.rotation.x = .12 * step + squash * .41 - lift * .43 + tired * .16 + droop * .39 - perk * .34 + vibration * .28 + motor.earLag * .6
-      - running * .36 - twitch * .26 + flutter;
+      - running * .36 - twitch * .26 + flutter + motor.earsBack * 1.15;
     ear.rig.rotation.z = ear.tilt + ear.side * (.039 * idle + lift * .23 + tired * .125 + droop * .35 - perk * .29 + twitch * .34 + running * .16)
       + motor.earLag + flutter * .6;
+  }
+  // The rover's pincers open as an arm reaches out and close as it takes hold (the chewing beat of a
+  // snack), so it picks things up rather than eating them.
+  const grip = clamp(Math.max(Math.abs(paw), arms, paws) * 1.5 - chew * 1.3);
+  for (const pincer of pet.pincers ?? []) {
+    pincer.rig.position.x = pincer.x + pincer.finger * grip * .035;
+    pincer.rig.rotation.z = -pincer.finger * grip * .42;
   }
   for (const { rig, side } of pet.limbs) {
     const wave = Math.max(0, paw * side);
@@ -435,6 +483,8 @@ export function poseCompanion(pet, time, motion, clip, age, movement, needs, emo
     pet.head.rotation.x += (.29 - pet.head.rotation.x) * settled;
     for (const eye of pet.eyes) eye.scale.y += (.095 - eye.scale.y) * settled;
   }
+  // Above its rest (the drone over the lantern it charges from), after the pet has settled.
+  pet.root.position.y += perch;
 }
 
 const faceInk = new THREE.Color();

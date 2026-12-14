@@ -1,10 +1,11 @@
 'use strict';
 
 {
-  // The tiles are rendered from Lastra's 3D models and stored in this order.
+  // The tiles are rendered from Lastra's 3D models and stored in this order; scripts/render-aquarium-artwork.js
+  // paints the species, decorations and footprints atlases from these lists.
   const decorationTiles = [
     'arch', 'wreck', 'ruins', 'driftwood', 'vent', 'sponge', 'boulders', 'jar',
-    'kelpPatch', 'redAlgae', 'tubeSponges', 'fanSponge', 'musselBed', 'coralThicket',
+    'kelpPatch', 'redAlgae', 'tubeSponges', 'fanSponge', 'musselBed', 'coralThicket', 'anemone',
   ];
   const atlases = {
     presets: [4, 2, ['reef', 'forest', 'river', 'atoll', 'wreck', 'riverbank', 'pond']],
@@ -16,7 +17,7 @@
       'guppy', 'betta', 'rummy', 'goldfish', 'angel', 'koi', 'cleaner', 'cherry', 'hermit', 'kelpCrab',
       'pistol', 'blueShrimp', 'porcelain', 'emerald', 'lobster', 'crayfish', 'pomPom', 'star', 'urchin',
       'jelly', 'nerite', 'turbo', 'conch', 'cowrie', 'nudibranch', 'clam', 'scallop', 'octopus',
-      'cuttlefish', 'mussel', 'oyster', 'greenTurtle', 'hawksbill', 'cucumber', 'featherStar',
+      'cuttlefish', 'mussel', 'oyster', 'greenTurtle', 'hawksbill', 'cucumber', 'featherStar', 'goby',
     ]],
     samples: [4, 4, ['rocks', 'plants', 'algaeDensity', 'coralDensity', 'spongeDensity', 'bubbleDensity', 'brightness', 'portion']],
     nightSamples: [2, 2, ['nightBrightness', 'glowIntensity']],
@@ -104,5 +105,10 @@
     };
   }
 
-  window.LastraAquariumVisuals = Object.freeze({ show, picture, rangeSample, habitatTiles });
+  function atlasLayout(atlas) {
+    const [columns, rows, tiles] = atlases[atlas];
+    return { columns, rows, tiles: [...tiles] };
+  }
+
+  window.LastraAquariumVisuals = Object.freeze({ show, picture, rangeSample, habitatTiles, atlasLayout });
 }

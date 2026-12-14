@@ -46,13 +46,15 @@ export function makeContactShadows(scene, resources, count, { strength = .5, far
   mesh.name = 'Contact shadows';
   mesh.userData.contactShadows = true;
   scene.add(mesh);
-  const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), place = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
+  const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), tilt = new THREE.Quaternion(), size = new THREE.Vector3();
+  const place = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   return {
     mesh,
-    // Length runs along the animal's heading (local x), width across it.
-    set(index, x, y, z, yaw, length, width, opacity) {
+    // Length runs along the animal's heading (local x), width across it. With the ground's normal the
+    // shadow lies along a slope, such as the curve of the back wall, instead of cutting into it.
+    set(index, x, y, z, yaw, length, width, opacity, normal) {
       turn.setFromAxisAngle(up, yaw);
+      if (normal) turn.premultiply(tilt.setFromUnitVectors(up, normal));
       matrix.compose(place.set(x, y, z), turn, size.set(Math.max(.02, length) * 2, 1, Math.max(.02, width) * 2));
       mesh.setMatrixAt(index, matrix);
       mesh.instanceColor.setX(index, Math.max(0, Math.min(1, opacity)));

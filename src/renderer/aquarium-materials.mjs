@@ -1,6 +1,7 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { HABITAT_LIGHT } from './aquarium-habitat-light.mjs';
 import { waterColourShader } from './aquarium-water.mjs';
+import { BITE_SLOTS } from './aquarium-grazing.mjs';
 
 export function seededRandom(seed) {
   let state = seed >>> 0;
@@ -9,6 +10,43 @@ export function seededRandom(seed) {
     let value = Math.imul(state ^ state >>> 15, state | 1);
     value ^= value + Math.imul(value ^ value >>> 7, value | 61);
     return ((value ^ value >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// How finely the invertebrates and turtles are built at each quality. Balanced is the look they were drawn
+// at. Eco takes rings and segments off the bodies and thins out the smallest repeated parts (spines,
+// papillae, suckers, tentacles, fringe strands), keeping every part that tells a species apart; High adds
+// rings where a silhouette would show its facets, and a few more of the fine repeated parts.
+export const FAUNA_DETAIL = Object.freeze({
+  eco: Object.freeze({ quality: 'eco', sphere: [11, 8], limb: 4, tip: 4, rings: .62, fine: .6, legSegments: 2 }),
+  balanced: Object.freeze({ quality: 'balanced', sphere: [17, 12], limb: 6, tip: 5, rings: 1, fine: 1, legSegments: 3 }),
+  high: Object.freeze({ quality: 'high', sphere: [24, 16], limb: 8, tip: 6, rings: 1.35, fine: 1.35, legSegments: 3 }),
+});
+
+export function faunaDetail(quality) {
+  return FAUNA_DETAIL[quality] ?? FAUNA_DETAIL.balanced;
+}
+
+// A number of rings or segments at a quality, never fewer than `least`.
+export function faunaRings(detail, count, least = 3) {
+  return Math.max(least, Math.round(count * detail.rings));
+}
+
+// A number of small repeated parts at a quality, never fewer than `least`.
+export function faunaCount(detail, count, least = 1) {
+  return Math.max(least, Math.round(count * detail.fine));
+}
+
+// Dice for a run of parts whose number depends on the quality. The shared dice are thrown `count` times
+// whatever the quality, so every animal built after these parts throws them as it does at Balanced and
+// stands where it would; parts beyond that number take dice of their own.
+export function faunaDice(random, count, per = 1) {
+  const throws = Array.from({ length: count }, () => Array.from({ length: per }, random));
+  let own;
+  return (index) => {
+    if (index < count) return throws[index];
+    own ??= seededRandom(Math.floor((throws.at(-1)?.[0] ?? .5) * 4294967296) ^ 0x5bd1e995);
+    return Array.from({ length: per }, own);
   };
 }
 
@@ -39,24 +77,33 @@ const causticShader = /* glsl */`
   }
 `;
 
-export function waterLit(resources, uniforms, options, { grain = 'none', sway = 0, nightGlow = false, nightPattern = '', habitatBounce = false } = {}) {
+// `fauna` marks an animal's surface: its organic grain is micro-detail that the tank's textures switch turns
+// off (tankTextured), leaving the base colour, and the animal's own shader can fade its finest marks with it.
+export function waterLit(resources, uniforms, options, { grain = 'none', sway = 0, nightGlow = false, nightPattern = '', habitatBounce = false,
+  fauna = false } = {}) {
   const material = resources.keep(new THREE.MeshStandardMaterial({ ...options, fog: grain !== 'sand' }));
   material.userData.habitatFinish=nightPattern===HABITAT_LIGHT.wood?'wood':nightPattern===HABITAT_LIGHT.leaf?'leaf':
     grain==='organic'?'skin':grain==='sand'?'sediment':grain==='coral'||grain==='sponge'?'shell':'stone';
   const image = grain === 'rock' ? uniforms.tankRockMap : grain === 'sand' ? uniforms.tankSandMap : null;
-  material.customProgramCacheKey = () => `aquarium-surface-${grain}-${sway}-${Boolean(image?.value)}-${nightGlow}-${habitatBounce}-${nightPattern}`;
+  material.customProgramCacheKey = () => `aquarium-surface-${grain}-${sway}-${Boolean(image?.value)}-${nightGlow}-${habitatBounce}-${nightPattern}${fauna ? '-fauna' : ''}`;
   const patternCoordinates = nightPattern ? 'varying vec3 tankLocal; varying vec2 tankUv;' : '';
   // Animal skin detail is fixed to the animal's own parts, so it no longer slides over a moving crab or turtle.
   const organicCoordinates = grain === 'organic' ? 'varying vec3 tankPart;' : '';
+  const texturedUniform = fauna ? 'uniform float tankTextured;\n' : '';
+  // Corals and sponges answer a grazer's bite: the polyps around it withdraw for a moment.
+  const bitten = (grain === 'coral' || grain === 'sponge') && Boolean(uniforms.tankBites);
   material.onBeforeCompile = (shader) => {
     const rockMap = grain === 'rock' && image?.value;
     const sandMap = grain === 'sand' && image?.value;
     Object.assign(shader.uniforms, uniforms);
     shader.uniforms.tankNeon ??= { value: 1 };
+    if (fauna) shader.uniforms.tankTextured ??= { value: 1 };
     shader.vertexShader = /* glsl */`
       uniform float tankTime;
       uniform float tankFlow;
       ${sway > 0 && uniforms.tankContacts ? 'uniform vec4 tankContacts[6];' : ''}
+      ${(sway > 0 && uniforms.tankContacts || bitten) && uniforms.tankBites ? `uniform vec4 tankBites[${BITE_SLOTS}];` : ''}
+      ${bitten ? 'varying float tankFlinch;' : ''}
       varying vec3 tankWorld;
       ${patternCoordinates}
       ${organicCoordinates}
@@ -98,7 +145,40 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
         float reach=exp(-dot(gap,gap)*1.35)*swimmer.w;
         push.xz+=normalize(gap.xz+vec2(.0001))*reach;
       }
-      transformed+=inverse(mat3(plantFrame))*push*min(1.,bend)*${(Math.min(1, sway * 9)).toFixed(3)}*.55;` : ''}
+      transformed+=inverse(mat3(plantFrame))*push*min(1.,bend)*${(Math.min(1, sway * 9)).toFixed(3)}*.55;
+      ${uniforms.tankBites ? /* glsl */`
+      // Where a grazer bites, the nearby leaves are tugged towards its mouth and shiver back over about a
+      // second. The shiver starts from rest, so a leaf never jumps at the bite.
+      vec3 nibble=vec3(0.);
+      for(int i=0;i<${BITE_SLOTS};i++) {
+        vec4 bite=tankBites[i];
+        float age=tankTime-bite.w;
+        if (age<0. || age>1.4) continue;
+        vec3 gap=bite.xyz-leaf;
+        float near=exp(-dot(gap,gap)*3.2);
+        float shiver=sin(age*24.)*exp(-age*3.4)*near;
+        nibble.xz+=normalize(gap.xz+vec2(.0001))*shiver*.16;
+        nibble.y-=shiver*.05;
+      }
+      transformed+=inverse(mat3(plantFrame))*nibble*min(1.,bend+.25);` : ''}` : ''}
+      ${bitten ? /* glsl */`
+      // Polyps within about 0.4 of a bite draw in over a fifth of a second and come out again: the surface
+      // dips a few centimetres and pales. It rises from nothing and fades to nothing, without a jump.
+      mat4 colonyFrame=modelMatrix;
+      #ifdef USE_INSTANCING
+        colonyFrame=modelMatrix*instanceMatrix;
+      #endif
+      vec3 polyp=(colonyFrame*vec4(position,1.)).xyz;
+      tankFlinch=0.;
+      for(int i=0;i<${BITE_SLOTS};i++) {
+        vec4 bite=tankBites[i];
+        float age=tankTime-bite.w;
+        if (age<0. || age>2.) continue;
+        vec3 gap=bite.xyz-polyp;
+        tankFlinch+=exp(-dot(gap,gap)*7.)*age/.22*exp(1.-age/.22);
+      }
+      tankFlinch=min(tankFlinch,1.);
+      transformed-=normal*tankFlinch*.05/max(.2,length(colonyFrame[1].xyz));` : ''}
     `);
     let surface = '';
     if (grain === 'sand') surface = /* glsl */`
@@ -128,7 +208,7 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
     if (grain === 'organic') surface = /* glsl */`
       vec3 organic = tankPart * 24.;
       float detail = sin(organic.x + cos(organic.y)) * sin(organic.y+organic.z*.67);
-      diffuseColor.rgb *= .93 + detail*.15;
+      diffuseColor.rgb *= .93 + detail*.15${fauna ? '*tankTextured' : ''};
     `;
     if (grain === 'sponge') surface = /* glsl */`
       vec3 pores=tankWorld*40.;
@@ -140,6 +220,10 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
       vec3 p=tankWorld*22.;
       float furrows=sin(p.x + p.z*.83 + sin(p.y*1.04+p.z*.49)*1.51 + sin(p.x*.83+p.z*.65)*.58);
       diffuseColor.rgb *= .88 + .14*sin(p.y*.69+p.z*.54) - .32*smoothstep(.73,.95,furrows);
+    `;
+    // Withdrawn polyps bare the paler skeleton beneath them.
+    if (bitten) surface += /* glsl */`
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.84,.76)*(.55+.45*dot(diffuseColor.rgb,vec3(.3,.59,.11))),tankFlinch*.6);
     `;
     const litSurface = shader.fragmentShader.replace('#include <color_fragment>',
       /* glsl */`#include <color_fragment>
@@ -183,12 +267,13 @@ export function waterLit(resources, uniforms, options, { grain = 'none', sway = 
         totalEmissiveRadiance=mix(baseEmission,totalEmissiveRadiance,tankNight);
       }` : ''}
     `) : rockBump;
-    shader.fragmentShader = organicCoordinates + causticShader + texSampling + (grain === 'sand' ? waterColourShader
+    shader.fragmentShader = organicCoordinates + texturedUniform + causticShader + texSampling + (grain === 'sand' ? waterColourShader
       + litFragment.replace('#include <tonemapping_fragment>', /* glsl */`
         float haze=smoothstep(3.,43.,-tankWorld.z);
         if (haze > .001) gl_FragColor.rgb=mix(gl_FragColor.rgb,waterColour(gl_FragCoord.xy/tankViewport),haze);
         #include <tonemapping_fragment>
       `) : litFragment);
+    if (bitten) shader.fragmentShader = 'varying float tankFlinch;\n' + shader.fragmentShader;
   };
   return material;
 }

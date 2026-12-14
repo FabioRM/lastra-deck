@@ -442,3 +442,52 @@ test('the pet never jumps or snaps round between frames, whatever interrupts it'
     assert.ok(turn < 6, `at ${fps} fps the pet never turns faster than its limit (${turn.toFixed(2)} rad/s)`);
   }
 });
+
+// At a flower the rabbit nibbles; the fox does not.
+test('a rabbit nibbles at the flowers where other pets only sniff', async () => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { makeWorldInteraction } = await import('../src/renderer/deck-pet-interaction.mjs');
+  const { WORLDS } = await import('../src/renderer/deck-pet-worlds.mjs');
+  const clipsAt = (species) => {
+    const group = (parent, x = 0, y = 0, z = 0) => { const child = new THREE.Object3D(); child.position.set(x, y, z); parent.add(child); return child; };
+    const model = { track: (m) => m, radial: () => ({ opacity: 0 }), group,
+      mesh(parent, shape, material, position, scale) { const child = group(parent, ...position); child.material = material; child.scale.set(...scale); return child; } };
+    const camera = new THREE.OrthographicCamera(-5, 5, 3, -3, .1, 40);
+    const sky = { bounds: new THREE.Sphere(new THREE.Vector3(0, 12, 0), .25) };
+    const wildlife = { pick: () => null, contact: () => -1, nearby: () => undefined, perched: () => undefined };
+    const world = makeWorldInteraction(model, new THREE.Scene(), 'grove', WORLDS.grove, { rx: 4.22, rz: 2.05, scenery: 1.30 }, () => .5, undefined, { species });
+    const flower = world.features.find((feature) => feature.form === 'flower');
+    const clips = new Set();
+    let time = 1;
+    world.update(time, true, false, { energy: 90 }, camera, sky, wildlife);
+    for (let visit = 0; visit < 4; visit++) {
+      // A tap on the habitat's flower sends the pet to it.
+      world.react({ action: 'explore', target: flower.id }, time, true, { energy: 90 });
+      for (let i = 0; i < 8 * 30; i++) { time += 1 / 30; const m = world.update(time, true, false, { energy: 90 }, camera, sky, wildlife); if (m.clip) clips.add(m.clip); }
+    }
+    return clips;
+  };
+  assert.ok(clipsAt('rabbit').has('nibble'), 'the rabbit nibbles');
+  assert.ok(!clipsAt('fox').has('nibble'), 'the fox does not');
+});
+
+// In the cold the penguin curls up where other pets shiver.
+test('the penguin curls up in the cold where the fox shivers', async () => {
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const { makeWorldInteraction } = await import('../src/renderer/deck-pet-interaction.mjs');
+  const { WORLDS } = await import('../src/renderer/deck-pet-worlds.mjs');
+  const clipFor = (species) => {
+    const group = (parent, x = 0, y = 0, z = 0) => { const child = new THREE.Object3D(); child.position.set(x, y, z); parent.add(child); return child; };
+    const model = { track: (m) => m, radial: () => ({ opacity: 0 }), group,
+      mesh(parent, shape, material, position, scale) { const child = group(parent, ...position); child.material = material; child.scale.set(...scale); return child; } };
+    const camera = new THREE.OrthographicCamera(-5, 5, 3, -3, .1, 40);
+    const sky = { bounds: new THREE.Sphere(new THREE.Vector3(0, 12, 0), .25) };
+    const wildlife = { pick: () => null, contact: () => -1, nearby: () => undefined, perched: () => undefined };
+    const world = makeWorldInteraction(model, new THREE.Scene(), 'aurora', WORLDS.aurora, { rx: 4.22, rz: 2.05, scenery: 1.30 }, () => .5, undefined, { species });
+    world.update(1, true, false, { energy: 90 }, camera, sky, wildlife);
+    world.perform('shiver', 1, { energy: 90 }, wildlife, { cold: true });
+    return world.update(1 + 1 / 30, true, false, { energy: 90 }, camera, sky, wildlife).clip;
+  };
+  assert.equal(clipFor('penguin'), 'curl');
+  assert.equal(clipFor('fox'), 'shiver');
+});

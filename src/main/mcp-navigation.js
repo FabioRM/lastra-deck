@@ -8,7 +8,8 @@ const { DEFAULT_APPEARANCE, THEMES, TELEMETRY_READOUTS, READOUT_FORMATS, TELEMET
 
 const SURFACE = 'deck';
 const STATS_TABS = ['overview', ...Object.keys(GROUPS)];
-const APPEARANCE_SETTINGS = Object.keys(DEFAULT_APPEARANCE).filter((setting) => !['idleScreenSeconds', 'screenDim'].includes(setting));
+const APPEARANCE_SETTINGS = Object.keys(DEFAULT_APPEARANCE).filter((setting) =>
+  !['idleScreenSeconds', 'screenDim', 'powerSaver', 'gamePowerSaver', 'gamePowerApps'].includes(setting));
 const FIELDS = Object.freeze({
   inspect: [], surface: [], view: ['view'], page: ['page'], home: [], stats: ['tab'], lock: ['enabled'],
   follow: ['enabled'], appearance: ['setting', 'value'],

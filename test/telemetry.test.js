@@ -5,6 +5,22 @@ const { test } = require('node:test');
 const { TelemetryHistory } = require('../src/renderer/telemetry-history');
 const { SensorPoller } = require('../src/main/sensors');
 
+test('widget summaries compare two adjacent measured windows with no overlapping boundary', () => {
+  const points = Array.from({ length: 60 }, (_, i) => [(i + 1) * 1000, i < 30 ? 10 : i === 59 ? 49 : 19]);
+  const summary = (shape, data = points, now = 60_000) => TelemetryHistory.calculate(shape, data, 60_000, 3000, now);
+  assert.equal(summary('mean30'), 20);
+  assert.equal(summary('peak30'), 49);
+  assert.equal(summary('low30'), 19);
+  assert.equal(summary('change30'), 10);
+  assert.equal(summary('change30', points.slice(30)), null);
+  assert.equal(summary('change30', points.filter((_, i) => i !== 9 && i !== 10)), null);
+  assert.equal(summary('mean30', points.slice(30)), 20);
+  assert.equal(summary('mean30', [...points.slice(0, -1), [60_000, null]]), null);
+  assert.equal(summary('mean30', points, 63_000), null);
+  assert.equal(summary('peak30', points, 59_999), null);
+  assert.equal(summary('low30', points.slice(0, -1)), null);
+});
+
 test('history uses hardware sensor timestamps and preserves gaps', () => {
   const model = new TelemetryHistory();
   const at = 1_700_000_000_000;

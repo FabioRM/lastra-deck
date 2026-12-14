@@ -571,6 +571,11 @@
               <label class="field">Night dimming<select name="screenDim"></select></label>
             </div>
             <label class="check"><input type="checkbox" name="showClockSeconds">Show clock seconds</label>
+            <label class="check"><input type="checkbox" name="powerSaver" aria-describedby="power-saver-help">Reduce CPU and GPU usage</label>
+            <p class="muted" id="power-saver-help">Limit habitats and the Deck pet to 20 fps, lower their render resolution and simplify shadows. Pause weather animations in Feeds.</p>
+            <label class="check"><input type="checkbox" name="gamePowerSaver" aria-describedby="game-power-help">Save power during fullscreen apps and games</label>
+            <p class="muted" id="game-power-help">Slows widgets, closes temporary web embeds and pauses hidden feeds. Add windowed games by filename. Start an exception with ! to keep normal rates.</p>
+            <label>Games and exceptions<input type="text" name="gamePowerApps" maxlength="512" placeholder="racer.exe, !player.exe" autocomplete="off" spellcheck="false"></label>
           </section>
           <section class="deck-settings-card deck-telemetry-settings" data-settings-pane="Telemetry" aria-labelledby="telemetry-settings-heading">
             <div class="deck-settings-heading">

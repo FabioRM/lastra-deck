@@ -144,6 +144,21 @@ export const FEATURE_CLIPS = {
   bath: ['scrub', 'shake'],
 };
 
+// Habits of single pets at a feature, in place of the common clips: the rabbit nibbles at flowers and
+// shoots, the cat pats and pounces at the light spots, the axolotl splashes in the bath rather than shake.
+export const SPECIES_FEATURE_CLIPS = {
+  rabbit: { flower: ['nibble', 'sniff', 'nibble', 'listen'] },
+  cat: { light: ['pawTap', 'pounce', 'pawTap', 'boing'] },
+  axolotl: { bath: ['splash', 'scrub', 'splash'], water: ['splash', 'sip', 'splash'] },
+};
+
+// A pet's own way of doing a common thing: the penguin curls up in the cold instead of shivering, the
+// axolotl rests while it dries instead of shaking itself.
+export const SPECIES_CLIP_SWAPS = {
+  penguin: { shiver: 'curl' },
+  axolotl: { shake: 'sigh' },
+};
+
 export const clipLength = (name) => CLIPS[name]?.frames.at(-1)[0] ?? 0;
 export const clipEffect = (name) => CLIPS[name]?.effect;
 

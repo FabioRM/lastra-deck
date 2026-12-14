@@ -31,6 +31,39 @@ test('a hoop has a passable opening and a solid rim',async()=>{
   hoop.geometry.dispose();hoop.material.dispose();
 });
 
+// The top of a rounded stone is read from the stone itself: lower towards its edge than the box that
+// stands for it in the sweeps, the same whether the sounding tests every triangle or only those over its
+// way down, and gone from where the stone was once it is moved.
+test('the surface under a point follows a rounded stone, tipped or moved, not its box',async()=>{
+  const THREE=await import('../node_modules/three/build/three.module.js');
+  const {aquariumObstacles}=await import('../src/renderer/aquarium-obstacles.mjs');
+  const obstacles=aquariumObstacles(), stone=new THREE.IcosahedronGeometry(1,4), material=new THREE.MeshStandardMaterial();
+  const rocks=new THREE.InstancedMesh(stone,material,2), matrix=new THREE.Matrix4();
+  rocks.setMatrixAt(0,matrix.compose(new THREE.Vector3(0,0,0),new THREE.Quaternion(),new THREE.Vector3(2,.8,1.5)));
+  rocks.setMatrixAt(1,matrix.compose(new THREE.Vector3(9,0,0),new THREE.Quaternion().setFromEuler(new THREE.Euler(.35,1.1,.4)),new THREE.Vector3(1.6,.9,1.2)));
+  obstacles.add(rocks);
+  const lone=new THREE.Mesh(stone,material);
+  lone.position.set(-9,0,0);
+  obstacles.add(lone,undefined,lone);
+  const ray=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
+  for (const [x,z] of [[0,0],[1,0],[1.7,.3],[0,1.2],[9,0],[9.8,.5],[8.3,-.6],[-9,0],[-9.6,.4]]) {
+    const top=obstacles.surface(x,z,-5);
+    // Every triangle of the scene, sounded straight down.
+    ray.ray.origin.set(x,10,z);
+    const [hit]=ray.intersectObjects([rocks,lone]);
+    assert.ok(hit && Math.abs(top-hit.point.y)<1e-6,`at ${x}, ${z} the surface ${top.toFixed(3)} is the stone's ${hit?.point.y.toFixed(3)}`);
+  }
+  assert.ok(obstacles.surface(1.7,0,-5)<.45,'towards its edge the stone is well below its top');
+  assert.ok(Math.abs(obstacles.surface(0,0,-5)-.8)<.05,'and at its middle as high as it is');
+  assert.equal(obstacles.surface(5,0,-5),-5,'where no stone stands, the bed');
+  lone.position.x=-14;
+  lone.updateMatrixWorld();
+  obstacles.refresh(lone);
+  assert.equal(obstacles.surface(-9,0,-5),-5,'a stone moved away leaves the bed bare');
+  assert.ok(obstacles.surface(-14,0,-5)>.9,'and stands where it was moved to');
+  rocks.dispose();stone.dispose();material.dispose();
+});
+
 test('feed settles on a movable rock, is reachable above it and falls again when the rock is moved',async()=>{
   const THREE=await import('../node_modules/three/build/three.module.js');
   const {aquariumObstacles}=await import('../src/renderer/aquarium-obstacles.mjs');

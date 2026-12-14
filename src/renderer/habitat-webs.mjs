@@ -46,11 +46,14 @@ function anchorHeight(node) {
 }
 
 // Threads of one web in world space: radials, the capture spiral, the frame to the anchors.
-export function webThreads(site, radials = 22) {
+export const WEB_RADIALS = 22;
+export const spokeAngle = (i, radials = WEB_RADIALS) => i / radials * Math.PI * 2 + .07;
+
+export function webThreads(site, radials = WEB_RADIALS) {
   const points = [];
   const at = (angle, r) => [site.x + Math.cos(angle) * r, site.y + Math.sin(angle) * r * 1.08, site.z];
   for (let i = 0; i < radials; i++) {
-    const angle = i / radials * Math.PI * 2 + .07;
+    const angle = spokeAngle(i, radials);
     points.push(...at(angle, .05), ...at(angle, site.radius));
   }
   // The capture spiral, a little lower-heavy as Nephila builds it, with the hub left open.

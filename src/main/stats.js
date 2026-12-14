@@ -30,6 +30,7 @@ function reading(group, id, name, unit, value, source, at, maxAge, device = '', 
 }
 
 function hardwareGroup(kind, type, name) {
+  if (type === 'power' && /^(?:psu|corsairpsu|power supply)$/i.test(kind)) return 'power';
   if (type === 'fan') return 'cooling';
   if (['voltage', 'current'].includes(type)) return /cpu$/i.test(kind) ? 'cpu' : null;
   if (/^(gpu|gpu-)/i.test(kind)) return 'gpu';
@@ -77,6 +78,22 @@ function componentPower(entries, group, deviceId) {
     && entry.value !== null && supported.test(entry.name) && (!deviceId || entry.deviceId === deviceId));
   if (new Set(matches.map((entry) => entry.deviceId)).size !== 1) return null;
   return matches.find((entry) => /board/i.test(entry.name)) ?? matches.find((entry) => /package/i.test(entry.name)) ?? matches[0];
+}
+
+// A PSU input meter measures a different scope from package plus board power.
+// Ignore individual rails, power limits, ambiguous devices and readings on other clocks.
+function energyPoint(sample, raw, now = sample.sampledAt) {
+  const { hardwareAt:at, hardwareStaleMs:age, hardwareSource:source } = sample;
+  if (!['managed','http'].includes(source) || !Number.isSafeInteger(at) || at < 0 ||
+      !Number.isFinite(age) || age <= 0 || at > now || now-at >= age) return null;
+  const entries = hardwareReadings(sample,raw).entries.filter(e =>
+    e.unit === 'W' && e.source !== IPF_SOURCE && Number.isFinite(e.value) && e.value >= 0);
+  const psu = entries.filter(e => e.group === 'power' &&
+    /^(?:psu )?(?:total )?(?:ac )?input power$/i.test(e.name));
+  const cpu = componentPower(entries,'cpu'), gpu = componentPower(entries,'gpu',sample.gpuDevice);
+  return { at, maxGap:Math.min(age,Math.max(1500,age/2)),
+    pc:psu.length === 1 ? { id:source+psu[0].id, watts:psu[0].value } : null,
+    components:cpu && gpu ? { id:source+cpu.id+'+'+gpu.id, watts:cpu.value+gpu.value } : null };
 }
 
 class StatsMonitor {
@@ -150,7 +167,7 @@ class StatsMonitor {
       this.frames.latest = null;
       this.frames.error = '';
       this.frames.next = 0;
-      for (const id of ['fps', 'frameMs', 'frame95', 'fpsMin']) delete this.history.series[id];
+      for (const id of ['fps', 'frameMs', 'frame95', 'frame99', 'fpsLow', 'fpsMin']) delete this.history.series[id];
     }
     if (target) this.refresh(this.frames, 5 * SECOND, async (signal) => {
       const current = () => !signal.aborted && this.frames.target === target.id && this.foreground()?.id === target.id;
@@ -214,6 +231,8 @@ class StatsMonitor {
       reading('memory', 'ramTotal', 'RAM capacity', 'GiB', totalRam, SYSTEM, now, 3 * SECOND),
       reading('frames', 'frameMs', 'Mean frame time', 'ms', frames?.ms, 'PresentMon', frameAt, frameAge, target?.name),
       reading('frames', 'frame95', '95th percentile frame time', 'ms', frames?.p95, 'PresentMon', frameAt, frameAge, target?.name),
+      reading('frames', 'frame99', '99th percentile frame time', 'ms', frames?.p99, 'PresentMon', frameAt, frameAge, target?.name),
+      reading('frames', 'fpsLow', '1% low frame rate', 'FPS', frames?.lowFps, 'PresentMon', frameAt, frameAge, target?.name),
       reading('frames', 'fpsMin', 'Slowest frame rate', 'FPS', frames?.minFps, 'PresentMon', frameAt, frameAge, target?.name),
     ];
     if (!gpuLoad) items.push(overview.gpu);
@@ -331,7 +350,8 @@ class StatsMonitor {
     return {
       groups: GROUPS, overview: Object.values(overview).map((item) => serialize(item, retainedRange)),
       readings: items.map((item) => serialize(item, chartIds?.has(item.id) ? retainedRange : undefined)),
-      ...(historyOptions.length ? { historyOptions } : {}),
+      ...(historyOptions.length ? { historyOptions, energy:historyOptions.flatMap(({ms}) =>
+        this.retained.energy?.summary(ms,now) ?? []) } : {}),
       frameStatus: !this.framesExecutable ? 'Set up PresentMon to measure the foreground app.'
         : !target ? 'Bring an app to the foreground to measure frame performance.'
           : this.frames.error || (!frames ? 'Waiting for frames from ' + (target.name || 'the foreground app') + '.' : ''),
@@ -339,4 +359,4 @@ class StatsMonitor {
   }
 }
 
-module.exports = { StatsMonitor, hardwareReadings, GROUPS, HISTORY_WINDOW_MS: WINDOW };
+module.exports = { StatsMonitor, hardwareReadings, energyPoint, GROUPS, HISTORY_WINDOW_MS: WINDOW };

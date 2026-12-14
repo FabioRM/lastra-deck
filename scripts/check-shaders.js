@@ -25,8 +25,8 @@ window.__progress = report;
 const draw = async (create, settings, frames, label) => {
   const canvas = document.getElementById('c');
   const scene = await create(canvas, settings, () => true, {});
-  scene.configure?.(settings);
   for (const night of [false, true]) {
+    scene.configure?.({ ...settings, shadows: night ? 'dynamic' : 'static' });
     scene.setLight(night ? { day: 0, twilight: 0, moon: .8 } : { day: 1, twilight: 0, moon: .6 });
     for (const textures of [true, false]) {
       await scene.setTextures?.(textures);
@@ -77,7 +77,7 @@ app.whenReady().then(async () => {
   fs.writeFileSync(file, page);
   const win = new BrowserWindow({ show: false, width: 960, height: 270, webPreferences: { offscreen: true, webSecurity: false } });
   const errors = [];
-  win.webContents.on('console-message', (_event, level, message) => {
+  win.webContents.on('console-message', ({ message }) => {
     if (/Shader Error|VALIDATE_STATUS|ERROR: \d+:\d+|Program Info Log/.test(message)) errors.push(message);
   });
   await win.loadFile(file);

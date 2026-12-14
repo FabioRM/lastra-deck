@@ -41,12 +41,17 @@ module.exports = [
     languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.node } },
   },
   {
-    files: ['src/renderer/**/*.mjs', 'src/editor/**/*.mjs', 'scripts/habitat-shadow-probe.mjs'],
+    files: ['src/renderer/**/*.mjs', 'src/editor/**/*.mjs', 'scripts/habitat-shadow-probe.mjs', 'scripts/habitat-gallery.mjs'],
     languageOptions: { sourceType: 'module', globals: globals.browser },
   },
   {
     // Node scripts written as ES modules.
-    files: ['scripts/fauna-motion-audit.mjs', 'scripts/scenery-anchoring-audit.mjs'],
+    files: ['scripts/fauna-motion-audit.mjs', 'scripts/habitat-motion-matrix.mjs', 'scripts/scenery-anchoring-audit.mjs', 'scripts/foot-contact-audit.mjs'],
+    languageOptions: { sourceType: 'module', globals: globals.node },
+  },
+  {
+    // The aquarium's headless motion audit, also a Node ES module.
+    files: ['scripts/aquarium-motion-audit.mjs'],
     languageOptions: { sourceType: 'module', globals: globals.node },
   },
   {

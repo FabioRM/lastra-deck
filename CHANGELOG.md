@@ -4,6 +4,57 @@ Completed items from the former TODO, grouped by the section that tracked them. 
 
 Entries grouped under **0.2.1** record the completed work through the first reviewed source release.
 
+## 2.10.0
+
+- Painted turtles bask on cypress roots and river stones. Frogs share floating leaves with beetles. Wagtails return to the bank after visiting branches, and kingfishers choose exposed perches along the root arch.
+- Wildlife responds to passing lights, guards eggs, feeds on plants and shelters even with Smart behaviour off. Geckos and snails now climb stems and scenery instead of the front glass.
+- Fixed dynamic shadows on animated animals. Skip unnecessary path collision checks and reduce background work when power saving is enabled. [Habitat measurements](docs/habitat-load.md)
+
+- [x] **T27 · P3 · Utility 3/5 — Energy use and cost.** Integrate measured power into kWh per hour and per day from retained history. Label whether the figure covers the whole PC from a reporting power supply or only CPU and GPU. Apply an optional price per kWh and mark periods with missing samples. [Xenon energy history](https://github.com/marcimastro98/Xenon/blob/main/FEATURES.md#sensor-history--pc-screen-time) · [Xenon energy tile](https://github.com/marcimastro98/Xenon/blob/main/FEATURES.md#energy) [Energy history](docs/telemetry.md#energy-history)
+
+- [x] **T03 · P2 · Utility 4/5 — FPS and frame time.** Identify stutter and dips in the monitored app with minimums and percentiles. [App performance](docs/telemetry.md#diagnostic-sessions)
+- [x] **T08 · P3 · Utility 3/5 — Diagnostic session recording.** Collect minimums, maximums, and CSV-exportable data to compare tests. [Diagnostic sessions](docs/telemetry.md#diagnostic-sessions)
+
+- [x] **S14 · P2 · Utility 4/5 — Reduce Lastra's activity while a game runs.** When a fullscreen or listed game is in the foreground, lower widget refresh rates and pause hidden providers, web embeds, and animations. Keep audio, push-to-talk, and the keys in use responsive. Show that the mode is active, offer a per-game exception, and restore normal rates when the game closes. Use the budget in **T18** and the measurements in **R10**. [Xenon Performance Mode](https://github.com/marcimastro98/Xenon/blob/main/FEATURES.md#performance-mode) [Automatic game saver](docs/idle-screen.md#automatic-game-saver)
+
+- [x] **T21 · P2 · Utility 4/5 — Derived metrics and comparisons.** Compare matching time windows and show summaries such as peak temperature, memory headroom, or rolling averages. Let selected widgets bind to reusable calculations. Preserve units and mark results unavailable when an input is missing or stale. Measure sampling and redraw rates separately under **R10**. [Grafana transformations](https://grafana.com/docs/grafana/latest/panels-visualizations/query-transform-data/transform-data/) · [SimHub formula engines](https://github.com/SHWotever/SimHub/wiki) [Widget calculations](docs/telemetry.md#widget-calculations)
+- [x] **T32 · P3 · Utility 3/5 — Sustained and baseline-relative alerts.** Extend the thresholds in **T06** with a condition that holds for a set time, such as a GPU above its limit for 15 minutes, and with a drift from the sensor's own recent baseline. Limit each sensor to one alert per interval and base alerts only on observed samples. [Xenon proactive moments](https://github.com/marcimastro98/Xenon/blob/main/FEATURES.md#proactive-moments) [Hardware thresholds](docs/telemetry.md#hardware-thresholds)
+
+- Add a climb from cork to a lateral branch, slow walks along pothos leaves, a jump to a banana blade and visits to kapok roots. Animate marmoset grips, stagger tamarin hand and foot placement and let orb weavers step through turns. Check all 54 aquarium models for duplicate geometry at each quality.
+
+- Connect the remaining 40 Terrarium species to named plants, desert shelters, flights and feeding routes. Add grama and seed loads, hinged tongues and wings, burrow silk and sampled climbing surfaces.
+
+- Connect all 40 Alien Planet residents to their surroundings, with responsive crests, twilight lighting, plant and relic perches, crystal orbits and a bounded shared batch of fading tracks.
+
+- Completed the vivarium amphibian and reptile interactions. Dart frogs guard bromeliads or ferry a tadpole, tree frogs tuck under leaves, geckos descend bamboo and cork, and predators track nearby prey. Added mist and daylight responses, flower and fruit visits, shelter exits and checks for inverted foot contact.
+
+- Vivarium invertebrates use sampled leaves, flower heads, fallen fruit and bark. Added weaver ant columns, katydid jumps, synchronized fireflies, silk shelters, stag beetle contests, spider tracking and responses to mist.
+
+- Added vertical grips, inverted calls, troop jumps and host plant visits in the rainforest. Tapirs, iguanas, basilisks and harlequin frogs now use the actual pool rim and water surface. Milk frogs call from moss logs and cork towers in the vivarium.
+
+- Rainforest invertebrates now use real flowers, fallen fruit, communal roosts and leaf trails. Beetles push on a log, nocturnal fliers seek synchronized fireflies, and the golden orb-weaver follows the rendered spokes of its web.
+
+- Rainforest birds use exposed branches and feeding sites. Conures bank onto neighbouring perches, macaws fly in pairs and visit mineral deposits, toucans toss a berry or hop, and hummingbirds follow flower routes or defend their territory. Added leaf-bed foraging for the pitta.
+
+- Paludarium amphibians and reptiles now use emergent leaves, basking ledges, shallow hunting grounds, shelters and spring currents. Added distinct calls, warning displays, diving and swimming silhouettes, and a recovery path for waders caught at the bank.
+
+- Paludarium turtles share exposed logs and dive when touched, seek reed margins or walk up submerged trunks. Amano shrimp pick directly on the sampled surfaces of submerged logs and river stones and kick back into the water when startled.
+
+- Paludarium birds hunt from their own vantage points. Kingfishers dive and bring a silver minnow back to the same perch without changing the saved stock. Green herons strike from logs, egrets stir the shallows before striking and wagtails chase low insects.
+
+- Reed beetles and amber snails follow sloping canes on the Paludarium bank. Beetles visit lily pads and fly back to shore. White-lipped snails emerge after showers and creep over exposed stones.
+
+- Bank crabs have flatter shells and a single pair of stalked eyes. Vampire crabs retreat into the shallows, red-clawed crabs walk on mangrove roots and fiddlers carry their large claw above the mud.
+
+- Celestial pearl danios circle in pairs, forktail rainbowfish raise their dorsal fans in a face-off and chili rasboras lead the school through submerged water horsetail.
+
+- In the Paludarium, flakes float before sinking and medaka feed at the waterline. Lyretails occasionally jump, loaches rest against placed river stones and panda corys surface for air between feeding bouts.
+
+- Paludarium dragonflies perch on individual reed tips and hunt in flight. Peacock butterflies bask and flash their eyespots on touch. Wetland fireflies light up as they climb above the channel and rest on the bank.
+
+- **Reduce CPU and GPU usage** in Display settings limits habitats and the Deck pet to 20 fps, simplifies lighting and pauses background updates in covered views. Panel measurements now report the frame target, late frames, render pixel count and draw time separately for power saver.
+- Amano and red crystal shrimp hold their position on the paludarium bed and alternate their front legs when feeding. Red crystals face the shell bank and Amanos seek the edge of river stones and flooded logs. An Amano can flip backwards from a touch in front of it when the path is clear.
+
 ## 2.9.0
 
 - Forty land species have gestures of their own: the bearded dragon's beard and wave, the anole's dewlap, the sidewinder's rattle, the chuckwalla and tomato frog puffing up, millipedes rolling into a ring, the rosy boa curling into a ball, the red-eyed frog's startle display, the kangaroo rat's sand bath and more. A touch beside an animal plays its answer through: a tortoise draws its head in, a snake raises its head, the grass snake plays dead.

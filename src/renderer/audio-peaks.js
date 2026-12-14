@@ -56,7 +56,8 @@
     }
 
     function visibleMeters() {
-      return closed || document.hidden ? [] : meters.filter(({ meter }) => meter.checkVisibility({ visibilityProperty: true }));
+      return closed || document.hidden || window.LastraDeckViews?.paused
+        ? [] : meters.filter(({ meter }) => meter.checkVisibility({ visibilityProperty: true }));
     }
 
     function canPoll() {
@@ -119,6 +120,7 @@
     observer.observe(document.getElementById('stage'), { attributeFilter: ['inert', 'data-desktop-revealed'] });
     observer.observe(document.getElementById('windows-session-cover'), { attributeFilter: ['open'] });
     document.addEventListener('visibilitychange', updatePolling);
+    document.addEventListener('lastra:panel-pause', updatePolling);
     window.addEventListener('pagehide', () => {
       closed = true;
       clearTimeout(timer);

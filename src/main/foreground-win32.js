@@ -4,6 +4,7 @@
 const path = require('node:path');
 const { usesShortcutWindowTitle, shortcutTitleMode, photoshopSurface, observeShortcutMode } = require('./shortcut-surface');
 const { loadWin32, fn, readProcessPath } = require('./win32');
+const { coversDisplay } = require('./game-power');
 const SHELL_HOSTS = new Set(['startmenuexperiencehost.exe', 'shellexperiencehost.exe', 'searchhost.exe', 'searchapp.exe']);
 const DESKTOP_CLASSES = new Set(['Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd']);
 
@@ -123,6 +124,17 @@ function createForegroundReader({ readAppIdentity = () => null, needsTitle = () 
     return context()?.executable ?? null;
   }
   readForeground.context = context;
+  readForeground.fullscreen = (expected) => {
+    const window = foreground();
+    if (!window || koffi.address(window) !== expected) return false;
+    const monitor = fn('MonitorFromWindow')(window, 0);
+    if (!monitor) return false;
+    const info = [{ size: koffi.sizeof(loadWin32().types.MONITORINFOEXW) }];
+    const rect = Buffer.alloc(16);
+    if (!fn('GetMonitorInfoW')(monitor, info) || !fn('GetWindowRect')(window, rect)) return false;
+    return coversDisplay({ left: rect.readInt32LE(0), top: rect.readInt32LE(4),
+      right: rect.readInt32LE(8), bottom: rect.readInt32LE(12) }, info[0].bounds);
+  };
   readForeground.refreshMode = (target, mode) => windowShortcutMode?.refresh(target, mode);
   readForeground.textTarget = () => {
     const active = activeWindow();

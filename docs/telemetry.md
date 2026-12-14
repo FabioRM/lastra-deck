@@ -46,6 +46,37 @@ Open **Stats → Processes** to rank up to twelve Windows processes by CPU, priv
 
 Download the x64 **PresentMon Console Application** 2.6 or later from the official releases and set `LASTRA_PRESENTMON_EXE` to the full path of its executable in the environment used to start Lastra. Open Stats with a rendering app in the foreground. PresentMon samples that process in three-second windows while Stats is visible. FPS and frame times describe frames presented by the busiest swap chain of the foreground process. Windows requires permission to create an ETW session, typically membership in **Performance Log Users**. The view displays the capture error if permission is missing. [PresentMon releases](https://github.com/GameTechDev/PresentMon/releases)
 
+## Energy history
+
+With **Local Stats history** set to **1 hour** or **24 hours**, open **Stats → Session → Energy history**. The totals cover the last 60 complete minutes and, when retained, the last 24 hours through the latest complete minute. Type an optional price per kWh for a cost in the same currency. The price stays in the current window.
+
+**Whole PC (PSU input)** requires one explicit power supply input reading in watts, for example from a configured LibreHardwareMonitor HTTP source. Rail and output power readings do not qualify. **CPU package + GPU** includes only the measured CPU package and selected graphics device. These scopes overlap. Never add the totals together.
+
+Lastra integrates consecutive readings by elapsed time, splitting intervals across minute boundaries. Sensor changes, stale readings, gaps and restarts suspend integration. **Missing** reports the uncovered time. The cost applies only to covered intervals. With no suitable readings the panel shows a waiting message. The existing local telemetry file retains numeric minute totals without device names. Disabling history stops integration.
+
+## Diagnostic sessions
+
+With PresentMon enabled, compare the slowest frame with the 95th and 99th percentile frame times in the monitored app. The 1% low frame rate is 1,000 divided by the mean duration in milliseconds of the slowest 1% of frames in the sampling window. A single slow frame can affect the minimum more than the 1% low.
+
+Open **Stats → Session** to start a local recording. Leave Stats open while measuring. Stop the session or leave Stats to finish. Lastra keeps up to one hour or 3,600 samples in memory, whichever comes first. The summary shows the minimum, mean, maximum and count of fresh readings for each metric. Export the CSV before clearing the session, starting a new test or quitting Lastra.
+
+Each row represents about one second, with a UTC timestamp and available load, temperature, power and frame measurements. Empty cells indicate missing, cached or repeated readings. The frame segment number changes when monitoring switches targets. The export excludes app names, window titles and paths. Frame statistics summarize sampling windows and the CSV does not contain individual frames.
+
+## Widget calculations
+
+In the widget editor, select **System metric** and choose a built-in reading or a specific sensor. **Display** offers four summaries in addition to the live value, gauge and graph.
+
+| Display | Result |
+| --- | --- |
+| Average | Arithmetic mean of readings in the latest 30 seconds |
+| Peak | Highest reading in that window |
+| Minimum | Lowest reading in that window |
+| Mean change | Latest 30-second average minus the preceding 30-second average |
+
+Each window ends on an observation, with the shared boundary counted in the earlier window. A change from 40% to 55% displays as 15 percentage points (pp). Temperatures stay in °C and device sensors keep their own units. Missing samples, stale inputs and gaps that exceed the sensor freshness window produce `N/A`. The widget needs enough history for the entire calculation. It subscribes to the same readings as a live tile.
+
+On 14 December 2026 a controlled XENEON EDGE run with four CPU widgets and a seeded history delivered ten test samples in 10.064 seconds. The [panel diagnostic](panel-measurement.md) counted ten dashboard frames with DOM changes. All four values cleared when the final sample was deliberately stale. These counts describe the test feed and renderer. Actual sampling intervals depend on the provider.
+
 ## Hardware thresholds
 
 Open **Apps → Hardware thresholds** and select **Edit thresholds** to configure sustained alerts. Lastra shows whether each rule is in range, confirming a violation, alerting, or missing a fresh reading. The configuration is stored as `hardware-thresholds.json` in Lastra's application data folder and reloads on save.
@@ -54,9 +85,14 @@ Open **Apps → Hardware thresholds** and select **Edit thresholds** to configur
 {
   "version": 1,
   "rules": [
-    { "id": "hot-gpu", "name": "High GPU temperature", "metric": "gpuTemp", "direction": "above", "limit": 85, "holdSeconds": 20 }
+    { "id": "hot-gpu", "name": "High GPU temperature", "metric": "gpuTemp", "direction": "above", "limit": 85, "holdSeconds": 20 },
+    { "id": "gpu-drift", "name": "Sustained GPU load increase", "metric": "gpu", "direction": "above", "limit": 20, "baselineSeconds": 300, "holdSeconds": 900, "cooldownSeconds": 1800 }
   ]
 }
 ```
 
 Use `cpu`, `ram`, or `gpu` for percentages from 0 to 100, or `cpuTemp` and `gpuTemp` for degrees Celsius. `above` and `below` include the limit. A rule must stay outside its range for the configured hold time, which defaults to 15 seconds. Repeated cached readings, missing sensors, and gaps cannot sustain a pending alert. The alert inbox groups repeated episodes and shows recovery after a fresh reading returns to range. [Alert inbox](service-health.md#alert-inbox)
+
+Set `baselineSeconds` to 10–3,600 to measure a positive distance from the sensor's recent mean. Omit it or use zero for an absolute limit. In the example the GPU load must remain at least 20 percentage points above its five-minute mean for 15 minutes. Lastra learns the mean from earlier samples, freezes it during an excursion and starts learning again after missing data, a stale interval or a provider change. A temperature rule uses a difference in °C.
+
+The rule that fires sets the minimum interval before another alert on the same metric. `cooldownSeconds` accepts 1–86,400 seconds and defaults to 60. A second rule can fire when the interval expires if its condition still holds. Recovery is immediate on a fresh in-range reading. Editing these fields is also supported in monitoring drafts.

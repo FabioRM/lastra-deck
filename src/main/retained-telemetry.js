@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { writeAtomic } = require('./write-atomic');
 const { readingClock } = require('../renderer/reading-time');
+const { EnergyHistory } = require('./energy-history');
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -31,6 +32,7 @@ class RetainedTelemetry {
     this.log = log;
     this.hours = 0;
     this.data = newSeries();
+    this.energy = new EnergyHistory();
     this.configure(hours);
   }
 
@@ -42,6 +44,7 @@ class RetainedTelemetry {
     this.hours = hours;
     if (!hours) {
       this.data = newSeries();
+      this.energy = new EnergyHistory();
       this.dirty = false;
       return;
     }
@@ -59,6 +62,7 @@ class RetainedTelemetry {
       if (disk?.version !== 1 || !disk.series) throw new Error('Unknown retained telemetry format');
       const now = this.now();
       const after = now - this.hours * HOUR - MINUTE;
+      this.energy.restore(disk.energy,now);
       for (const metric of METRICS) {
         for (const row of (Array.isArray(disk.series[metric]) ? disk.series[metric] : []).slice(-1442)) {
           const [bucket, sum, count, at] = Array.isArray(row) ? row : [];
@@ -76,6 +80,7 @@ class RetainedTelemetry {
 
   prune(now) {
     const cutoff = now - this.hours * HOUR - MINUTE;
+    if (this.energy.prune(now - this.hours * HOUR)) this.dirty = true;
     for (const rows of Object.values(this.data)) {
       while (rows.length && (rows[0][0] < cutoff || rows.length > 1441)) {
         rows.shift();
@@ -84,10 +89,11 @@ class RetainedTelemetry {
     }
   }
 
-  record(sample) {
+  record(sample, power = null) {
     const now = sample.sampledAt;
     if (!this.hours || !Number.isSafeInteger(now) || now < 0) return;
     this.prune(now);
+    if (this.energy.record(power)) this.dirty = true;
     for (const metric of METRICS) {
       const system = metric === 'cpu' || metric === 'ram';
       const clock = readingClock(sample, metric);
@@ -138,7 +144,7 @@ class RetainedTelemetry {
     if (!this.hours || !this.dirty) return;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      const text = JSON.stringify({ version: 1, series: this.data }) + '\n';
+      const text = JSON.stringify({ version: 1, series: this.data, energy:this.energy.rows }) + '\n';
       if (Buffer.byteLength(text) > MAX_BYTES) throw new Error('Saved telemetry history exceeded its size limit');
       writeAtomic(this.file, text);
       this.dirty = false;

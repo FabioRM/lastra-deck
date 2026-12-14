@@ -31,6 +31,9 @@ const LAYOUTS = {
 function sculpt(scene) {
   let companionFinish;
   let petScope = false;
+  // While a small animal is built: its parts get their own surfaces, drawn in the animal's body space.
+  let critterScope = false;
+  const rootOf = (node) => { let root = node; while (root.parent && root.parent !== scene) root = root.parent; return root; };
   // Each pet surface follows the part it belongs to, so its markings stay put when the head turns.
   const petFrames = [];
   const shapes = new Map();
@@ -84,7 +87,7 @@ function sculpt(scene) {
   }
 
   function mesh(parent, shape, color, position, scale, style, finish) {
-    const scope = petScope ? `:pet:${parent.id}` : '';
+    const scope = petScope ? `:pet:${parent.id}` : critterScope ? `:critter:${parent.id}` : '';
     let surface = typeof color === 'string' ? material(color, style, style === 'eye' ? 'eye'
       : finish ?? companionFinish ?? (typeof shape === 'string' ? worldFinishes[shape] : undefined) ?? 'grain', scope) : color;
     if (scope && typeof color !== 'string' && surface?.isMeshStandardMaterial) {
@@ -94,9 +97,14 @@ function sculpt(scene) {
     const node = new THREE.Mesh(typeof shape === 'string' ? geometry(shape) : shape, surface);
     if (companionFinish && surface?.isMeshStandardMaterial) {
       surface.userData.habitatFinish ??= companionFinish;
-      if (scope && !surface.userData.petBody) {
+      if (petScope && !surface.userData.petBody) {
         surface.userData.petBody = true;
         petFrames.push({ material: surface, frame: parent });
+      } else if (critterScope && !surface.userData.critterBody) {
+        // The fauna's fur, feathers and scales run on from part to part in the animal's own resting body
+        // space, at the same density on head, body and legs.
+        surface.userData.critterBody = true;
+        petFrames.push({ material: surface, frame: parent, root: rootOf(parent) });
       }
     }
     node.position.set(...position);
@@ -175,10 +183,11 @@ function sculpt(scene) {
     },
     // Small animals get a creature's surface (feathers, fur, skin, metal) rather than the scenery's.
     creature(finish, build) {
-      const previous = companionFinish;
+      const previous = companionFinish, scoped = critterScope;
       companionFinish = finish;
+      critterScope = !petScope;
       try { return build(); }
-      finally { companionFinish = previous; }
+      finally { companionFinish = previous; critterScope = scoped; }
     },
     link: (parent, shape, color, from, to, width) => connect({ mesh }, parent, shape, color, from, to, width) };
 }
@@ -604,8 +613,9 @@ export function createPetScene(canvas) {
     surfaces.setTextures(enabled);
   }
 
-  function resize(width, height) {
-    const ratio = Math.min(window.devicePixelRatio, Math.sqrt(1_500_000 / (width * height)));
+  function resize(width, height, powerSaver = false) {
+    const budget = powerSaver ? 600_000 : 1_500_000;
+    const ratio = Math.min(window.devicePixelRatio, Math.sqrt(budget / (width * height)));
     if (width === lastWidth && height === lastHeight && ratio === pixelRatio) return;
     lastWidth = width;
     lastHeight = height;
@@ -701,7 +711,6 @@ export function createPetScene(canvas) {
     const { clip, age, action } = movement;
     poseCompanion(pet, time, motion, clip, age, movement, needs, emotion);
     pet.root.updateMatrixWorld(true);
-    surfaces.setPet?.(model.petFrames, PET_LIVERIES[currentSettings.species] ?? 0);
     // The pet's body and head and the critters shade what lies under and beside them.
     placeSphere(surfaces.spheres[0], occluders.body);
     headPoints(pet, occluders, points);
@@ -739,6 +748,8 @@ export function createPetScene(canvas) {
     anchors.ground.set(pet.root.position.x, movement.elevation, pet.root.position.z).sub(propLayer.position);
     anchors.facing = pet.root.rotation.y;
     props(motion ? clip : undefined, age, camera, sleeping, time, action, bowl ? snackOrigin : undefined, anchors);
+    // The body spaces of the pet and of the fauna, once everything has moved for this frame.
+    surfaces.setPet?.(model.petFrames, PET_LIVERIES[currentSettings.species] ?? 0);
     renderer.render(scene, camera);
     if (showStation) interaction.projectStations(camera, showStation, movement.activeStation);
     return movement.effect;

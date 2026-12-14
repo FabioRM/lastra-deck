@@ -89,14 +89,14 @@ function surface(resources, style, uniforms,textures) {
         vec3 rootWorld=(modelMatrix*vec4(root,1.)).xyz;
         return mix(.38,1.,texture2D(habitatShadeMap,rootWorld.xz*habitatShadeUV.xy+habitatShadeUV.zw).r);
       }` : 'float habitatShelter(vec3 root) { return 1.; }';
-    shader.vertexShader='attribute vec4 habitatStem; uniform vec4 habitatContacts[12]; varying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatTime,habitatWind;\n'+shelter+'\n'+shader.vertexShader.replace(
+    shader.vertexShader='attribute vec4 habitatStem; uniform vec4 habitatContacts[12]; uniform float habitatContactSize[12]; varying vec3 landPoint;\nvarying vec3 landLocal;\nvarying vec2 landUv;\nuniform float habitatTime,habitatWind;\n'+shelter+'\n'+shader.vertexShader.replace(
       '#include <beginnormal_vertex>', `#include <beginnormal_vertex>
       #ifdef USE_INSTANCING
       if(habitatStem.w>0.) {
         // The gust that bends a plant (below) also tilts its surfaces, so the sheen of a leaf travels
         // with the bend. A horizontal shift that grows with height tilts the normal by its slope.
         vec4 rootedN=instanceMatrix*vec4(position,1.);
-        float h=clamp(rootedN.y-habitatStem.y,0.,4.);
+        float h=clamp(abs(rootedN.y-habitatStem.y),0.,4.);
         float front=habitatTime*.84-dot(habitatStem.xz,vec2(.34,.21));
         float gust=smoothstep(.03,.94,sin(front*.53)+.32*sin(front*.87+.7));
         float strength=habitatStem.w*habitatWind*habitatShelter(habitatStem.xyz);
@@ -117,7 +117,8 @@ function surface(resources, style, uniforms,textures) {
       if(habitatStem.w>0.) {
         // All pieces of one plant sample the same gust at the root. Height
         // delays the tips and progressively increases the bend of the stalk.
-        float h=clamp(rooted.y-habitatStem.y,0.,4.);
+        // Distance from the root, above it for a plant, below it for a hanging vine.
+        float h=clamp(abs(rooted.y-habitatStem.y),0.,4.);
         float front=habitatTime*.84-dot(habitatStem.xz,vec2(.34,.21));
         float gust=smoothstep(.03,.94,sin(front*.53)+.32*sin(front*.87+.7));
         float bend=h*h/(1.+h)*habitatStem.w*habitatWind*habitatShelter(habitatStem.xyz);
@@ -127,10 +128,12 @@ function surface(resources, style, uniforms,textures) {
           vec3 away=rootWorld-habitatContacts[i].xyz;
           // A swimmer brushing the upper leaves can be far above the root.
           away.y+=clamp(-away.y,0.,h);
-          float age=habitatTime-habitatContacts[i].w;
-          if(age<1.15 && dot(away,away)<1.50) {
-            float impulse=sin(age*12.)*exp(-age*4.6)*(1.-smoothstep(.05,1.22,length(away)));
-            drift.xz+=away.xz/max(.16,length(away.xz))*impulse*h*habitatStem.w;
+          float age=habitatTime-habitatContacts[i].w, size=habitatContactSize[i];
+          // A larger animal parts the plants further and from further away; a beetle barely stirs them.
+          float reach=1.22*sqrt(size);
+          if(age<1.15 && dot(away,away)<1.50*size) {
+            float impulse=sin(age*12.)*exp(-age*4.6)*(1.-smoothstep(.05,reach,length(away)));
+            drift.xz+=away.xz/max(.16,length(away.xz))*impulse*h*habitatStem.w*size;
           }
         }
         transformed+=inverse(mat3(instanceMatrix))*drift;
@@ -140,13 +143,14 @@ function surface(resources, style, uniforms,textures) {
         vec3 world=(modelMatrix*rooted).xyz;
         vec3 push=vec3(0.);
         for(int i=0;i<12;i++) {
-          float age=habitatTime-habitatContacts[i].w;
+          float age=habitatTime-habitatContacts[i].w, size=habitatContactSize[i];
           vec3 offset=world-habitatContacts[i].xyz;
-          float reach=length(offset.xz);
+          float reach=length(offset.xz)/sqrt(size);
           if(age<0. || age>2.4 || abs(offset.y)>.9) continue;
-          if(habitatStem.w>-2.5) push.y-=.085*exp(-age*1.6)*(1.-smoothstep(.12,1.1,reach))*(.6+.4*cos(age*7.));
-          else if(habitatStem.w>-3.5) push.y+=.07*max(0.,sin(age*8.))*exp(-age*3.2)*(1.-smoothstep(.05,.42,reach));
-          else push.xz+=offset.xz/max(.08,reach)*.035*sin(age*15.)*exp(-age*4.)*(1.-smoothstep(.1,.7,reach));
+          if(habitatStem.w>-2.5) push.y-=.085*size*exp(-age*1.6)*(1.-smoothstep(.12,1.1,reach))*(.6+.4*cos(age*7.));
+          else if(habitatStem.w>-3.5) push.y+=.07*min(1.6,size)*max(0.,sin(age*8.))*exp(-age*3.2)*(1.-smoothstep(.05,.42,reach));
+          else if(habitatStem.w<-4.5) push.y-=.06*min(1.8,size)*(1.-exp(-age*9.))*exp(-age*1.4)*(1.-smoothstep(.1,.7,reach));
+          else push.xz+=offset.xz/max(.08,length(offset.xz))*.035*size*sin(age*15.)*exp(-age*4.)*(1.-smoothstep(.1,.7,reach));
         }
         transformed+=inverse(mat3(instanceMatrix))*push;
       } else if(habitatStem.w<0.) {
@@ -155,9 +159,9 @@ function surface(resources, style, uniforms,textures) {
         // Water in a pool or bowl ripples around an animal that wades or drinks at it.
         vec3 world=(modelMatrix*rooted).xyz;
         for(int i=0;i<12;i++) {
-          float age=habitatTime-habitatContacts[i].w;
-          float r=length(world.xz-habitatContacts[i].xz), rim=r-.9*age;
-          if(age>=0. && age<1.6 && abs(world.y-habitatContacts[i].y)<.7) bob.y+=.02*sin(16.*rim)*exp(-6.*rim*rim-2.2*age);
+          float age=habitatTime-habitatContacts[i].w, size=habitatContactSize[i];
+          float r=length(world.xz-habitatContacts[i].xz)/sqrt(size), rim=r-.9*age;
+          if(age>=0. && age<1.6 && abs(world.y-habitatContacts[i].y)<.7) bob.y+=.02*size*sin(16.*rim)*exp(-6.*rim*rim-2.2*age);
         }
         transformed+=inverse(mat3(instanceMatrix))*bob;
       }
@@ -174,9 +178,17 @@ function surface(resources, style, uniforms,textures) {
       #endif` : ''}`);
     const detail = {
       lining:`vec2 wall=landPoint.xy;
-        float fibres=landNoise(wall*vec2(4.,12.))+.38*landNoise(wall*29.);
-        diffuseColor.rgb*=.61+.62*fibres;`,
-      bed:`vec2 p=landPoint.xz;
+        float furrow=landNoise(vec2(wall.x*4.6,wall.y*.8))+.45*landNoise(vec2(wall.x*11.,wall.y*2.1));
+        float grain=landNoise(wall*23.);
+        diffuseColor.rgb*=.74+.26*furrow+.12*grain;
+        // A few rivulets of water trickle down the cork, darkening it and glinting as they run.
+        float lane=landNoise(vec2(floor(wall.x*1.3),7.));
+        float rill=step(.72,lane)*(1.-smoothstep(.03,.11,abs(fract(wall.x*1.3+.15*sin(wall.y*1.7))-.5)));
+        float drops=pow(fract(wall.y*.55+habitatTime*.32+lane*7.),7.);
+        diffuseColor.rgb*=1.-.3*rill;`,
+      bed:`vec3 slopeNormal=normalize(cross(dFdx(landPoint),dFdy(landPoint)));
+        float steep=1.-smoothstep(.4,.8,abs(slopeNormal.y));
+        vec2 p=mix(landPoint.xz,vec2(landPoint.x+landPoint.z*.35,landPoint.y*1.2),steep);
         float soilPatch=landNoise(p*.36)+.48*landNoise(p*.94);
         float grains=landNoise(p*18.);
         float furrow=sin(p.y*4.+sin(p.x*.77)*2.+sin(p.x*.32-p.y*.31)*1.8);
@@ -184,8 +196,10 @@ function surface(resources, style, uniforms,textures) {
         diffuseColor.rgb=mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.76,.79,.64),smoothstep(.85,1.15,soilPatch)*.68);
         float shade=texture2D(habitatShadeMap,p*habitatShadeUV.xy+habitatShadeUV.zw).r;
         float dapple=landNoise(p*.65)+.39*landNoise(p*2.9);
+        // The shade map lies flat on the ground: on a steep face it means nothing, and the flecks of sun soften.
+        shade=mix(shade,1.,steep);
         diffuseColor.rgb*=mix(vec3(.78,.80,.81),vec3(1.),shade);
-        diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.61,.71,.67),vec3(1.16,1.10,.91),smoothstep(.69,1.0,dapple)),habitatCanopy);
+        diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.61,.71,.67),vec3(1.16,1.10,.91),smoothstep(.69,1.0,dapple)),habitatCanopy*(1.-.6*steep));
         float submerged=smoothstep(-.025,.83,habitatWaterLevel-landPoint.y);
         float refracted=abs(sin(p.x*3.1+p.y*2.0+sin(p.y*1.88+habitatClock*.65)*2.1));
         diffuseColor.rgb*=mix(vec3(1.),vec3(.63,.82,.78)*(1.+pow(1.-refracted,11.)*habitatDay*.65),submerged);`,
@@ -207,13 +221,14 @@ function surface(resources, style, uniforms,textures) {
         diffuseColor.rgb*=mix(vec3(.51,.68,.60),vec3(1.2,1.13,.91),smoothstep(.26,1.03,clump));`,
     };
     const relief={
-      bed:['float surfaceHeight=.55*landNoise(landPoint.xz*23.)+.45*landNoise(landPoint.xz*61.);','.020'],
+      bed:['float surfaceHeight=.55*landNoise(p*23.)+.45*landNoise(p*61.);','.020'],
       stone:['float surfaceHeight=.45*landNoise(p*8.)+.35*landNoise(p*29.)+.10*strata;','.050'],
       cactus:['float surfaceHeight=.5+.5*cos(a*12.)-.6*rim;','.030'],
       wood:['float surfaceHeight=.6*bark+.4*landNoise(landPoint.xz*9.+landPoint.y*3.);','.040'],
       moss:['float surfaceHeight=landNoise(landPoint.xz*34.+landPoint.y*9.);','.030'],
+      lining:['float surfaceHeight=.7*furrow+.3*grain;','.045'],
     };
-    const texCoords=style==='bed' ? 'landPoint.xz*.75' : style==='wood' ? 'vec2(landUv.x*1.75,landUv.y*1.40+landPoint.y*.32)' :
+    const texCoords=style==='bed' ? 'p*.75' : style==='wood' ? 'vec2(landUv.x*1.75,landUv.y*1.40+landPoint.y*.32)' :
       style==='leaf'||style==='cactus' ? 'landUv' : 'landPoint.xy*.53+landPoint.zy*vec2(.43,.11)';
     const photoDetail=photo?`
       vec2 texCoord=${texCoords};
@@ -252,6 +267,7 @@ function surface(resources, style, uniforms,textures) {
             *(1.-.55*smoothstep(.15,4.,landPoint.y)));` : ''}
           roughnessFactor=mix(roughnessFactor,${mossy?'.36':'.24'},wet); diffuseColor.rgb*=1.-.24*wet;` : ''}
         ${style==='stone' ? 'roughnessFactor*=.90+.16*landNoise(landPoint.xy*6.+landPoint.z*3.);' : ''}
+        ${style==='lining' ? 'roughnessFactor=mix(roughnessFactor,.12+.2*(1.-drops),rill);' : ''}
         ${style==='cactus' ? `float cuticle=.5+.5*cos(atan(landLocal.z,landLocal.x)*12.);
           roughnessFactor=mix(roughnessFactor*1.25,roughnessFactor*.82,cuticle);` : ''}
         // Rain darkens every surface a little and leaves it glossy.
@@ -287,6 +303,7 @@ function surface(resources, style, uniforms,textures) {
         ${style==='accent'||style==='gem'||style==='bract' ? `float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),1.28);
           float fiber=pow(max(0.,cos(landLocal.y*33.+landLocal.x*9.+landLocal.z*4.)),13.);
           totalEmissiveRadiance+=diffuseColor.rgb*habitatGlow*(.17+.80*edge+.27*fiber)${style==='bract' ? '*(1.-.85*habitatRealism)' : ''};` : ''}
+        ${style==='lining' ? 'totalEmissiveRadiance+=vec3(.9,.95,1.)*rill*drops*.10*habitatDay;' : ''}
         ${leaf ? `float veins=exp(-abs(landLocal.x)*104.)+.44*pow(max(0.,cos(landLocal.y*71.-abs(landLocal.x)*112.)),19.);
           totalEmissiveRadiance+=habitatFluorescence*habitatGlow*veins*(.18+.32*landLocal.y)*(1.-.85*habitatRealism);` : ''}
         ${style==='stone' ? `float seam=abs(sin(landPoint.y*5.7+landPoint.x*.34+landNoise(landPoint.xz*1.17)*5.));
@@ -424,7 +441,7 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
   const geometries = new Map(), materials = new Map();
   const sprays = [];
   const shapes = {
-    stone:erodedStone,chip:()=>erodedStone('chip'),mesa:()=>erodedStone('mesa'),slate:()=>erodedStone('slate'),
+    stone:erodedStone,boulder:()=>erodedStone('round'),chip:()=>erodedStone('chip'),mesa:()=>erodedStone('mesa'),slate:()=>erodedStone('slate'),
     chimney:()=>erodedStone('chimney'),scan:()=>textures.boulderGeometry || erodedStone(),
     bulb:()=>cactusGeometry(false),column:()=>cactusGeometry(true),oval:()=>new THREE.SphereGeometry(1,12,8),petal:()=>new THREE.SphereGeometry(1,8,5),
     bract:bractGeometry,pitcher:()=>new THREE.LatheGeometry([[.08,0],[.45,.07],[.70,.22],[.69,.41],[.45,.67],
@@ -462,14 +479,18 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
     // anchor is local so rotating or scaling an editor decoration moves its light.
     let emitter, largest=0;
     const groups=new Map();
-    let flexibility=0,plant;
+    let flexibility=0,plant,plantId;
     const root=new THREE.Object3D(),part=new THREE.Object3D(),delta=new THREE.Vector3(),q=new THREE.Quaternion();
     function piece(shape,style,color,x,y,z,sx,sy,sz,rx=0,ry=0,rz=0) {
       const scale=root.scale.x;
-      if(plants && ['leaf','sprig','moss'].includes(style)) {
+      if(plants && (['leaf','sprig','moss'].includes(style) || plantId && ['cactus','gem'].includes(style)
+        || plantId==='pricklyPear' || plantId==='ocotillo')) {
         const height=scale*Math.max(.1,y+Math.abs(sy)*.8);
         if(plant) plant.top=Math.max(plant.top,plant.y+height);
-        else plant=plants.add(root.position.x,root.position.y,root.position.z,height);
+        else {
+          plant=plants.add(root.position.x,root.position.y,root.position.z,height);
+          if(plantId) plant.species=plantId;
+        }
       }
       // Every rock an animal could be seen walking through is solid, chips and flat slates included:
       // anything at least about 10 cm tall and 12 cm across. Only gravel and leaf litter stay underfoot.
@@ -486,6 +507,16 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
       if (rx?.isQuaternion) part.quaternion.copy(rx);
       else part.rotation.set(rx,ry,rz,'YXZ');
       part.updateMatrix();
+      // Sample the blade mesh before the batch discards the individual transforms.
+      // The centre row supports a walker. The margin gives ants a narrow trail.
+      if(plant && style==='leaf' && (shape==='heart' || shape==='broad') &&
+        ['pothos','begonia','birdsNest','bromeliad','jewel','pitcher'].includes(plantId)) {
+        if(!geometries.has(shape)) geometries.set(shape,resources.keep(shapes[shape]()));
+        const vertices=geometries.get(shape).getAttribute('position');
+        const matrix=new THREE.Matrix4().multiplyMatrices(root.matrix,part.matrix);
+        const mid=new THREE.Vector3().fromBufferAttribute(vertices,32).applyMatrix4(matrix);
+        if(!plant.blade || mid.y>plant.blade.mid.y) plant.blade={mid,shape,matrix,vertices};
+      }
       if (emitters && ['gem','bract','accent'].includes(style)) {
         const area=scale*scale*Math.max(sx*sy,sy*sz,sx*sz);
         if (area>largest) {
@@ -512,7 +543,32 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
     };
     return { piece,line,hasFoliage:textures.useFoliage ?? Boolean(textures.foliage),hasScan:Boolean(textures.boulderGeometry),
       bend(amount) { flexibility=amount; },
-      at(x,y,z,size=1,angle=0) {
+      // A leaf of the plant last begun that an animal can sit on: the world height of its blade where the
+      // stalk a climber goes up meets it, and the heading along the blade (see the paludarium's broad leaves).
+      pad(y,yaw) {
+        if(!plant) return;
+        plant.pad={ y:root.position.y+y*root.scale.y, yaw:yaw+root.rotation.y };
+        // Called just after the selected banana blade. Retain the centre of its sixth row, not
+        // the centreline of the plant: a frog's leap ends away from the stem.
+        if(plantId==='banana') {
+          if(!geometries.has('broad')) geometries.set('broad',resources.keep(shapes.broad()));
+          plant.pad.mid=new THREE.Vector3().fromBufferAttribute(geometries.get('broad').attributes.position,32)
+            .applyMatrix4(part.matrix).applyMatrix4(root.matrix);
+        }
+      },
+      fruit(x,y,z) {
+        if(plant) plant.fruit=new THREE.Vector3(x,y,z).applyMatrix4(root.matrix);
+      },
+      fallenFlower(x,y,z) {
+        if(plant) plant.fallenFlower=new THREE.Vector3(x,y,z).applyMatrix4(root.matrix);
+      },
+      bloom(x,y,z) {
+        if(!plant) return;
+        const head=new THREE.Vector3(x,y,z).applyMatrix4(root.matrix);
+        if(!plant.bloom || head.y>plant.bloom.top) plant.bloom={x:head.x,z:head.z,y:plant.y,top:head.y,species:plant.species};
+      },
+      at(x,y,z,size=1,angle=0,species) {
+        plantId=species;
         flexibility=0; plant=null; emitter=null; largest=0;
         root.position.set(x,y,z);root.rotation.y=angle;root.scale.setScalar(size);root.updateMatrix();
       },
@@ -530,6 +586,8 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
           if (shape==='spray' || shape==='epiphyte') {
             if (!geometries.has('bareSpray')) geometries.set('bareSpray',resources.keep(bladeGeometry('fern')));
             sprays.push({mesh,photo:geometry,bare:withStem(geometries.get('bareSpray'),stem)});
+            // What hides an animal behind the spray: the full leafy spray, whichever geometry is drawn.
+            mesh.userData.screen=geometry;
           }
           parts.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,tint.set(color));});
           mesh.castShadow=true;
@@ -620,7 +678,16 @@ export function plantModel(b,{id,form,color,accent},rand) {
       if (form==='succulent' || form==='yucca' || form==='bromeliad') {
         b.bend(form==='bromeliad' ? .03 : .19);
         b.line([0,.12,0],[.06,1.28,.04],.024,color);
+        b.bloom?.(.06,1.28,.04);
         for(let i=0;i<6;i++) b.piece('oval','accent',accent,Math.cos(i*2.4)*.06,.92+i*.064,Math.sin(i*2.4)*.06,.067,.102,.049,0,angle,i%2 ? .4 : -.4);
+      }
+      if(id==='bromeliad') {
+        b.bend(0);
+        b.piece('oval','accent','#ca6329',.48,.085,.38,.14,.12,.12);
+        b.piece('oval','accent','#e4a434',.57,.067,.25,.095,.082,.086);
+        b.fruit?.(.48,.195,.38);
+        blossom(b,.34,.044,.51,accent,.064);
+        b.fallenFlower?.(.34,.044,.51);
       }
       break;
     case 'fern': case 'palm': case 'fan': {
@@ -646,12 +713,22 @@ export function plantModel(b,{id,form,color,accent},rand) {
         const length=form==='banana'||form==='heliconia' ? .96 : .63;
         const shape=form==='aroid'||form==='veined' ? 'heart' : 'broad';
         b.piece(shape,'leaf',i%3===0 && form==='veined' ? accent : color,x,h,z,length,length,length,.63+.43*rand(),Math.PI/2-a,.29*(rand()-.5));
+        if(form==='banana' && i===3) b.pad?.(h+length*.48,-a);
+      }
+      if(id==='begonia') {
+        b.line([0,.08,0],[.13,1.04,.02],.016,color);
+        blossom(b,.13,1.04,.02,accent,.072);
+        b.bloom?.(.13,1.04,.02);
       }
       if (form==='heliconia' || form==='orchid') {
         b.bend(form==='heliconia' ? .07 : .21);
         b.line([0,.16,0],[.13,1.50,.02],.032,color);
         for (let i=0;i<5;i++){
-          if (form==='orchid') blossom(b,.13+.10*Math.sin(i),1+i*.11,.05,accent,.097);
+          if (form==='orchid') {
+            const x=.13+.10*Math.sin(i), y=1+i*.11;
+            blossom(b,x,y,.05,accent,.097);
+            b.bloom?.(x,y,.05);
+          }
           else {
             const s=.62-.049*i;
             b.piece('bract','bract',accent,.13,.86+i*.13,.02,s,s,s,.05,i%2 ? Math.PI-.15 : .15);
@@ -666,6 +743,7 @@ export function plantModel(b,{id,form,color,accent},rand) {
         b.line([0,.02,0],[x,h*.55,z],.018,color);
         b.piece('pitcher','wood',accent,x,.10,z,.17,h,.17,.04,a);
         b.piece('hoop','accent',accent,x,.10+.97*h,z,.106,.106,.076,Math.PI/2+.11,a);
+        b.bloom?.(x,.10+.97*h,z);
         b.piece('broad','leaf',color,x,.09+h,z-.055,.26,.23,.24,.89,a);
       }
       break;
@@ -710,7 +788,10 @@ export function plantModel(b,{id,form,color,accent},rand) {
             const turn=j*TAU/8;
             b.line([x,h,z],[x+.23*Math.cos(turn),h+.08,z+.23*Math.sin(turn)],.012,color);
           }
-        }else if(form==='iris' || form==='wildflower') blossom(b,x,h,z,accent,form==='iris' ? .082 : .048);
+        }else if(form==='iris' || form==='wildflower') {
+          blossom(b,x,h,z,accent,form==='iris' ? .082 : .048);
+          if(id==='ginger' || id==='brittlebush') b.bloom?.(x,h,z);
+        }
         else b.piece('oval','accent',accent,x,h,z,.027,.063,.029,.3,a);
       }
       break;
@@ -799,7 +880,16 @@ export function objectModel(b,{id,form,color,accent},rand) {
           if(form==='roots')b.line(knee,[dx*r*1.10,.01,dz*r*.36],.059,accent);
         }
       }
+      if(form==='knees') {
+        // A low exposed cypress root runs between the knees, clear of the
+        // upright tips. Its upper face is sampled for perching and basking.
+        b.line([-1.07,.26,.88],[1.04,.32,.94],.29,color);
+        b.line([-.65,.24,.89],[-.71,.01,.46],.19,color);
+        b.line([.67,.29,.92],[.71,.01,.45],.2,color);
+      }
       if(form==='stump') {
+        // The small lateral bough follows the last four samples of the milk frog's climb.
+        if(id==='corkTower') b.line([.04,.87,.19],[.94,1,.27],.095,color);
         b.piece('oval','wood',accent,.08,tall,-.07,.23,.034,.25);
         b.bend(.2);
         for(let i=0;i<4;i++)b.piece('fern','leaf',accent,.08,tall,-.07,.50,.53,.52,.71,i*1.57);
@@ -883,7 +973,9 @@ export function objectModel(b,{id,form,color,accent},rand) {
         b.bend(0);
         for(let i=0;i<3;i++)b.piece('oval','stone',accent,Math.cos(i*2.4)*.24,.15,Math.sin(i*2.4)*.24,.14,.20,.14,.3,i);
       }else if(form==='litter'){
-        b.bend(-3);
+        // Leaf litter lifts where it is touched (-3); a bed of leaves sinks under a passing animal and
+        // springs back (-5).
+        b.bend(id==='riverCache' ? -5 : -3);
         for(let i=0;i<24;i++){
           const a=i*2.4,r=rand()*1.05;
           b.piece('broad','leaf',i%3 ? color:accent,r*Math.cos(a),.07+rand()*.05,r*Math.sin(a),.75,.58,.38,1.5,a);

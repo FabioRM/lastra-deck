@@ -14,7 +14,7 @@ const RULE_ID = /^threshold-[a-f0-9]{20}$/;
 const SERVICE_ID = /^service-[a-f0-9]{20}$/;
 const MAX_RULES = 32;
 const MAX_EDITS = 32;
-const RULE_FIELDS = ['metric', 'direction', 'limit', 'holdSeconds'];
+const RULE_FIELDS = ['metric', 'direction', 'limit', 'holdSeconds', 'baselineSeconds', 'cooldownSeconds'];
 const EDIT_FIELDS = { 'add-rule': ['rule'], 'update-rule': ['id', 'rule'], 'remove-rule': ['id'], 'set-pins': ['pins'] };
 const COMMAND_FIELDS = { create: ['target', 'source'], inspect: ['draft', 'revision'], edit: ['draft', 'revision', 'edits'],
   preview: ['draft', 'revision'], compare: ['draft', 'revision'], discard: ['draft', 'revision'] };
@@ -31,16 +31,19 @@ const id = { ...text, pattern: DRAFT_ID.source };
 const revision = { ...count, minimum: 1 };
 const ruleId = { ...text, pattern: RULE_ID.source };
 const ruleFields = { metric: enumOf(Object.keys(METRICS)), direction: enumOf(['above', 'below']), limit: number,
-  holdSeconds: { ...count, minimum: 2, maximum: 3600 } };
+  holdSeconds: { ...count, minimum: 2, maximum: 3600 },
+  baselineSeconds: { anyOf: [{ const: 0 }, { ...count, minimum: 10, maximum: 3600 }] },
+  cooldownSeconds: { ...count, minimum: 1, maximum: 86400 } };
 const pinId = { anyOf: [enumOf(WATCHLIST_PIN_IDS), { ...text, pattern: SERVICE_ID.source }] };
 const target = enumOf(TARGETS);
 const monitoringDraftInput = object({ command: enumOf(Object.keys(COMMAND_FIELDS)), target, source: enumOf(['active', 'empty']),
   draft: id, revision, edits: { ...list(object({ op: enumOf(Object.keys(EDIT_FIELDS)), id: ruleId,
     rule: object(ruleFields, []), pins: list(pinId, MAX_PINS) }, ['op']), MAX_EDITS), minItems: 1 } }, ['command']);
-const ruleView = object({ id: ruleId, ...ruleFields, unit: enumOf(['%', '°C']) });
+const ruleView = object({ id: ruleId, ...ruleFields, unit: enumOf(['%', '°C']) },
+  ['id', 'metric', 'direction', 'limit', 'holdSeconds', 'unit']);
 const pinView = object({ id: pinId, kind: enumOf(['hardware', 'app', 'service']), configured: nullable(flag) });
 const difference = object({ baseCurrent: nullable(flag), changeCount: count, rules: list(object({ id: ruleId,
-  change: enumOf(['added', 'updated', 'removed']), fields: list(enumOf([...RULE_FIELDS, 'unit']), 5),
+  change: enumOf(['added', 'updated', 'removed']), fields: list(enumOf([...RULE_FIELDS, 'unit']), RULE_FIELDS.length + 1),
   before: nullable(ruleView), after: nullable(ruleView) }), MAX_RULES * 2),
   pins: object({ before: list(pinId, MAX_PINS), after: list(pinId, MAX_PINS) }) }, ['baseCurrent', 'changeCount']);
 const monitoringDraftOutput = object({ id, revision, activity: text, kind: { const: KIND }, target, discarded: flag,
@@ -72,8 +75,10 @@ const pinAlias = (raw) => {
   const service = WATCHLIST_SERVICE_ID.exec(raw);
   return service ? telemetryAlias('service', service[1]) : raw;
 };
-const publicRule = ({ id, metric, direction, limit, holdSeconds }) => ({ id: telemetryAlias('threshold', id), metric, direction,
-  limit, holdSeconds, unit: METRICS[metric].unit });
+const publicRule = ({ id, metric, direction, limit, holdSeconds, baselineSeconds, cooldownSeconds }) => ({
+  id: telemetryAlias('threshold', id), metric, direction, limit, holdSeconds, unit: METRICS[metric].unit,
+  ...(baselineSeconds ? { baselineSeconds } : {}), ...(cooldownSeconds ? { cooldownSeconds } : {}),
+});
 
 function editRules(model, edits) {
   const next = structuredClone(model);

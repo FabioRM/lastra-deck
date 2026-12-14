@@ -11,6 +11,7 @@
   const badges = window.LastraNavigationBadges;
   badges?.attach(tab, 'alerts');
   const panel = byId('app-views-panel');
+  const isVisible = () => !panel.hidden && !document.hidden && !window.LastraDeckViews?.paused;
   const search = byId('app-views-search');
   const keyboard = byId('app-views-keyboard');
   const results = byId('app-views-results');
@@ -118,7 +119,7 @@
     widgets.hidden = false;
     if (window.LastraWidgets) {
       mounted = window.LastraWidgets.mount(widgets, view.widgets, view.id);
-      mounted.setVisible(!panel.hidden && !document.hidden);
+      mounted.setVisible(isVisible());
     } else {
       widgets.append(element('p', 'app-view-secondary', window.LastraI18n.t('Widgets are unavailable in this build.')));
     }
@@ -179,7 +180,7 @@
       () => api.getAppViewData(view.id),
       (command, silent) => change({ ...command, type: view.custom ? 'window' : 'provider', viewId: view.id }, silent),
       { openRelated });
-    provider.setVisible(!panel.hidden && !document.hidden);
+    provider.setVisible(isVisible());
   }
 
   function renderDetail() {
@@ -289,11 +290,13 @@
   search.addEventListener('input', () => setSearch(search.value));
   byId('app-views-previous').addEventListener('click', () => { page--; renderCatalog(); });
   byId('app-views-next').addEventListener('click', () => { page++; renderCatalog(); });
-  document.addEventListener('visibilitychange', () => {
-    const visible = !document.hidden && !panel.hidden;
+  function updateVisibility() {
+    const visible = isVisible();
     mounted?.setVisible(visible);
     provider?.setVisible(visible);
-  });
+  }
+  document.addEventListener('visibilitychange', updateVisibility);
+  document.addEventListener('lastra:panel-pause', updateVisibility);
   api.onAppViewFocus?.((snapshot) => {
     state = snapshot;
     if (snapshot.automatic) open(snapshot.automatic, true);

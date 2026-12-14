@@ -261,8 +261,9 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
     const finish = FINISHES[material.userData.habitatFinish] ?? 0;
     const companion = COMPANION.has(finish);
     const petBody = material.userData.petBody === true && finish !== 9;
+    const critterBody = !petBody && material.userData.critterBody === true;
     const frame = { value: new THREE.Matrix4() };
-    if (petBody) frames.set(material, frame);
+    if (petBody || critterBody) frames.set(material, frame);
     const bendy = !companion && BENDY.has(finish) && material.userData.bend !== false;
     const luminous = material.userData.nightGlow ?? LUMINOUS[finish] ?? 0;
     // Companions keep a faint silhouette at night; scenery glows only where it is luminous.
@@ -270,7 +271,7 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
     const original = material.onBeforeCompile;
     const key = material.customProgramCacheKey;
     const originalKey = key === THREE.Material.prototype.customProgramCacheKey ? () => original.toString() : () => key.call(material);
-    material.customProgramCacheKey = () => `${originalKey()}|pet-surface-4:${finish}:${luminous}:${companion}:${bendy}:${petBody}`;
+    material.customProgramCacheKey = () => `${originalKey()}|pet-surface-5:${finish}:${luminous}:${companion}:${bendy}:${petBody}:${critterBody}`;
     material.onBeforeCompile = function (shader, renderer) {
       original.call(this, shader, renderer);
       if (!shader.fragmentShader) return;
@@ -283,7 +284,7 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
           petPlace = instanceMatrix * petPlace;
         #endif
         petWorld = (modelMatrix * petPlace).xyz;
-        petPoint = ${petBody ? '(petFrame * vec4(petWorld, 1.)).xyz * 2.4' : companion ? 'position' : 'petWorld'};`;
+        petPoint = ${petBody ? '(petFrame * vec4(petWorld, 1.)).xyz * 2.4' : critterBody ? '(petFrame * vec4(petWorld, 1.)).xyz * 9.' : companion ? 'position' : 'petWorld'};`;
       // Low leaves are anchored at the root: they bend away from the pet and sway with the wind,
       // more towards the tip. Only the drawn position moves; lighting keeps the resting shape.
       const bend = /* glsl */`
@@ -401,7 +402,19 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
     },
     setGlowColor(value) { color.value.set(value); },
     setPet(parts, livery) {
-      for (const { material, frame } of parts) frames.get(material)?.value.copy(frame.matrixWorld).invert();
+      const moved = new Set();
+      for (const part of parts) {
+        if (part.root && !moved.has(part.root)) { part.root.updateMatrixWorld(true); moved.add(part.root); }
+        const target = frames.get(part.material);
+        if (!target) continue;
+        target.value.copy(part.frame.matrixWorld).invert();
+        // A small animal's part maps into the animal's body space as it was when first drawn at rest, so
+        // the coat stays on the part as it moves and runs on across the joints.
+        if (part.root) {
+          part.rest ??= new THREE.Matrix4().copy(part.root.matrixWorld).invert().multiply(part.frame.matrixWorld);
+          target.value.premultiply(part.rest);
+        }
+      }
       petLivery.value = livery;
     },
   };

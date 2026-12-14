@@ -7,6 +7,35 @@ const { validateProfile, toView } = require('../src/main/profile');
 const { cells, projectPage, remapKeys } = require('../src/shared/widget-layout');
 const { decisionResult } = require('../src/shared/decisions');
 const { sharedSubscription, createMediaProvider } = require('../src/renderer/widget-providers');
+
+test('game saver reduces telemetry paints, keeps samples and audio, then restores the normal rate', () => {
+  let time = 0, onSensors, onAppearance, onAudio;
+  const { TelemetryHistory } = require('../src/renderer/telemetry-history');
+  const window = { TelemetryHistory, lastra: {
+    onDeckAppearance(callback) { onAppearance = callback; },
+    onSensors(callback) { onSensors = callback; return () => { onSensors = null; }; },
+    onAudio(callback) { onAudio = callback; return () => { onAudio = null; }; },
+  } };
+  const source = require('node:fs').readFileSync(require.resolve('../src/renderer/widget-providers'), 'utf8');
+  require('node:vm').runInNewContext(source, { window, performance: { now: () => time }, setInterval, clearInterval });
+  const updates = [], audio = [];
+  const stop = window.LastraWidgetProviders.telemetry.subscribe(sample => updates.push(sample.history.cpu.length));
+  const mute = window.LastraWidgetProviders.audio.subscribe(v => audio.push(v));
+  try {
+    onAppearance({ gamePowerActive: true });
+    for (time = 0; time <= 4000; time += 1000) {
+      onSensors({ sampledAt: time, cpu: .5 });
+      onAudio(time);
+    }
+    assert.deepEqual(updates, [1, 3, 5]);
+    assert.deepEqual(audio, [0, 1000, 2000, 3000, 4000]);
+    onAppearance({ gamePowerActive: false });
+    onSensors({ sampledAt: time, cpu: .2 });
+    assert.deepEqual(updates, [1, 3, 5, 6]);
+  } finally { stop(); mute(); }
+  assert.equal(onSensors, null);
+  assert.equal(onAudio, null);
+});
 const { createFaderWriter, createLevelBinding } = require('../src/renderer/audio-fader');
 
 const metric = { id: 'stat', type: 'system-metric' };

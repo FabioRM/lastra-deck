@@ -4,6 +4,7 @@ import { positionDecoration } from './aquarium-decorations.mjs';
 import { seededRandom } from './aquarium-materials.mjs';
 import { colonyLightMap } from './aquarium-colony-light.mjs';
 import { habitatCrater, habitatRidge } from './habitat-ridges.mjs';
+import { COVE, coveRise, makeCoveGround, plantCove } from './habitat-cove.mjs';
 import { habitatForms, objectModel, plantModel } from './habitat-forms.mjs';
 
 import { plantPaludarium, paludariumChannel, paludariumFloor } from './habitat-paludarium.mjs';
@@ -19,7 +20,7 @@ const PALETTES = {
   terrarium:{soil:'#455237', gravel:'#555038', rock:'#59664e', stripe:'#798367', foliage:'#698647',
     zenith:'#657959',horizon:'#536847',hill:'#455c3c',night:'#172944',mist:'#283348',fog:.019},
   vivarium:{soil:'#535b3d', gravel:'#67583e', rock:'#666954', stripe:'#838865', foliage:'#617b3d',
-    zenith:'#578572',horizon:'#b0bd94',hill:'#617d6b',night:'#162e38',mist:'#213c41',fog:.029},
+    zenith:'#578572',horizon:'#b0bd94',hill:'#617d6b',night:'#162e38',mist:'#213c41',fog:.025},
   paludarium:{soil:'#39382e', gravel:'#5a6250', rock:'#474c43', stripe:'#72806a', foliage:'#528335',
     zenith:'#718769',horizon:'#546746',hill:'#354733',night:'#162d46',mist:'#263e49',fog:.022},
   alien:{soil:'#97747f', gravel:'#89718c', rock:'#675977', stripe:'#a28d9b', foliage:'#6d6483',
@@ -33,18 +34,23 @@ export { paludariumChannel as habitatChannelZ };
 
 export function groundFunction(id) {
   if(id==='paludarium') return paludariumFloor;
-  return (x,z)=>{
+  // The floor bends up in a cove and rises as the back wall: one surface for the animals and the plants.
+  return (x,z)=>groundBase(id,x,z)+coveRise(id,x,z);
+}
+
+function groundBase(id,x,z) {
     const near=.14*Math.sin(x*.38+z*.31)+.17*Math.cos(z*.57-x*.13)+.061*Math.sin(x*1.63+z*.72);
     const distant=Math.min(3.35,Math.max(0,(-z-10)*.094));
     const slope=.36*Math.sin(.11*x+.15*z)+.27*Math.cos(.20*z-.072*x)+.12*Math.sin(.85*x-.18*z);
     if(id==='terrarium')return -.04+distant+near+slope+.23*Math.sin(z*.41+.60*Math.sin(x*.23))+.029*Math.cos(z*4.8+.8*Math.sin(x*.62));
     if(id==='alien')return .08+distant+near+slope+.28*Math.sin(x*.31-z*.25)+.19*Math.sin(x*.19+2.2*Math.cos(z*.21));
     return .02+distant+near+slope*.58+.12*Math.sin(x*.21)*Math.cos(z*.46);
-  };
 }
 
 function makeGround(scene, resources, forms, environment, palette, visibleWidth, floorAt, quality) {
   const width=Math.max(68,visibleWidth(-40)*2.65);
+  if(COVE[environment]) return makeCoveGround(scene,resources,forms.material('bed'),{id:environment,palette,width,
+    quality,groundBase:(x,z)=>groundBase(environment,x,z)});
   const geometry=resources.keep(new THREE.PlaneGeometry(width,83,quality==='eco'?100:170,quality==='eco'?76:125));
   geometry.rotateX(-Math.PI/2).translate(0,0,-25);
   const points=geometry.attributes.position;
@@ -164,7 +170,7 @@ function creek(scene,resources,uniforms,visibleWidth,floorAt,quality) {
         creekDepth=streamDepth;
         transformed.y+=cascadeWave(creekCoord).x*smoothstep(0.,.28,creekDepth);`);
     const flowing=Boolean(uniforms.creekFlow);
-    shader.fragmentShader=cascadeWaves+(flowing?CREEK_FLOW_GLSL:'')+'varying vec2 creekCoord; varying float creekDepth;\nuniform float habitatDay,habitatWaterLevel; uniform vec4 habitatContacts[12]; uniform sampler2D poolMirrorMap; uniform mat4 poolMirrorProjection;\n'+shader.fragmentShader
+    shader.fragmentShader=cascadeWaves+(flowing?CREEK_FLOW_GLSL:'')+'varying vec2 creekCoord; varying float creekDepth;\nuniform float habitatDay,habitatWaterLevel; uniform vec4 habitatContacts[12]; uniform float habitatContactSize[12]; uniform sampler2D poolMirrorMap; uniform mat4 poolMirrorProjection;\n'+shader.fragmentShader
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         vec2 p=creekCoord;
         float meander=sin(p.x*.61+p.y*.41+habitatTime*.23)+cos(p.x*.29-p.y*.68);
@@ -173,11 +179,12 @@ function creek(scene,resources,uniforms,visibleWidth,floorAt,quality) {
         float ripple=sin(dot(p,vec2(6.32,10.80))+habitatTime*1.65+2.18*crossWave);
         vec2 slope=vec2(.036*slow+.038*crossWave+.018*ripple,.052*slow-.063*crossWave+.030*ripple);
         for(int i=0;i<12;i++) {
-          float age=habitatTime-habitatContacts[i].w;
+          float age=habitatTime-habitatContacts[i].w, size=habitatContactSize[i];
           vec2 offset=p-habitatContacts[i].xz;
-          float r=length(offset),rim=r-1.10*age;
+          // A heron's step rings wider and stronger than a newt's.
+          float r=length(offset),rim=r/sqrt(size)-1.10*age;
           if(age<1.15 && abs(habitatContacts[i].y-.38)<.65)
-            slope+=offset/max(.05,r)*.15*sin(18.*rim)*exp(-9.*rim*rim-2.7*age);
+            slope+=offset/max(.05,r)*.15*min(1.8,size)*sin(18.*rim)*exp(-9.*rim*rim-2.7*age);
         }
         vec2 impact = p - habitatCascade;
         vec3 wave = cascadeWave(p) * smoothstep(0.,.28,creekDepth);
@@ -275,7 +282,9 @@ function groundShadows(resources,uniforms,width) {
   };
 }
 
-function tree(b,palette,rand,height) {
+// `cutouts` is the generator of the foliage cutouts alone: the scenery's own draws are the same with them
+// and without them, so trees, rocks and plants stand where the headless audits and tests put them.
+function tree(b,palette,rand,height,cutouts) {
   const bark='#604c37';
   const foot=[0,-.17,0],shoulder=[height*(rand()-.5)*.17,height*.61,-.12];
   const mid=[shoulder[0]*.37+.28,height*.31,.11];
@@ -294,13 +303,15 @@ function tree(b,palette,rand,height) {
       const leafAngle=a+.8*(j-1),r=height*.115*(j===1?.40:1);
       const leafX=tip[0]+r*Math.cos(leafAngle),leafZ=tip[2]+r*Math.sin(leafAngle);
       const budY=h-rand()*height*.13;
+      // The bare leaves' tilts are drawn whether or not a cutout replaces them.
+      const tilts=[rand(),rand(),rand(),rand(),rand()];
       if(b.hasFoliage){
-        const size=height*(.19+rand()*.094);
+        const size=height*(.19+cutouts()*.094);
         b.line(tip,[leafX,budY,leafZ],trunk*.14,bark);
         b.piece('spray','sprig',j===1 ? '#c1c699':'#8daa77',leafX,budY-.36,leafZ,
-          size,size*.89,size,.66+a*.048,a+rand(),.23*(rand()-.5));
-      }else for(let k=0;k<5;k++) b.piece('heart','leaf',palette.foliage,leafX,budY,leafZ,
-        height*.12,height*.18,height*.14,1.03+rand()*.31,a+k*1.21);
+          size,size*.89,size,.66+a*.048,a+cutouts(),.23*(cutouts()-.5));
+      }else tilts.forEach((tilt,k)=>b.piece('heart','leaf',palette.foliage,leafX,budY,leafZ,
+        height*.12,height*.18,height*.14,1.03+tilt*.31,a+k*1.21));
     }
     if (i%2===0) {
       const toe=[dx*height*.14,.015,dz*height*.14];
@@ -340,7 +351,7 @@ function forestBackdrop(scene,forms,id,palette,width,floorAt,random,density) {
   batch.finish();
 }
 
-function gnarledWood(b,rand,side,span,height) {
+function gnarledWood(b,rand,side,span,height,cutouts) {
   const bark='#684c34';
   const path=[[0,-.17,.25],[-.34*side,height*.24,-.29],[-.19*span*side,height*.50,-.06],
     [-.42*span*side,height*.58,.33],[-.64*span*side,height*.83,-.18],[-span*side,height,-.64]];
@@ -353,7 +364,7 @@ function gnarledWood(b,rand,side,span,height) {
       const tip=[at[0]+(rand()-.48)*1.8,at[1]+.22+rand()*.72,at[2]+(rand()-.48)*1.4];
       b.line(at,tip,r*(.25+rand()*.12),bark,'wood','stem');
       if(i===1 && b.hasFoliage)
-        b.piece('spray','sprig','#a4bc83',...at,.52,.62,.48,1.08,rand()*TAU);
+        b.piece('spray','sprig','#a4bc83',...at,.52,.62,.48,1.08,cutouts()*TAU);
     }
   }
   for(let j=0;j<7;j++){
@@ -372,8 +383,13 @@ function foregroundGeology(b,id,palette,rng,width,floorAt,density,shade) {
   for (let i=0;i<count;i++){
     const [across,z,s]=rows[i],x=across*width(z),size=s*(.55+density*.77);
     b.at(x,floorAt(x,z)-.13*size,z,size,rng()*TAU);
+    // The scanned boulder takes the stone's own outline, as in the paludarium's strata: as long, a little
+    // deeper for its narrower plan, and tilted as little, with its flat top (at about four fifths of the
+    // scan's height) where the stone's top is. The ledge an animal walks or waits on then runs where it does
+    // in the headless audits, which build without the boulder, within a few centimetres; the wider, flatter
+    // boulder dropped one ledge of the vivarium and lowered others by up to 27 cm.
     if(b.hasScan && i<3){
-      b.piece('scan','scanned',id==='terrarium'?'#d3a883':id==='alien'?'#b9a2c2':'#a3ae97',0,-.04,0,1.65,1.32,1.10,0,rng()*TAU);
+      b.piece('scan','scanned',id==='terrarium'?'#d3a883':id==='alien'?'#b9a2c2':'#a3ae97',0,.08,0,1.36,1.40,1.265,.06,rng()*TAU);
     }else b.piece(id==='terrarium'?'mesa':'stone','stone',palette.rock,0,.24,0,1.36,.97,1.10,.14,rng()*TAU);
     for(let j=0;j<13;j++){
       const a=j*2.39996,r=.67+rng()*1.04,dx=r*Math.cos(a),dz=r*Math.sin(a),s=.11+rng()**2*.46;
@@ -389,10 +405,11 @@ function foregroundGeology(b,id,palette,rng,width,floorAt,density,shade) {
   }
 }
 
-function addLandscape(b,id,palette,random,width,floorAt,rocks,plants,quality,shade) {
+function addLandscape(b,id,palette,random,width,floorAt,rocks,plants,quality,shade,cutouts) {
   // The distant canopy or ridgeline establishes the biome across wide and portrait panels.
   const forest=id==='rainforest', vivarium=id==='vivarium';
   const rocky=rocks/100, green=plants/100;
+  const mossyRock='#'+new THREE.Color(palette.rock).lerp(new THREE.Color(palette.foliage),.3).getHexString();
   const count=Math.round(2+8*rocky);
   for(let i=0;i<count;i++){
     const z=-17-random()*25;
@@ -411,9 +428,13 @@ function addLandscape(b,id,palette,random,width,floorAt,rocks,plants,quality,sha
         b.piece('chimney','stone',j===1?palette.stripe:palette.rock,j*radius*.82,h*.53,random()*.85,radius,h*.79,radius,.16-random()*.26,random()*2,.2-random()*.48);
       }
     }else{
+      // Far boulders, out of the animals' reach, are worn round: in the vivarium a mossy one sunk into the
+      // slope with a smaller one leaning on it, never a disc on a dome.
       const r=1.26+random()*1.8;
-      b.piece('stone','stone',palette.rock,0,.4,0,r*1.50,r*(vivarium ? .93:.62),r,.2,random()*TAU);
-      if(vivarium)b.piece('stone','stone',palette.foliage,0,r*.71,0,r*1.14,.20,r*.74,.1,random());
+      if(vivarium){
+        b.piece('boulder','stone',mossyRock,0,.1,0,r*1.25,r*1.05,r*1.05,.2,random()*TAU);
+        b.piece('boulder','stone',palette.rock,r*.85,-.05,r*.35,r*.62,r*.55,r*.6,.3,random());
+      }else b.piece('boulder','stone',palette.rock,0,.4,0,r*1.50,r*.62,r,.2,random()*TAU);
     }
   }
   if(vivarium && (rocky || green)){
@@ -424,13 +445,15 @@ function addLandscape(b,id,palette,random,width,floorAt,rocks,plants,quality,sha
       const h=.29+Math.abs(across)*.62+random()*.65;
       const breadth=1.13+1.12*Math.abs(across)+h*.35;
       b.at(x,floorAt(x,z)-.13*h,z,1,random()*2-.95);
+      // Boulders about as tall as they are wide, with a smaller stone at their foot, not stacked slabs.
+      const tall=Math.max(h*.68,breadth*.5);
       if(rocky){
         const slope=random()*.33;
-        b.piece(i%3?'stone':'slate','stone',palette.rock,0,h*.17,0,breadth,h*.68,1.18,.12,.02,slope);
-        b.piece('chip','stone',palette.stripe,breadth*.76,h*.06,.34,breadth*.39,h*.37,.63,.22,.71,-.23);
+        b.piece('boulder','stone',i%2 ? mossyRock : palette.rock,0,h*.17,0,breadth,tall,Math.max(1.18,breadth*.6),.12,.02,slope);
+        b.piece('boulder','stone',palette.stripe,breadth*.76,h*.06,.34,breadth*.42,breadth*.34,.7,.22,.71,-.23);
       }
       if(green && i%3!==0){
-        b.at(x,floorAt(x,z)+(rocky ? h*.77:.07),z+.14,1.22+random(),random()*TAU);
+        b.at(x,floorAt(x,z)+(rocky ? h*.17+tall*.88:.07),z+.14,1.22+random(),random()*TAU);
         plantModel(b,catalog.vivarium.plantModels.buttonFern,random);
       }
     }
@@ -438,7 +461,7 @@ function addLandscape(b,id,palette,random,width,floorAt,rocks,plants,quality,sha
       for(const sign of [-1,1]){
         const z=sign<0 ? -3.1:-7,x=sign*width(z)*.86;
         b.at(x,floorAt(x,z),z,1,0);
-        gnarledWood(b,random,sign,sign<0 ? 4.93:3.85,sign<0 ? 3.97:2.86);
+        gnarledWood(b,random,sign,sign<0 ? 4.93:3.85,sign<0 ? 3.97:2.86,cutouts);
         shade(x,z,2.4,1.4,.95);
       }
     }
@@ -449,14 +472,25 @@ function addLandscape(b,id,palette,random,width,floorAt,rocks,plants,quality,sha
       const row=i%2,z=-11-row*11-random()*8;
       const x=((Math.floor(i/2)+random()*.86)/(count*.5)*2.45-1.20)*width(z);
       b.at(x,floorAt(x,z),z,1,random()*TAU);
-      tree(b,palette,random,6.4*(.91+random()*.87));
+      tree(b,palette,random,6.4*(.91+random()*.87),cutouts);
       shade(x,z,2.05,1.55,.91);
       shade(x+2.25,z-1.2,4.5,2.3,.51);
     }
     for(const sign of [-1,1]){
       const z=sign<0 ? -1.5 : -6.6,x=width(z)*sign*.94;
       b.at(x,floorAt(x,z),z,1,random()*TAU);
-      tree(b,palette,random,8.5);
+      tree(b,palette,random,8.5,cutouts);
+      // Exposed limbs below the leafy crown. Each section has its own
+      // landing space, so a pair can share a bough without overlapping.
+      b.at(x,floorAt(x,z),z);
+      const base=sign<0 ? 3.25 : 4.65;
+      const start=sign<0 ? 2.65 : 7.65;
+      const fork=[-sign*start,base+.14,-.2], tip=[-sign*(start+2.45),base+.33,.12];
+      b.line([0,base-.5,0],fork,.22,'#604c37','wood','limb');
+      b.line(fork,tip,.176,'#604c37','wood','limb');
+      const twig=[-sign*(start+4.8),base+.61,.48];
+      b.line(tip,twig,.148,'#68533b','wood','limb');
+      b.line(twig,[-sign*(start+7.03),base+.96,.22],.121,'#71593c','wood','limb');
       shade(x+1.65,z-.92,4.8,2.7,.86);
     }
   }
@@ -479,7 +513,7 @@ function addLandscape(b,id,palette,random,width,floorAt,rocks,plants,quality,sha
   }
 }
 
-function vegetation(b,{environment:id,plant,plantDensity,quality},random,width,floorAt,shade,groundLight) {
+function vegetation(b,{environment:id,plant,plantDensity,quality},random,width,floorAt,shade,groundLight,cutouts) {
   const models=catalog[id].plantModels;
   const keys=Object.hasOwn(models,plant) ? [plant] : Object.keys(models);
   const groups=Math.round(plantDensity*(quality==='eco' ? .61:quality==='high' ? 1.18:.91)*(id==='rainforest' ? 1.27 : 1));
@@ -488,23 +522,25 @@ function vegetation(b,{environment:id,plant,plantDensity,quality},random,width,f
     const z=front ? .8+random()*6.0 : -14+random()*16;
     const x=front ? (i%2 ? -1:1)*(.46+random()*.58)*width(z) : (random()*2-1)*width(z)*1.10;
     const size=model.size*(.58+random()*.74)*(front ? .89:1);
-    b.at(x,floorAt(x,z),z,size,random()*TAU);
+    b.at(x,floorAt(x,z),z,size,random()*TAU,key);
     plantModel(b,model,random);
     if(groundLight && key==='lantern') groundLight.add(x,z,size*2.7,.65,[1,.43,.13],floorAt(x,z)+size*1.12);
     shade(x+.06*size,z-.14*size,size*1.04,size*.74,.80);
   }
   if(plant==='mixed' && groups && (id==='terrarium' || id==='vivarium') && b.hasFoliage) {
+    // Communities of cutouts are placed by their own generator, so the carpet after them is the same
+    // with and without the foliage maps.
     const communities=Math.ceil(groups*.57);
     for(let i=0;i<communities;i++){
-      const z=-13+random()*21,x=(random()*2-1)*width(z)*1.12;
-      const size=(id==='terrarium'?.42:.57)+random()**1.4*(id==='vivarium'?1.26:.96);
-      b.at(x,floorAt(x,z)-.024,z,size,random()*TAU);
+      const z=-13+cutouts()*21,x=(cutouts()*2-1)*width(z)*1.12;
+      const size=(id==='terrarium'?.42:.57)+cutouts()**1.4*(id==='vivarium'?1.26:.96);
+      b.at(x,floorAt(x,z)-.024,z,size,cutouts()*TAU);
       b.bend(id==='terrarium' ? .14 : .22);
       const count=id==='vivarium' ? 4:2;
       for(let j=0;j<count;j++){
-        const a=j*2.39+random()*.38,r=j*.18,s=.67+random()*.37;
+        const a=j*2.39+cutouts()*.38,r=j*.18,s=.67+cutouts()*.37;
         const tone=id==='terrarium'?'#d6c6a9':'#b4ce8d';
-        b.piece('spray','sprig',tone,r*Math.cos(a),.018,r*Math.sin(a),s,s*(id==='terrarium'?.84:.99),s,.22+random()*.51,a);
+        b.piece('spray','sprig',tone,r*Math.cos(a),.018,r*Math.sin(a),s,s*(id==='terrarium'?.84:.99),s,.22+cutouts()*.51,a);
       }
       shade(x,z,size*1.23,size*.84,.84);
     }
@@ -580,6 +616,8 @@ const NEON_COLORS={aquarium:['#04dc9c','#0966ff'],terrarium:['#17f0b6','#ffa336'
   paludarium:['#16e6dc','#7dff4a'],alien:['#b24dff','#1fe0ff'],rainforest:['#6dff3d','#18c9ff']};
 const newUniforms=(environment)=>({habitatTime:{value:0},habitatExposure:{value:1},habitatGlow:{value:0},habitatDay:{value:1},
   habitatContacts:{value:Array.from({length:12},()=>new THREE.Vector4(0,0,0,-10))},
+  // The size of the animal behind each contact, so its mark on plants, water and furniture is in proportion.
+  habitatContactSize:{value:Array.from({length:12},()=>1)},
   habitatWind:{value:({aquarium:.64,terrarium:.54,vivarium:.44,paludarium:.88,alien:.70,rainforest:.80})[environment]},
   habitatWaterLevel:{value:environment==='paludarium'?HABITAT_WATER_LEVEL:-50},
   habitatCanopy:{value:environment==='rainforest' ? .88 : environment==='vivarium' ? .68 : environment==='paludarium' ? .68 : 0},
@@ -614,6 +652,53 @@ export function makeScenerySpecimen(resources,{environment,type,id,seed=1,textur
   return group;
 }
 
+// Whether the leaves of the generated vegetation lie across a line: a bird sitting inside a crown of
+// leaves or behind tall understory is hidden from the panel although no trunk is in the way. The leaves
+// (and, with the foliage maps, the leafy sprays of the crowns) are not solid, so the animals' own
+// clearance never sees them. Each leaf is tested by a sphere round it and only the few the line comes
+// near by their triangles, from both sides. A spray counts with its full leafy geometry even while the
+// maps are off or still loading, so a perch chosen then is not hidden once they are on.
+function foliageScreen(meshes) {
+  let leaves=null;
+  const ray=new THREE.Raycaster(), probe=new THREE.Mesh(), hits=[], matrix=new THREE.Matrix4(), point=new THREE.Vector3();
+  const sides=new THREE.MeshBasicMaterial({side:THREE.DoubleSide}), bounds=new Map();
+  const bound=(geometry)=>{
+    if(!bounds.has(geometry)) {
+      if(!geometry.boundingSphere) geometry.computeBoundingSphere();
+      bounds.set(geometry,geometry.boundingSphere.center.length()+geometry.boundingSphere.radius);
+    }
+    return bounds.get(geometry);
+  };
+  return (from,to)=>{
+    if(!leaves) {
+      leaves=[];
+      for(const mesh of meshes) {
+        mesh.updateWorldMatrix(true,false);
+        for(let i=0;i<mesh.count;i++) {
+          mesh.getMatrixAt(i,matrix); matrix.premultiply(mesh.matrixWorld);
+          point.setFromMatrixPosition(matrix);
+          leaves.push({mesh,matrix:matrix.clone(),x:point.x,y:point.y,z:point.z,scale:matrix.getMaxScaleOnAxis()});
+        }
+      }
+    }
+    point.subVectors(to,from);
+    const length=point.length();
+    if(length<1e-6) return false;
+    point.divideScalar(length);
+    ray.set(from,point); ray.far=length;
+    for(const leaf of leaves) {
+      const geometry=leaf.mesh.userData.screen ?? leaf.mesh.geometry, r=bound(geometry)*leaf.scale;
+      const t=THREE.MathUtils.clamp((leaf.x-from.x)*point.x+(leaf.y-from.y)*point.y+(leaf.z-from.z)*point.z,0,length);
+      const dx=from.x+point.x*t-leaf.x, dy=from.y+point.y*t-leaf.y, dz=from.z+point.z*t-leaf.z;
+      if(dx*dx+dy*dy+dz*dz>r*r) continue;
+      probe.geometry=geometry; probe.material=sides; probe.matrixWorld.copy(leaf.matrix);
+      hits.length=0; probe.raycast(ray,hits);
+      if(hits.length) return true;
+    }
+    return false;
+  };
+}
+
 export function makeHabitatScenery(scene,resources,options,visibleWidth) {
   const {environment,decorations,quality,seed,plantDensity,rockDensity,textures={}}=options;
   const palette=PALETTES[environment],data=catalog[environment];
@@ -634,7 +719,7 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
   if(options.ridges!==false && rockDensity && environment==='alien') {
     const density=.46+.54*rockDensity/100;
     for(const [z,h,depth,gap] of [[-49,15,8,-.25],[-31,9,6,.17]]) {
-      habitatRidge(scene,resources,{width:visibleWidth(z)*1.5,z,height:h*density,depth,
+      habitatRidge(scene,resources,{width:visibleWidth(z)*1.5,z,height:h*density,depth,lift:COVE.alien.height,
         opening:gap+.10*ridgeRandom(),color:palette.rock,accent:palette.stripe,random:ridgeRandom,quality});
     }
     // An impact crater behind the animals' floor, its far inner wall catching the light.
@@ -652,61 +737,34 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
     forms.material('scanned').roughness=.66;
     forms.material('obsidian').roughness=.12;
   }
-  let reflectPool, flow;
+  let reflectPool, flow, bank;
   if(environment==='paludarium') {
     const reach=Math.max(43,visibleWidth(-18)*1.46);
     flow=creekFlow(uniforms,{left:-reach,right:reach,back:-6.4,front:7.2,level:HABITAT_WATER_LEVEL});
     reflectPool=creek(scene,resources,uniforms,visibleWidth,floorAt,quality);
     creekMotes(scene,resources,uniforms,{left:-reach,right:reach,back:-6.4,front:7.2,level:HABITAT_WATER_LEVEL,floorAt,quality,random:seededRandom(seed^61519)});
-    plantPaludarium(parts,options,data.plantModels,seededRandom(seed^7169),visibleWidth,shade,
+    bank=plantPaludarium(parts,options,data.plantModels,seededRandom(seed^7169),visibleWidth,shade,
       {scene,resources,uniforms,material:forms.material('wood'),obstacles:staticObstacles});
   } else if(environment==='terrarium') {
-    // A close planted back panel encloses the tank and catches shadows behind the foliage.
-    const z=-18.7, half=visibleWidth(z)*1.12;
-    const wall=resources.keep(new THREE.PlaneGeometry(half*2,19,128,42));
-    const surface=wall.attributes.position, colours=[];
-    const cork=new THREE.Color('#5b5744'),green=new THREE.Color('#819445'),tint=new THREE.Color();
-    const relief=(x,y)=>.29*Math.sin(x*.71+Math.sin(y*.62))+.19*Math.cos(y*1.7+x*.33)+.12*Math.sin(x*2.9-y*1.43);
-    for(let i=0;i<surface.count;i++) {
-      const x=surface.getX(i), y=surface.getY(i)+7.3, depth=relief(x,y);
-      const cover=THREE.MathUtils.smoothstep(depth+.19*Math.sin(y*.78-x*.21),-.32,.45)*plantDensity/100;
-      surface.setXYZ(i,x,y,z+depth);
-      tint.copy(cork).lerp(green,cover).multiplyScalar(.82+.21*Math.sin(x*.34+y*.53));
-      colours.push(tint.r,tint.g,tint.b);
-    }
-    wall.setAttribute('color',new THREE.Float32BufferAttribute(colours,3)); wall.computeVertexNormals();
-    const lining=new THREE.Mesh(wall,forms.material('lining'));
-    lining.receiveShadow=true; scene.add(lining);
     // Edge-on glass catches a narrow highlight along the two front seams.
     parts.at(0,0,5);
     for(const side of [-1,1]) {
       parts.piece('block','stone','#35413d',side*visibleWidth(5)*.995,4,0,.052,13,.08);
       parts.piece('block','stone','#b2c8ae',side*visibleWidth(5)*.995-.024,4,.048,.009,13,.008);
     }
-    if(plantDensity) {
-      const moss=seededRandom(seed^1994), patches=Math.ceil(half*1.35*plantDensity/100);
-      for(let i=0;i<patches;i++) {
-        const x=(i+moss())/patches*2*half-half, y=.25+moss()*12;
-        parts.at(x,y,z+relief(x,y)+.08,1,moss()*.13);
-        const r=.93+moss()*1.7;
-        parts.piece('moss','moss',i%3?'#617b35':'#798b47',0,0,0,r,.63,r*1.2,1.37,0,moss()*.9);
-        if(i%3===0) {
-          parts.bend(.07);
-          for(let j=0;j<4;j++) parts.piece(i%2?'fern':'crozier','leaf',j%2?'#72973d':'#94ad52',0,0,.12,r,r*1.13,r,
-            .86+j*.22,(moss()-.5)*1.8,(j-1.5)*.37);
-        }
-      }
-    }
   } else {
     if(['vivarium','rainforest'].includes(environment))
       forestBackdrop(scene,forms,environment,palette,visibleWidth,floorAt,ridgeRandom,plantDensity);
-    addLandscape(parts,environment,palette,seededRandom(seed^7169),visibleWidth,floorAt,rockDensity,plantDensity,quality,shade);
-    vegetation(parts,options,seededRandom(seed^12653),visibleWidth,floorAt,shade,groundLight);
+    addLandscape(parts,environment,palette,seededRandom(seed^7169),visibleWidth,floorAt,rockDensity,plantDensity,quality,shade,
+      seededRandom(seed^40693));
+    vegetation(parts,options,seededRandom(seed^12653),visibleWidth,floorAt,shade,groundLight,seededRandom(seed^52361));
   }
+  plantCove(scene,forms,parts,{id:environment,models:data.plantModels,plantDensity,rockDensity,width:visibleWidth,
+    floorAt,shade,seed,groundBase:(x,z)=>groundBase(environment,x,z)});
   const selected=data.plantModels[options.plant];
   growGarden(parts,options,visibleWidth,floorAt,seededRandom(seed^67215),HABITAT_WATER_LEVEL,selected && ((x,y,z,size,rng)=>{
     if(environment==='paludarium' && ['lotus','lily'].includes(selected.form)) y=HABITAT_WATER_LEVEL+.017;
-    parts.at(x,y,z,size*selected.size,rng()*TAU);
+    parts.at(x,y,z,size*selected.size,rng()*TAU,environment==='terrarium'?options.plant:undefined);
     plantModel(parts,selected,rng);
   }));
   parts.finish();
@@ -748,20 +806,28 @@ export function makeHabitatScenery(scene,resources,options,visibleWidth) {
     forms.setTextures(maps);
   }
   setTextures(textures);
-  function contact(x,y,z) {
+  // `size` is the animal's scale: 1 for a typical resident, less for an insect, more for a tapir or a heron.
+  function contact(x,y,z,size=1) {
     const now=uniforms.habitatTime.value, contacts=uniforms.habitatContacts.value;
     // Let each response settle. Overwriting an active impulse makes fronds snap back.
     // Keep room for both surface wakes and submerged foliage in a crowded pool.
     const pool=environment==='paludarium';
     const surface=pool && Math.abs(y-HABITAT_WATER_LEVEL)<.20;
-    const slot=contacts.find((p,i)=>(!pool || (surface ? i<3 : i>=3)) && now-p.w>1.15);
-    slot?.set(x,y,z,now);
+    const index=contacts.findIndex((p,i)=>(!pool || (surface ? i<3 : i>=3)) && now-p.w>1.15);
+    if(index<0) return;
+    contacts[index].set(x,y,z,now);
+    uniforms.habitatContactSize.value[index]=THREE.MathUtils.clamp(Number.isFinite(size) ? size : 1,.35,2.4);
   }
-  const ecology=plants && {plants,cascade:rockDensity && environment==='paludarium' ? uniforms.habitatCascade?.value ?? null : null};
+  // The broad red bracts of the heliconias hide a bird as well as leaves do.
+  // The openings in the paludarium's line of stones, where the animals of the bank come down to the ground.
+  const ecology=plants && {plants,fords:bank?.fords ?? [],logs:bank?.logs ?? [],reeds:bank?.reeds ?? [],horsetail:bank?.horsetail ?? [],
+    stalks:bank?.stalks ?? [],pads:bank?.pads ?? [],
+    cascade:rockDensity && environment==='paludarium' ? uniforms.habitatCascade?.value ?? null : null,
+    screened:foliageScreen(scene.children.filter(mesh=>mesh.isInstancedMesh && /\/(leaf|sprig|bract)$/.test(mesh.name)))};
   const calmWind=uniforms.habitatWind.value;
   // A shower wets leaves, wood, stone and soil and blows the plants about a little more.
-  function setRain(level) {
-    uniforms.habitatRain.value=level;
+  function setRain(level, wet=level) {
+    uniforms.habitatRain.value=wet;
     uniforms.habitatWind.value=calmWind*(1+.6*level);
   }
   function setLightStyle(style) {

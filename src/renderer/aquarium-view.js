@@ -2,7 +2,7 @@
 
 {
   const { normalizeAquarium, activeHabitat, ENVIRONMENTS, aquariumLight } = window.LastraAquariumSettings;
-  const rates = { eco: 30, balanced: 60, high: 60 };
+  const { habitatFrameRate, habitatRenderSettings } = window.LastraAquariumSettings;
   const geometryFields = ['plantsOnly', 'botanicalPlants', 'botanicalRocks', 'botanicalObjects', 'environment', 'plant', 'seed', 'layout', 'substrate', 'growth', 'water', 'bubbles', 'quality', 'tank', 'depth',
     'current', 'plants', 'rocks', 'rockStyle', 'algae', 'algaeDensity', 'coralStyle', 'coralDensity',
     'spongeStyle', 'spongeDensity', 'bubblePattern', 'bubbleDensity', 'turtleVisits', 'lightStyle'];
@@ -19,6 +19,7 @@
     const resize = new ResizeObserver(start);
     let settings, location, scene, load, frame, alarm, lightTimer, previous, nextFrame;
     let callbacks = 0;
+    let powerSaver = false;
     let diagnostics = false;
     let placement;
     let decorationIndex = null;
@@ -32,6 +33,7 @@
     function stop() {
       clearTimeout(lightTimer);
       alarm?.cancel();
+      alarm = undefined;
       if (frame !== undefined) cancelAnimationFrame(frame);
       lightTimer = frame = previous = nextFrame = undefined;
       callbacks = 0;
@@ -87,8 +89,12 @@
       frame = requestAnimationFrame(paint);
     }
 
+    function frameRate() {
+      return Math.min(maxRate, habitatFrameRate(settings.quality, powerSaver));
+    }
+
     function schedulePaint() {
-      const rate = Math.min(maxRate, rates[settings.quality]);
+      const rate = frameRate();
       if (rate > 30 || typeof Animation === 'undefined' || nextFrame <= performance.now()) return requestPaint();
       const period = 1000 / rate;
       // An empty effect delivers one finish event on the target display refresh.
@@ -122,11 +128,14 @@
         return;
       }
       try {
-        const interval = 1000 / Math.min(maxRate, rates[settings.quality]);
+        const interval = 1000 / frameRate();
         const elapsed = Math.min(.085, (now - (previous ?? now)) / 1000);
         const measure = window.LastraPanelMeasurement;
-        const metrics = scene.draw(elapsed * speed, measure?.measuring(), previous === undefined);
-        if (metrics) measure.webgl('aquarium', settings.quality, now, now - previous, callbacks, metrics.simulationMs, metrics.reversals);
+        const measuring = measure?.measuring();
+        const started = measuring ? performance.now() : 0;
+        const metrics = scene.draw(elapsed * speed, measuring, previous === undefined);
+        if (measuring && metrics) measure.webgl('aquarium', settings.quality, now, now - previous, callbacks,
+          powerSaver, canvas, performance.now() - started, metrics);
         callbacks = 0;
         previous = now;
         // Anchor to display frames and drop missed deadlines after a slow paint.
@@ -137,6 +146,10 @@
       }
       if (speed && (motion() || scene.isFeeding())) schedulePaint();
       else previous = nextFrame = undefined;
+    }
+
+    function renderSettings() {
+      return habitatRenderSettings(settings, powerSaver);
     }
 
     function start() {
@@ -155,13 +168,13 @@
       load = builder.then(async (create) => {
         if (!isCurrent()) return;
         const initial = settings;
-        scene = await create(canvas, initial, isCurrent, { editable });
+        scene = await create(canvas, renderSettings(), isCurrent, { editable });
         if (scene && initial !== settings) {
           settings.decorations.forEach((item, index) => {
             if (JSON.stringify(item) !== JSON.stringify(initial.decorations[index])) scene.previewDecoration?.(index, item);
           });
         }
-        scene?.configure(settings);
+        scene?.configure(renderSettings());
         if (scene) refreshTextures();
         scene?.setCamera?.(camera);
         if (placement) scene?.previewDecoration?.(placement.index, placement.item);
@@ -191,7 +204,7 @@
         releaseScene();
         clearFailure();
       } else if (changedMotion) stop();
-      scene?.configure(updated);
+      scene?.configure(renderSettings());
       if (scene) refreshTextures();
       start();
     }
@@ -271,6 +284,13 @@
 
     return {
       configure,
+      setPowerSaver(enabled) {
+        if (powerSaver === enabled) return;
+        powerSaver = enabled;
+        stop();
+        scene?.configure(renderSettings());
+        start();
+      },
       isUpdating: () => Boolean(load),
       setCamera(pose) {
         camera = pose;

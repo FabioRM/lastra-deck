@@ -42,6 +42,8 @@ export function makeRobot(model, scene, species) {
       // Each paw sits on its own pivot so the robot dog steps instead of gliding.
       const footRig = group(body, side * .285, .126, .265);
       mesh(footRig, 'ball', trim, [0, 0, 0], [.192, .132, .238]);
+      // Worn paint: bare metal scuffed through on the toes.
+      mesh(footRig, 'ball', '#8c9cab', [side * .05, .045, .19], [.07, .03, .045]);
       feet.push({ rig: footRig, side, y: .126, z: .265 });
     }
     limbs.push({ rig: arm, side });
@@ -49,18 +51,51 @@ export function makeRobot(model, scene, species) {
   const mouth = group(head, 0, .14, .548);
   mesh(mouth, 'ball', faceLight, [0, 0, 0], [.069, .019, .010]);
   const tail = group(body, .29, drone ? .65 : .25, -.31);
+  let tailLight;
+  let scanBeam;
   if (!drone) {
-    link(tail, 'column', trim, [0, 0, 0], [.25, .14, -.13], .050);
-    link(tail, 'column', metal, [.25, .14, -.13], [.35, .36, -.15], .041);
-    mesh(tail, 'ball', light, [.35, .36, -.15], [.051, .051, .052], 'glow');
+    // A squared muzzle with a grille below the face, unlike the drone's round one.
+    mesh(head, 'box', metal, [0, .075, .43], [.30, .13, .17]);
+    for (const y of [.045, .075, .105]) mesh(head, 'box', '#192841', [0, y, .518], [.21, .012, .012]);
+    // Wear: scuffs of bare metal along the edges of the shell and the muzzle.
+    for (const [x, y, z, w, h] of [[-.36, .30, .22, .09, .035], [.30, .70, .27, .07, .03], [-.12, .13, .37, .06, .025]]) {
+      mesh(body, 'ball', '#dfe6ec', [x, y, z], [w, h, .02]).rotation.y = Math.atan2(x, z);
+    }
+    mesh(head, 'box', '#dfe6ec', [.13, .015, .515], [.05, .012, .008]);
+    // A numbered plate on the flank: three lit dots on a dark tag.
+    mesh(body, 'box', '#192841', [.405, .50, .05], [.012, .085, .15]);
+    for (const z of [-.03, .05, .13]) mesh(body, 'ball', light, [.413, .50, z], [.008, .016, .016], 'glow');
+    // A segmented tail, joint by joint, with the lit tip it wags.
+    const joints = [[0, 0, 0], [.14, .07, -.08], [.25, .17, -.12], [.32, .29, -.14], [.35, .40, -.15]];
+    for (let i = 1; i < joints.length; i++) {
+      link(tail, 'column', i % 2 ? trim : metal, joints[i - 1], joints[i], .048 - i * .004);
+      mesh(tail, 'ball', trim, joints[i], [.034, .034, .034]);
+    }
+    // The tail light has its own material: it brightens with each beat of the wag.
+    tailLight = model.custom('robot dog tail light', () => new THREE.MeshBasicMaterial({ color: light }));
+    mesh(tail, 'ball', tailLight, [.36, .43, -.15], [.051, .051, .052]);
+    // A fan of light from the grille that sweeps the ground when the dog follows a scent.
+    const beam = geometry('robot scan beam', () => new THREE.ConeGeometry(1, 1, 18, 1, true).translate(0, -.5, 0));
+    const glow = model.custom('robot scan beam', () => new THREE.MeshBasicMaterial({ color: light, transparent: true,
+      opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    scanBeam = group(head, 0, .075, .52);
+    const cone = mesh(scanBeam, beam, glow, [0, 0, 0], [.16, .92, .05]);
+    cone.rotation.x = -.72;
+    scanBeam.visible = false;
+    scanBeam.userData.moving = true;
   } else {
+    // Position lights, red to port and green to starboard, and a thrust ring round the propulsor.
+    mesh(body, 'ball', '#ff4a4a', [-.55, .66, -.04], [.034, .034, .034], 'glow');
+    mesh(body, 'ball', '#4dff8a', [.55, .66, -.04], [.034, .034, .034], 'glow');
+    const ring = mesh(body, 'ring', trim, [0, .19, 0], [.33, .33, 3.2]);
+    ring.rotation.x = Math.PI / 2;
     link(head, 'column', trim, [.20, .52, -.12], [.30, .767, -.15], .026);
     mesh(head, 'facet', light, [.30, .775, -.15], [.066, .068, .065], 'glow');
     mesh(body, 'disc', radial('thruster', light, .51, true), [0, .152, 0], [.32, .19, 1]);
     mesh(body, 'ball', light, [0, .193, -.05], [.187, .041, .18], 'glow');
   }
   return { root, body, head, eyes, ears, limbs, feet, tail, mouth, blush: [], faceLight, faceColor: light, species,
-    hover: drone ? .27 : 0, center: drone ? .64 : .47 };
+    tailLight, scanBeam, hover: drone ? .27 : 0, center: drone ? .64 : .47 };
 }
 
 function makeRover(model, scene, species) {
@@ -86,6 +121,12 @@ function makeRover(model, scene, species) {
   mesh(body, 'box', amber, [0, .63, .36], [.52, .058, .012]);
   for (const y of [.41, .47, .53]) mesh(body, 'box', dark, [-.11, y, .358], [.24, .027, .014]);
   mesh(body, 'box', light, [.18, .49, .36], [.10, .105, .016], 'glow');
+  // Warning stickers: a band of hazard stripes along the foot of the front plate and a small yellow
+  // triangle on the rear panel.
+  mesh(body, 'box', '#f2c94c', [0, .335, .357], [.50, .052, .012]);
+  for (const x of [-.20, -.10, 0, .10, .20]) {
+    mesh(body, 'box', '#2a2f38', [x, .335, .364], [.022, .066, .006]).rotation.z = .62;
+  }
   const head = group(body, 0, .94, .10);
   mesh(head, plate, amber, [0, .28, -.02], [1.20, .79, .82]);
   mesh(head, plate, '#1a2739', [0, .27, .42], [1.02, .57, .16]);
@@ -96,6 +137,7 @@ function makeRover(model, scene, species) {
   const eyes = [];
   const limbs = [];
   const treads = [];
+  const pincers = [];
   for (const side of [-1, 1]) {
     mesh(head, plate, dark, [side * .61, .27, -.02], [.17, .37, .42]);
     mesh(head, 'box', amber, [side * .688, .27, .041], [.024, .23, .16]);
@@ -106,7 +148,12 @@ function makeRover(model, scene, species) {
     const arm = group(body, side * .45, .68, -.035);
     mesh(arm, plate, amber, [side * .095, -.03, 0], [.28, .24, .41]);
     mesh(arm, plate, '#728896', [side * .15, -.23, .038], [.21, .30, .28]);
-    for (const finger of [-1, 1]) mesh(arm, 'box', dark, [side * .15 + finger * .065, -.41, .073], [.066, .15, .15]);
+    // Two-fingered pincers that open as the arm reaches and close on what they pick up.
+    for (const finger of [-1, 1]) {
+      const pincer = group(arm, side * .15 + finger * .065, -.34, .073);
+      mesh(pincer, 'box', dark, [0, -.07, 0], [.066, .15, .15]);
+      pincers.push({ rig: pincer, finger, x: pincer.position.x });
+    }
     mesh(body, plate, '#242f3e', [side * .29, .137, .12], [.40, .27, .66]);
     // Cleats along the top of each track; they travel backwards with the distance driven.
     for (const z of [-.11, .035, .18, .325]) {
@@ -120,7 +167,9 @@ function makeRover(model, scene, species) {
   const tail = group(body, 0, .49, -.45);
   mesh(tail, plate, '#7b8e99', [0, 0, -.07], [.53, .44, .20]);
   for (const x of [-.14, 0, .14]) mesh(tail, 'box', '#ecab65', [x, 0, -.18], [.067, .16, .04]);
-  return { root, body, head, eyes, ears: [], limbs, treads, tail, mouth, blush: [], faceLight, faceColor: light, species, center: .48 };
+  // A cone flattened front to back is a triangle.
+  mesh(tail, 'cone', '#f2c94c', [.17, .13, -.185], [.055, .07, .004]);
+  return { root, body, head, eyes, ears: [], limbs, treads, pincers, tail, mouth, blush: [], faceLight, faceColor: light, species, center: .48 };
 }
 
 function lightStrip(model, parent, color, from, to, width = .025) {

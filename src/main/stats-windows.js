@@ -95,7 +95,10 @@ function parseFrames(csv, pid) {
   if (!frames || frames.length < 2) return null;
   const ms = frames.reduce((sum, time) => sum + time, 0) / frames.length;
   const sorted = [...frames].sort((a, b) => a - b);
-  return { fps: 1000 / ms, ms, p95: sorted[Math.ceil(sorted.length * 0.95) - 1], minFps: 1000 / sorted.at(-1) };
+  const slow = sorted.slice(-Math.ceil(sorted.length * .01));
+  return { fps: 1000 / ms, ms, p95: sorted[Math.ceil(sorted.length * 0.95) - 1],
+    p99: sorted[Math.ceil(sorted.length * .99) - 1], lowFps: 1000 * slow.length / slow.reduce((sum, time) => sum + time, 0),
+    minFps: 1000 / sorted.at(-1) };
 }
 
 function presentMonPath(setting = process.env.LASTRA_PRESENTMON_EXE) {

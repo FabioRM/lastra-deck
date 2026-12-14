@@ -86,8 +86,12 @@
     } else {
       const value = stat();
       const temperature = settings.metric.endsWith('Temp');
-      const amount = temperature ? 62 : 42;
-      value.textContent = temperature ? `${amount} °C` : `${amount}%`;
+      const sample = { mean30: 42, peak30: 56, low30: 24, change30: 6 };
+      const summary = Object.hasOwn(sample, settings.shape);
+      const amount = (summary ? sample[settings.shape] : 42) + (temperature && settings.shape !== 'change30' ? 20 : 0);
+      const unit = temperature ? ' °C' : settings.shape === 'change30' ? ' pp' : '%';
+      value.textContent = amount + unit;
+      if (summary) root.append(element('div', 'widget-source', window.LastraI18n.t(catalog[type].fields.shape.choices[settings.shape])));
       root.append(value);
       if (settings.shape === 'gauge') {
         const meter = gauge(title);

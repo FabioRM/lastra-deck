@@ -54,6 +54,9 @@
     cpuMain: 'load',
     gpuMain: 'load',
     showClockSeconds: false,
+    powerSaver: false,
+    gamePowerSaver: false,
+    gamePowerApps: '',
     theme: 'system',
     accent: '',
     keyStyle: 'tinted',
@@ -69,6 +72,10 @@
   });
 
   function validAppearanceSetting(setting, value) {
+    if (setting === 'gamePowerApps') {
+      if (typeof value !== 'string' || value.length > 512 || /[\u0000-\u001f]/.test(value)) return false;
+      return !value.trim() || value.split(',').every(item => /^!?[^!<>:"/\\|?*,]+\.exe$/i.test(item.trim()));
+    }
     if (setting === 'theme') return typeof value === 'string' && Object.hasOwn(THEMES, value);
     if (setting === 'accent') return typeof value === 'string' && (value === '' || /^#[0-9a-f]{6}$/i.test(value));
     if (Object.hasOwn(LOOK_CHOICES, setting)) return typeof value === 'string' && Object.hasOwn(LOOK_CHOICES[setting], value);
@@ -97,6 +104,8 @@
     root.dataset.highContrast = String(highContrast || CONTRAST_THEMES.includes(theme));
     root.dataset.textScale = String(textScale);
     root.dataset.screenDim = String(screenDim);
+    root.dataset.powerSaver = String(settings?.powerSaver === true);
+    root.dataset.gamePowerActive = String(settings?.gamePowerActive === true);
     if (accent) {
       root.dataset.accent = 'custom';
       root.style.setProperty('--custom-accent', accent);

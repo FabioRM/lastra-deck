@@ -5,16 +5,18 @@ import { positionDecoration } from './aquarium-decorations.mjs';
 const PIXEL_BUDGET = { eco: 670_000, balanced: 1_430_000, high: 2_350_000 };
 
 export function habitatViewport(canvas, renderer, camera, bloom, quality, onResize) {
-  let lastWidth, lastHeight, lastPixelWidth;
-  return () => {
+  let lastWidth, lastHeight, lastPixelWidth, lastBudget;
+  return (powerSaver = false) => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return false;
     const pixelWidth = Math.max(1, Math.round(canvas.getBoundingClientRect().width * window.devicePixelRatio));
-    if (w !== lastWidth || h !== lastHeight || pixelWidth !== lastPixelWidth) {
+    const budget = powerSaver ? 600_000 : PIXEL_BUDGET[quality];
+    if (w !== lastWidth || h !== lastHeight || pixelWidth !== lastPixelWidth || budget !== lastBudget) {
+      lastBudget = budget;
       lastWidth = w;
       lastHeight = h;
       lastPixelWidth = pixelWidth;
-      const resolution = Math.min(pixelWidth / w, 1.6, Math.sqrt(PIXEL_BUDGET[quality] / (w*h)));
+      const resolution = Math.min(pixelWidth / w, 1.6, Math.sqrt(budget / (w*h)));
       const renderWidth = Math.max(1, Math.round(w*resolution)), renderHeight = Math.max(1, Math.round(h*resolution));
       renderer.setSize(renderWidth, renderHeight, false);
       bloom.resize(renderWidth, renderHeight);

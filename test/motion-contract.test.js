@@ -1,0 +1,37 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+test('fixed steps carry the time left over and never run more than the limit in one frame', async () => {
+  const { makeStepper, stepsFor } = await import('../src/renderer/motion-contract.mjs');
+  const stepper = makeStepper(1 / 30, { limit: .5 });
+  let steps = 0;
+  // Two frames of a sixtieth make one step, with nothing lost in between.
+  assert.equal(stepper.advance(1 / 60, () => steps++), .5);
+  stepper.advance(1 / 60, () => steps++);
+  assert.equal(steps, 1);
+  // A window hidden for a minute runs half a second, not sixty.
+  steps = 0;
+  stepper.advance(60, () => steps++);
+  assert.equal(steps, 15);
+  assert.equal(stepsFor(1 / 30, 1 / 60), 2);
+  assert.equal(stepsFor(1 / 60, 1 / 60), 1);
+  assert.equal(stepsFor(.1 + 1e-12, 1 / 60), 6, 'rounding of frame times never adds a step');
+});
+
+test('turns, speed and corrections change by bounded amounts per second', async () => {
+  const { limitedTurn, easedSpeed, spreadCorrection, declaredRest, chooseAhead } = await import('../src/renderer/motion-contract.mjs');
+  let rate = 0;
+  for (let i = 0; i < 3; i++) rate = limitedTurn(rate, Math.PI, { response: 3.2, maxRate: 2, maxAccel: 6 }, 1 / 30);
+  assert.ok(Math.abs(rate - .6) < 1e-9, 'the turn rate builds up at its angular acceleration');
+  for (let i = 0; i < 60; i++) rate = limitedTurn(rate, Math.PI, { response: 3.2, maxRate: 2, maxAccel: 6 }, 1 / 30);
+  assert.equal(rate, 2, 'and never passes its limit');
+  assert.ok(Math.abs(easedSpeed(0, 1, { accel: 2, brake: 4 }, .1) - .2) < 1e-9);
+  assert.ok(Math.abs(easedSpeed(1, 0, { accel: 2, brake: 4 }, .1) - .6) < 1e-9);
+  assert.ok(Math.abs(spreadCorrection(1, .8, .5) - .6) < 1e-9);
+  assert.equal(spreadCorrection(-.1, .8, .5), 0);
+  assert.equal(declaredRest(30, 1, 12), 12);
+  assert.equal(declaredRest(.1, .5, 12), .5);
+  assert.ok(chooseAhead(.5, 1) && !chooseAhead(.7, 1) && chooseAhead(.15, 0));
+});

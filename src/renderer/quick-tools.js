@@ -44,6 +44,7 @@ window.LastraQuickTools = {
           item.setAttribute('aria-pressed', String(current));
           document.getElementById(item.getAttribute('aria-controls')).hidden = !current;
         }
+        updateTimeVisibility();
       });
     }
 
@@ -289,6 +290,14 @@ window.LastraQuickTools = {
       })));
     }
 
+    function updateTimeVisibility() {
+      const active = !panel.hidden && !document.getElementById('tools-time').hidden && !window.LastraDeckViews?.paused;
+      pomodoro?.setVisible(active);
+      timer.setVisible(active);
+    }
+
+    document.addEventListener('lastra:panel-pause', updateTimeVisibility);
+
     function setVisible(visible) {
       if (visible && !pomodoro && api.changeToolsPomodoro) {
         const root = document.getElementById('tools-pomodoro');
@@ -302,8 +311,7 @@ window.LastraQuickTools = {
         pomodoroOptions.hidden = false;
       }
       pomodoro?.setReadOnly(readOnly);
-      pomodoro?.setVisible(visible);
-      timer.setVisible(visible);
+      updateTimeVisibility();
       stopSounds?.();
       stopSounds = undefined;
       if (visible) {

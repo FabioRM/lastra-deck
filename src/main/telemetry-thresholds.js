@@ -26,7 +26,7 @@ function normalizeRules(config) {
     if (typeof rule.name !== 'string' || !rule.name.trim() || rule.name.length > 80 || /[\u0000-\u001f\u007f]/.test(rule.name)) {
       fail('Enter a name of 1 to 80 characters');
     }
-    if (Object.keys(rule).some((field) => !['id', 'name', 'metric', 'direction', 'limit', 'holdSeconds'].includes(field))) {
+    if (Object.keys(rule).some((field) => !['id', 'name', 'metric', 'direction', 'limit', 'holdSeconds', 'baselineSeconds', 'cooldownSeconds'].includes(field))) {
       fail('Remove unrecognised rule fields');
     }
     const direction = rule.direction ?? 'above';
@@ -39,9 +39,39 @@ function normalizeRules(config) {
     if (!Number.isInteger(holdSeconds) || holdSeconds < 2 || holdSeconds > 3_600) {
       fail('Hold time must be between 2 and 3,600 seconds');
     }
+    const { baselineSeconds, cooldownSeconds } = rule;
+    if (baselineSeconds !== undefined && (!Number.isInteger(baselineSeconds) || baselineSeconds < 0 ||
+      baselineSeconds > 3600 || (baselineSeconds > 0 && baselineSeconds < 10))) fail('Choose 0 or a baseline of 10 to 3,600 seconds');
+    if (baselineSeconds && rule.limit <= 0) fail('Choose a positive change from the baseline');
+    if (cooldownSeconds !== undefined && (!Number.isInteger(cooldownSeconds) || cooldownSeconds < 1 ||
+      cooldownSeconds > 86400)) fail('Cooldown must be between 1 and 86,400 seconds');
     ids.add(rule.id);
-    return { id: rule.id, name: rule.name.trim(), metric: rule.metric, direction, limit: rule.limit, holdSeconds };
+    return { id: rule.id, name: rule.name.trim(), metric: rule.metric, direction, limit: rule.limit, holdSeconds,
+      ...(baselineSeconds ? { baselineSeconds } : {}), ...(cooldownSeconds ? { cooldownSeconds } : {}) };
   });
+}
+
+// Keep at most one bucket per observed second. The running count and sum still include every
+// fresh reading. An empty second contributes nothing. Never use the current sample to predict itself.
+function reference(entry, at, value) {
+  const span = entry.rule.baselineSeconds;
+  const second = Math.floor(at / 1000);
+  const history = entry.history ??= { start: at, bins: [], head: 0, sum: 0, count: 0 };
+  const bins = history.bins;
+  while (history.head < bins.length && bins[history.head].second < second - span) {
+    const expired = bins[history.head++];
+    history.sum -= expired.sum;
+    history.count -= expired.count;
+  }
+  if (history.head > span) { bins.splice(0, history.head); history.head = 0; }
+  const average = at - history.start >= span * 1000 && history.count >= 2 ? history.sum / history.count : null;
+  if (bins.at(-1)?.second !== second) bins.push({ second, sum: 0, count: 0 });
+  const bin = bins[bins.length - 1];
+  bin.count++;
+  bin.sum += value;
+  history.sum += value;
+  history.count++;
+  return average;
 }
 
 class TelemetryThresholds {
@@ -57,6 +87,7 @@ class TelemetryThresholds {
     this.onResult = onResult;
     this.now = now;
     this.entries = new Map();
+    this.nextAlert = new Map();
   }
 
   start() {
@@ -100,15 +131,30 @@ class TelemetryThresholds {
       if (!Number.isFinite(reading) || !Number.isFinite(at) || at > now || now - at >= gap) {
         entry.state = 'unavailable';
         entry.since = null;
+        entry.history = entry.baseline = null;
         entry.value = null;
         continue;
       }
-      if (entry.lastAt >= at) continue;
-      if (at - entry.lastAt >= gap) entry.since = null;
+      if (entry.provider !== clock?.provider) {
+        entry.provider = clock?.provider;
+        entry.lastAt = entry.since = entry.history = entry.baseline = null;
+      }
+      if (entry.lastAt != null && entry.lastAt >= at) continue;
+      if (entry.lastAt != null && at - entry.lastAt >= gap) {
+        entry.since = entry.history = entry.baseline = null;
+      }
       const value = reading * metric.factor;
       entry.lastAt = at;
       entry.value = value;
-      const outside = rule.direction === 'above' ? value >= rule.limit : value <= rule.limit;
+      let limit = rule.limit;
+      if (rule.baselineSeconds) {
+        const average = reference(entry, at, value);
+        // Freeze the comparison during an excursion so a sustained spike cannot erase its own alert.
+        if (entry.since == null) entry.baseline = average;
+        if (entry.baseline == null) { entry.state = 'unavailable'; continue; }
+        limit = entry.baseline + (rule.direction === 'above' ? rule.limit : -rule.limit);
+      }
+      const outside = rule.direction === 'above' ? value >= limit : value <= limit;
       if (!outside) {
         entry.state = 'normal';
         entry.since = null;
@@ -117,17 +163,22 @@ class TelemetryThresholds {
         continue;
       }
       entry.since ??= at;
-      if (entry.active || at - entry.since >= rule.holdSeconds * 1_000) {
-        entry.state = 'active';
-        entry.active = true;
-        this.onResult(rule, true, `${metric.name} ${rule.direction === 'above' ? 'at or above' : 'at or below'} ${rule.limit} ${metric.unit}`);
-      } else entry.state = 'pending';
+      if (entry.active) { entry.state = 'active'; continue; }
+      if (at - entry.since < rule.holdSeconds * 1000 || at < (this.nextAlert.get(rule.metric) ?? 0)) {
+        entry.state = 'pending';
+        continue;
+      }
+      entry.state = 'active';
+      entry.active = true;
+      this.nextAlert.set(rule.metric, at + (rule.cooldownSeconds ?? 60) * 1000);
+      this.onResult(rule, true, `${metric.name} ${rule.direction === 'above' ? 'at or above' : 'at or below'} ${Number(limit.toFixed(2))} ${metric.unit}`);
     }
   }
 
   snapshot() {
     const error = this.error ?? (this.watchFailed ? 'Automatic threshold reload is unavailable.' : null);
-    return { error, rules: [...this.entries.values()].map(({ rule, state, value, lastAt }) => ({
+    return { error, rules: [...this.entries.values()].map(({ rule, state, value, lastAt, baseline }) => ({
+      ...(rule.baselineSeconds ? { baseline: baseline ?? null } : {}),
       ...rule, state, value, lastAt, metricName: METRICS[rule.metric].name, unit: METRICS[rule.metric].unit,
     })) };
   }

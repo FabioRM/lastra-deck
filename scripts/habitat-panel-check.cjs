@@ -10,12 +10,12 @@ const { pathToFileURL } = require('node:url');
 const { spawn } = require('node:child_process');
 const { findEdgeDisplay, describeDisplay } = require('../src/main/display');
 const root = path.resolve(__dirname, '..');
-const output = path.resolve(root, process.env.LASTRA_PANEL_OUTPUT || 'out/panel-light');
 const stage = process.argv[2];
+const output = path.resolve(root, process.env.LASTRA_PANEL_OUTPUT || (['load','follow'].includes(stage)?'out/panel-'+stage+'-'+Date.now():'out/panel-light'));
 const settingsFile = process.env.LASTRA_PANEL_SETTINGS;
 const profile = settingsFile ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')).settings : {};
-if(!['baseline','alien','terrarium','survey','gallery-base','gallery-new','startup','revisit','confirm','surface','effects','contacts','shadow-probe'].includes(stage)) {
-  throw new Error('Expected baseline, alien, terrarium, survey, gallery-base or gallery-new');
+if(!['baseline','alien','terrarium','survey','gallery-base','gallery-new','startup','revisit','confirm','surface','effects','contacts','shadow-probe','load','follow'].includes(stage)) {
+  throw new Error('Unknown panel measurement stage');
 }
 const folderUrl = dir => pathToFileURL(dir + path.sep).href;
 fs.mkdirSync(output, { recursive:true });
@@ -24,6 +24,17 @@ if(stage==='startup') app.commandLine.appendSwitch('disable-gpu-shader-disk-cach
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 function cases() {
+  if(stage==='follow') {
+    const [, , , id='terrarium', follow='sidewinder'] = process.argv;
+    const row = require('./habitat-load.cjs').loadCases().find(item=>item.id===id && !item.powerSaver);
+    if(!row || id==='aquarium' || !Object.hasOwn(row.stock,follow)) throw new Error('Choose a land habitat and a resident');
+    return [{ ...row, duration:60000, follow, variant:follow }];
+  }
+  if(stage==='load') {
+    const rows=require('./habitat-load.cjs').loadCases().filter(row=>!process.argv[3] || row.id===process.argv[3]);
+    if(!rows.length) throw new Error('Unknown habitat');
+    return rows;
+  }
   const rows = [];
   const add = (id, phase, quality, textures, lights, repeat) => rows.push({id,phase,quality,textures,lights,repeat});
   const textures = i => i % 2 ? [true,false] : [false,true];
@@ -104,6 +115,12 @@ async function prepare(base, row, stageName, profile) {
   const {normalizeAquarium,activeHabitat} = window.LastraAquariumSettings;
   const value = normalizeAquarium({ ...profile, environment:row.id, quality:row.quality });
   const settings = { ...value,...activeHabitat(value) };
+  if(stageName==='load' || stageName==='follow') {
+    Object.assign(settings,window.LastraAquariumSettings.habitatRenderSettings({
+      ...settings, seed:row.seed, stock:row.stock, smartAnimals:true, plantsOnly:false, turtleVisits:'resident',
+      shadows:'dynamic', ambientOcclusion:true,
+    },row.powerSaver));
+  }
   if(row.passage) {
     settings.stock={lanternOrb:5};
     settings.decorations=settings.decorations.map(item=>{
@@ -123,6 +140,7 @@ async function prepare(base, row, stageName, profile) {
   document.querySelector('output').textContent = [names[row.id],{day:'Giorno',night:'Notte',dusk:'Tramonto'}[row.phase],
     {eco:'Eco',balanced:'Bilanciata',high:'Alta'}[row.quality],'texture '+(row.textures?'ON':'OFF'),
     row.lights===null?'':row.lights+' luci mobili',row.id==='terrarium'?detail[row.variant]:'',
+    row.follow || (stageName==='load'?Object.values(settings.stock).reduce((a,b)=>a+b,0)+' animali · '+row.rate+' fps':''),
     row.passage?'Cinque sfere lanterna, guglia di basalto e geode ionico':'',
     ['baseline','gallery-base'].includes(stageName)?'Riferimento dfbe28d':'Copia di lavoro'].filter(Boolean).join(' · ');
   const aquatic = row.id==='aquarium';
@@ -175,13 +193,34 @@ async function checkControls(page, outputKey) {
   return {key:outputKey,levels,switching,beforeMiB,peakSwitchMiB};
 }
 
-async function sample(quality, duration=60000) {
+async function sample(quality, duration=60000, rate, follow) {
   const canvas = document.querySelector('canvas'), gl = canvas.getContext('webgl2');
   const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const frames=[], cpu=[], gpu=[], pending=[];
   let draws=0, previous, due=0, geometry;
   const start = performance.now(), cutoff = start+3000, end = cutoff+duration;
-  const period = 1000/(quality==='eco'?30:60);
+  const tracks = follow ? Array.from({length:window.panelSettings.stock[follow]},()=>({ pauses:[], missing:0 })) : [];
+  function observe(now, dt) {
+    tracks.forEach((track,index)=>{
+      const position = window.panelScene.locate(follow,index);
+      if(!position || position.u<0 || position.u>1 || position.v<0 || position.v>1) {
+        track.missing+=dt;
+        track.last=track.pause=null;
+        return;
+      }
+      const at=Math.round(now-cutoff);
+      const last=track.last;
+      if(last && Math.hypot((position.u-last.u)*2560,(position.v-last.v)*720)<dt*.004) {
+        if(!track.pause) {
+          track.pause={from:last.at,to:at,state:position.state,gesture:position.gesture};
+          track.pauses.push(track.pause);
+        }
+        track.pause.to=at;
+      } else track.pause=null;
+      track.last={...position,at};
+    });
+  }
+  const period = 1000/(rate ?? (quality==='eco'?30:60));
   await new Promise((resolve,reject) => {
     function tick(now) {
       try {
@@ -204,6 +243,7 @@ async function sample(quality, duration=60000) {
           const metrics=window.panelScene.draw(Math.min(.085,dt/1000),true);
           if(query) {gl.endQuery(timer.TIME_ELAPSED_EXT);pending.push(query);}
           if(measure) {frames.push(dt);cpu.push(metrics.simulationMs);geometry=metrics.geometry;}
+          if(follow && now>=cutoff) observe(now,dt);
           previous=now;due=Math.max(now-period*.50,due || now)+period;draws++;
         }
         if(now<end) requestAnimationFrame(tick); else resolve();
@@ -217,7 +257,11 @@ async function sample(quality, duration=60000) {
     values.sort((a,b)=>a-b);
     return +values[Math.ceil(values.length*p)-1].toFixed(2);
   }
+  const elapsed = frames.reduce((sum,ms)=>sum+ms,0);
   return {frames:frames.length,p50:percentile(frames,.50),p95:percentile(frames,.95),maxFrameMs:percentile(frames,1),
+    ...(follow ? { tracks:tracks.map(({pauses,missing})=>({pauses,missingMs:Math.round(missing)})) } : {}),
+    simulationMsPerSecond:elapsed?Math.round(cpu.reduce((sum,ms)=>sum+ms,0)*1000/elapsed):null,
+    gpuSamples:gpu.length, fps:elapsed?+(1000*frames.length/elapsed).toFixed(2):null,
     over50:frames.filter(ms=>ms>50).length,cpuP95:percentile(cpu,.95),gpuP95:percentile(gpu,.95),geometry};
 }
 
@@ -302,7 +346,7 @@ app.whenReady().then(async()=>{
       ...(row.variant && row.variant!=='full'?[row.variant]:[]),...(row.revision?[row.revision]:[])].join('-');
     if(!row.film && previous.includes(key)) continue;
     console.log(display,stage,key);
-    const watchdog=setTimeout(()=>{console.error('Timeout',stage,key);app.exit(1);},120000);
+    const watchdog=setTimeout(()=>{console.error('Timeout',stage,key);app.exit(1);},stage==='follow'?210000:120000);
     const memory=[];
     await win.loadFile(html);
     const start=Date.now();
@@ -462,10 +506,29 @@ app.whenReady().then(async()=>{
       await page.executeJavaScript('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))');
       fs.writeFileSync(path.join(output,stage+'-'+key+'.jpg'),(await page.capturePage()).toJPEG(88));
     }
-    const interval=setInterval(()=>memory.push(app.getAppMetrics().reduce((s,p)=>s+p.memory.workingSetSize/1024,0)),2000);
+    const cpuSamples=[];
+    const interval=setInterval(()=>{
+      const metrics=app.getAppMetrics();
+      memory.push(metrics.reduce((s,p)=>s+p.memory.workingSetSize/1024,0));
+      if(stage==='load') cpuSamples.push({at:performance.now(),
+        processes:new Map(metrics.map(p=>[p.pid,p.cpu.cumulativeCPUUsage]))});
+    },2000);
     let result;
-    try {result=await page.executeJavaScript('('+sample+')('+JSON.stringify(row.quality)+')');}
+    const sampleArgs = [JSON.stringify(row.quality)];
+    if(stage==='load' || stage==='follow') sampleArgs.push(row.duration,row.rate);
+    if(row.follow) sampleArgs.push(JSON.stringify(row.follow));
+    try {result=await page.executeJavaScript('('+sample+')('+sampleArgs.join(',')+')');}
     finally {clearInterval(interval);}
+    if(stage==='load') {
+      // Discard the first poll during warm-up. Count CPU seconds for the entire test app,
+      // including its GPU process, only if the set of processes remains comparable.
+      const first=cpuSamples[1], last=cpuSamples.at(-1);
+      result.cpuMsPerSecond=null;
+      if(first && last.at>first.at && first.processes.size===last.processes.size) {
+        const delta=[...last.processes].reduce((sum,[pid,seconds])=>sum+(seconds-first.processes.get(pid)),0);
+        if(Number.isFinite(delta) && delta>=0) result.cpuMsPerSecond=Math.round(1e6*delta/(last.at-first.at));
+      }
+    }
     if(errors.length || !result.frames) throw new Error(errors.join('\n') || 'No frames');
     if(!win.isVisible() || screen.getDisplayMatching(win.getBounds()).id!==panel.id) {
       throw new Error('Il campione non è rimasto sullo XENEON EDGE');

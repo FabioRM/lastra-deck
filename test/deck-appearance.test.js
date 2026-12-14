@@ -12,6 +12,38 @@ function tempSettings(t) {
   return path.join(directory, 'deck-appearance.json');
 }
 
+test('game saver follows fullscreen and listed executables with per-game exceptions and an independent manual override', t => {
+  const { coversDisplay, gamePowerActive, deckAppearance } = require('../src/main/game-power');
+  const display = { left: -2560, top: 110, right: 0, bottom: 1550 };
+  assert.equal(coversDisplay(display, display), true);
+  assert.equal(coversDisplay({ ...display, bottom: 1500 }, display), false);
+  assert.equal(coversDisplay({ ...display, left: -2568 }, display), false);
+  assert.equal(coversDisplay({ ...display, right: 1 }, display), true);
+  const file = tempSettings(t);
+  const appearance = new DeckAppearance(file);
+  const unused = () => assert.fail('Unexpected native check');
+  const foreground = { executable: 'Racer.exe', windowId: 7 };
+  assert.equal(gamePowerActive(appearance.current, foreground, unused), false);
+  appearance.set('gamePowerSaver', true);
+  appearance.set('gamePowerApps', 'RACER.exe, !player.exe, Game Two.exe');
+  const settings = new DeckAppearance(file).current;
+  assert.equal(gamePowerActive(settings, foreground, unused), true);
+  assert.equal(gamePowerActive(settings, { executable: 'game two.exe' }, unused), true);
+  assert.equal(gamePowerActive(settings, { executable: 'player.exe' }, unused), false);
+  assert.equal(gamePowerActive(settings, { ...foreground, shell: true }, unused), false);
+  assert.equal(gamePowerActive(settings, null, unused), false);
+  const other = { ...foreground, executable: 'unknown.exe' };
+  assert.equal(gamePowerActive(settings, other, id => id === 7), true);
+  assert.equal(gamePowerActive(settings, other, () => false), false);
+  assert.equal(deckAppearance(settings, true).powerSaver, true);
+  assert.equal(deckAppearance(settings, false).powerSaver, false);
+  assert.equal(deckAppearance({ ...settings, powerSaver: true }, false).powerSaver, true);
+  assert.equal(Object.hasOwn(deckAppearance(settings, true), 'gamePowerApps'), false);
+  for (const invalid of ['*', '*.exe', 'C:/Apps/racer.exe', 'bad.exe,', 'a.exe\nb.exe', 'a'.repeat(513) + '.exe']) {
+    assert.throws(() => appearance.set('gamePowerApps', invalid), /Invalid/);
+  }
+});
+
 test('Deck appearance starts with defaults and saves independent telemetry readouts', (t) => {
   const file = tempSettings(t);
   const settings = new DeckAppearance(file);
@@ -22,6 +54,8 @@ test('Deck appearance starts with defaults and saves independent telemetry reado
   settings.set('cpuReadout', 'gauge');
   settings.set('gpuReadout', 'gauge');
   settings.set('showClockSeconds', true);
+  assert.equal(settings.current.powerSaver, false);
+  settings.set('powerSaver', true);
 
   settings.set('theme', 'light');
   settings.set('highContrast', true);
@@ -31,7 +65,7 @@ test('Deck appearance starts with defaults and saves independent telemetry reado
   settings.set('screenDim', 55);
 
   const expected = { ...DEFAULT_APPEARANCE, showPercentSigns: false, cpuReadout: 'gauge', ramReadout: 'number', gpuReadout: 'gauge',
-    showClockSeconds: true, theme: 'light', accent: '', highContrast: true, textScale: 125, largeKeys: true, idleScreenSeconds: 180, screenDim: 55 };
+    showClockSeconds: true, powerSaver: true, theme: 'light', accent: '', highContrast: true, textScale: 125, largeKeys: true, idleScreenSeconds: 180, screenDim: 55 };
   assert.deepEqual(new DeckAppearance(file).current, expected);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {
     version: 1, ...expected,

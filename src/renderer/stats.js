@@ -35,6 +35,82 @@
   const cards = new Map();
   const buttons = new Map();
   const numberFormat = (maximumFractionDigits = 1) => new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits });
+  const sessionButton = document.getElementById('stats-session-open');
+  const sessionDialog = document.getElementById('stats-session');
+  const energy = document.getElementById('stats-energy');
+  const tariff = energy.querySelector('input');
+  function showEnergy() {
+    energy.hidden = !snapshot?.historyOptions?.length;
+    if (energy.hidden || !energy.open || !sessionDialog.open) return;
+    const rows = snapshot.energy ?? [];
+    const price = tariff.valueAsNumber;
+    const format = numberFormat(5);
+    text(energy.querySelector('[data-energy-period]'),rows.length ?
+      t('Complete minutes through') + ' ' + new Date(rows[0].end).toLocaleTimeString(document.documentElement.lang) :
+      t('Waiting for measured input power or both CPU and GPU power.'));
+    energy.querySelector('[data-energy-results]').replaceChildren(...rows.map(row => {
+      const label = row.scope === 'pc' ? 'Whole PC (PSU input)' : 'CPU package + GPU';
+      const range = snapshot.historyOptions.find(option => option.ms === row.range);
+      const values = [t(range.label), t(label), format.format(row.kWh) + ' kWh'];
+      if (Number.isFinite(price) && tariff.validity.valid) values.push(t('Cost') + ' ' + format.format(row.kWh * price));
+      if (row.covered < row.range) values.push(t('Missing') + ' ' + Math.ceil((row.range-row.covered)/1000) + ' s');
+      return element('p','',values.join(' · '));
+    }));
+  }
+  energy.addEventListener('toggle',showEnergy);
+  tariff.addEventListener('input',showEnergy);
+  const sessionNames = { cpu: 'CPU load', gpu: 'GPU load', ram: 'RAM use', cpuTemp: 'CPU temperature',
+    gpuTemp: 'GPU temperature', cpuPower: 'CPU package power', gpuPower: 'GPU measured power', fps: 'Present rate',
+    fpsMin: 'Slowest frame rate', fpsLow: '1% low frame rate', frameMs: 'Mean frame time',
+    frame95: '95th percentile frame time', frame99: '99th percentile frame time' };
+  let busy = false, clearing = false, recording;
+  function showRecording(data) {
+    if (!api.statsRecording || !data || busy) return;
+    recording = data;
+    sessionButton.hidden = false;
+    sessionButton.dataset.recording = String(data.active);
+    text(sessionButton, data.active ? '● ' + t('Session') : t('Session'));
+    if (!sessionDialog.open) return;
+    showEnergy();
+    text(sessionDialog.querySelector('[data-session-summary]'), data.active || data.count
+      ? [t(data.active ? 'Recording' : 'Stopped'), data.seconds + ' s', data.count + ' ' + t('Samples')].join(' · ')
+      : t('Record up to one hour. Leaving Stats stops the session.'));
+    for (const button of sessionDialog.querySelectorAll('[data-session-action]')) {
+      const action = button.dataset.sessionAction;
+      button.hidden = action === 'start' ? data.active || data.count > 0 : action === 'stop' ? !data.active : data.active || !data.count;
+      if (action === 'clear') text(button, t(clearing ? 'Confirm clear' : 'Clear session'));
+    }
+    sessionDialog.querySelector('tbody').replaceChildren(...data.ranges.map(range => {
+      const row = element('tr');
+      row.append(element('th', '', t(sessionNames[range.id]) + ' (' + range.unit + ')'));
+      for (const key of ['min', 'mean', 'max', 'count']) row.append(element('td', '', formatter.format(range[key])));
+      return row;
+    }));
+  }
+  sessionButton.addEventListener('click', () => {
+    if (!recording || document.querySelector('dialog[open]')) return;
+    clearing = false;
+    text(sessionDialog.querySelector('[data-session-note]'), '');
+    sessionDialog.showModal();
+    showRecording(recording);
+  });
+  sessionDialog.querySelector('[data-session-close]').addEventListener('click', () => sessionDialog.close());
+  sessionDialog.addEventListener('click', async event => {
+    const action = event.target.dataset.sessionAction;
+    if (!action || busy) return;
+    if (action === 'clear' && !clearing) { clearing = true; showRecording(recording); return; }
+    clearing = false;
+    const note = sessionDialog.querySelector('[data-session-note]');
+    text(note, '');
+    busy = true;
+    try {
+      const result = await api.statsRecording(action);
+      if (!result?.ok) throw new Error();
+      if (result.recording) recording = result.recording;
+      if (action === 'export' && !result.canceled) text(note, t('CSV saved'));
+    } catch { text(note, t('Could not update the diagnostic session.')); }
+    finally { busy = false; showRecording(recording); }
+  });
   let formatter = numberFormat();
   let voltageFormatter = numberFormat(3);
   const formatValue = ({ value, unit }) => (unit === 'V' ? voltageFormatter : formatter).format(value);
@@ -297,6 +373,7 @@
       return;
     }
     updateNavigation(snapshot.groups);
+    showRecording(snapshot.recording);
     renderHistory(snapshot.historyOptions ?? []);
     viewOptions.hidden = false;
     const layout = layoutOverride ?? preferences.layout ?? 'cards';
@@ -387,7 +464,10 @@
     feed.setVisible(next);
     timeline?.setVisible(next);
     processes?.setVisible(next);
-    if (!next) void api.stopStats().catch(() => {});
+    if (!next) {
+      if (sessionDialog.open) sessionDialog.close();
+      void api.stopStats().catch(() => {});
+    }
   }
 
   function setOpen(open) {

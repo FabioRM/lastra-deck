@@ -1,13 +1,19 @@
 // The same pigment and surface response are used for residents and their Settings portraits.
 //
 // Every vertex carries its tissue, up to two marking layers with their own colours, and a finish.
-// Marks are drawn on the animal's resting pose, so they follow the bending of the body and tail.
+// Marks are drawn on the animal's resting pose, so they follow the bending of the body and tail. On legs,
+// tails, antennae and perching feet the pattern runs along the part's own axis, measured from its joint,
+// so bands and rings wrap round a curled tail or a leg at every point instead of slicing it lengthwise.
 // A layer's pattern number also carries its scale: pattern * 3 + (0 fine, 1 medium, 2 coarse).
 export const skinPatterns = ['plain', 'bands', 'stripes', 'chevrons', 'spots', 'flecks', 'rosettes', 'mask',
   'rings', 'reticulate', 'marbled', 'blotches', 'speckles', 'ocelli', 'saddles', 'dorsal', 'lateral', 'bars',
-  'veins', 'radial', 'vermiculate', 'zigzag', 'belt', 'solid'];
+  'veins', 'radial', 'vermiculate', 'zigzag', 'belt', 'solid', 'flanks', 'flankBars', 'shellBands'];
 export const tissue = { scale: 1, bare: 2, feather: 3, fur: 4, cuticle: 5, shell: 6, eye: 7, horn: 8, alien: 9 };
 export const finishes = { none: 0, iridescent: 1, wet: 2, waxy: 3, velvet: 4, metallic: 5, glassy: 6, pearly: 7 };
+// Mark layers drawn at each quality. A fragment costs the tissue detail plus one pattern per layer, never
+// more than two; Eco keeps only the first layer, the one that identifies the species (it also stays with
+// textures off), and skips the finer second one.
+export const MARK_LAYERS = Object.freeze({ eco: 1, balanced: 2, high: 2 });
 export const patternCode = (name, scale = 1) => {
   const index = Math.max(0, skinPatterns.indexOf(name));
   return index ? index * 3 + Math.max(0, Math.min(2, scale)) : 0;
@@ -67,6 +73,19 @@ const PATTERNS = /* glsl */`
       if(pattern<20.5) return 1.-smoothstep(.04,.13,abs(coatNoise(q*7.*scale)-.5));                    // vermiculate
       if(pattern<21.5) return smoothstep(.3,.7,sin(p.x*26.*scale+abs(sin(p.z*30.*scale))*2.2+warp));  // zigzag
       if(pattern<22.5) return smoothstep(-.06,0.,p.x+.12)*(1.-smoothstep(0.,.06,p.x-.08));            // belt
+      if(pattern>25.5) {
+        // Five bands following the last whorl, ending at the white lip.
+        float angle=atan(p.y-.324,p.x+.12001);
+        float z=p.z/.077-angle/6.2831853;
+        return (1.-smoothstep(.12,.25,abs(z-clamp(floor(z+.5),-2.,2.))));
+      }
+      if(pattern>23.5) {                                                                               // flanks
+        // The sides between back and belly, crossed by upright bars, as on a red-eyed tree frog: the
+        // flanks layer leaves the bars open and the flank bars layer paints them.
+        float side=smoothstep(.02,.06,abs(p.z)-.85*max(0.,p.y-.13))*smoothstep(.03,.07,p.y);
+        float bar=smoothstep(.55,.8,sin(p.x*30.*scale+warp*1.5));
+        return pattern<24.5 ? side*(1.-bar) : side*bar;
+      }
       return 1.;                                                                                        // solid
     }`;
 
@@ -75,11 +94,19 @@ export function shadeAnimalSurface(shader, textured = { value: 1 }) {
   shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
     attribute vec4 habitatSurface;
     attribute vec3 habitatPigment;
+    #ifndef HABITAT_VARIANT
+    attribute vec4 habitatJoint;
+    #endif
     varying vec3 coatPoint, coatPigment, coatPigmentB;
     varying vec4 coatSurface;
     varying float coatTint;`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
     coatPoint = position;
+    // Along a leg, a tail, an antenna or a perching foot: distance from its joint, continuing from the
+    // joint's place on the body. The serpent body, wings, fins and the snail's foot keep the body's axis.
+    float coatJoint = habitatJoint.x;
+    if (coatJoint == 1. || coatJoint == 3. || coatJoint == 5. || coatJoint == 7. || coatJoint == 9.)
+      coatPoint.x = habitatJoint.y - length(position - habitatJoint.yzw);
     coatPigment = floor(habitatPigment/256.)/255.;
     coatPigmentB = mod(habitatPigment,256.)/255.;
     coatSurface = habitatSurface;
@@ -87,8 +114,13 @@ export function shadeAnimalSurface(shader, textured = { value: 1 }) {
     #ifdef HABITAT_VARIANT
       // Individuals differ a little: the markings sit a little differently and the tint varies.
       // The resting-gesture attribute carries the variant in its last channel: tint byte · 256 + shift byte.
+      #ifdef ALIEN_CARRIAGE
+      float variantTint = mod(floor(habitatIdle.w/64.),64.)/63.*.12-.06;
+      float variantShift = mod(habitatIdle.w,64.)/63.*2.-1.;
+      #else
       float variantTint = floor(habitatIdle.w/256.)/255.*.12-.06;
       float variantShift = mod(habitatIdle.w,256.)/255.*2.-1.;
+      #endif
       coatPoint.xz += variantShift*vec2(.071,.043);
       coatTint = variantTint;
     #endif`);
@@ -117,9 +149,17 @@ export function shadeAnimalSurface(shader, textured = { value: 1 }) {
       // The first layer identifies the species and stays with textures off; the second is finer detail.
       float fade=1.-smoothstep(.016,.09,pixel);
       float marks=coatMark(coatSurface.y,coatPoint)*fade;
+      // On the small panel the five bands can be narrower than a pixel.
+      // Resolve the outer bands together around the visible whorl at that scale.
+      if(abs(coatSurface.y-${patternCode('shellBands').toFixed(1)})<.5) {
+        float edge=abs(abs(coatPoint.z)-.163);
+        marks+=(1.-fade)*.96*(1.-smoothstep(.022,.052,edge));
+      }
       diffuseColor.rgb=mix(diffuseColor.rgb,coatPigment,marks*.86);
+      #ifndef HABITAT_SINGLE_MARK
       float second=coatMark(coatSurface.z,coatPoint+vec3(.31,.17,.23))*fade*(.35+.65*habitatTextured);
       diffuseColor.rgb=mix(diffuseColor.rgb,coatPigmentB,second*.84);
+      #endif
       float finish=coatSurface.w;
       float facing=abs(dot(normalize(vNormal),normalize(vViewPosition)));
       if(finish>.5 && finish<1.5) {

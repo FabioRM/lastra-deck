@@ -64,8 +64,9 @@ test('terrarium residents keep out of the rocks and out of one another', async (
   assert.ok(merged / samples < .07, `merged with another resident ${(100 * merged / samples).toFixed(2)} % of the time`);
 });
 
-// The terrarium and the alien planet have a deep floor: residents spread over it and never leave it.
-test('terrarium and alien residents use their deeper floor and stay on it', async (t) => {
+// The ground bends up into the back wall: residents spread up the curve, never past the limit at their x
+// (where the curve has steepened to about 40 degrees, or 53 for climbers and fliers).
+test('residents walk up the curve of the back wall and stay in front of its steep part', async (t) => {
   const THREE = await import('../node_modules/three/build/three.module.js');
   const { aquariumResources, seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
   const { makeHabitatScenery } = await import('../src/renderer/habitat-scenery.mjs');
@@ -82,7 +83,6 @@ test('terrarium and alien residents use their deeper floor and stay on it', asyn
     const fauna = makeHabitatFauna({ scene, resources, habitat, stock: settings.stock, species: SPECIES[habitat],
       width: visibleWidth(0), floorAt: scenery.floorAt, visibleWidth, decorations: scenery.nodes,
       staticObstacles: scenery.staticObstacles, smart: () => true, random: seededRandom(settings.seed ^ 82717), quality: 'eco' });
-    const back = habitatBack(habitat);
     let deep = 0, samples = 0;
     for (let i = 1; i <= 30 * 30; i++) {
       fauna.update(i / 30, 1 / 30, .68, .3);
@@ -90,17 +90,17 @@ test('terrarium and alien residents use their deeper floor and stay on it', asyn
       for (const a of fauna.actors) {
         if (!a.visible) continue;
         samples++;
-        assert.ok(a.z >= back - .05 && a.z <= 6.85, `${habitat} ${a.info.id} at z ${a.z.toFixed(2)}`);
+        assert.ok(a.z >= habitatBack(habitat, a.x, true) - .05 && a.z <= 6.85, `${habitat} ${a.info.id} at z ${a.z.toFixed(2)}`);
         if (a.z < -11) deep++;
       }
     }
-    if (back < -10) assert.ok(deep / samples > .07, `${habitat}: ${(100 * deep / samples).toFixed(1)} % behind z -11`);
-    else assert.equal(back, -10);
+    // The terrarium and the alien planet start deep; in the vivarium they walk up to the curve.
+    assert.ok(deep / samples > (habitat === 'vivarium' ? .005 : .07), `${habitat}: ${(100 * deep / samples).toFixed(1)} % behind z -11`);
   }
 });
 
 // Land animals stay out of the water: walkers keep to the dry bank of the paludarium, crabs to the wet
-// margin and herons to the shallows, and nobody but the tapir walks into a water dish, spring or wallow.
+// margin and herons to the shallows. Bathing birds fly in and out above the dish's water surface.
 test('land animals keep out of the water in the paludarium and out of water dishes', async (t) => {
   const THREE = await import('../node_modules/three/build/three.module.js');
   const { aquariumResources, seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
@@ -126,7 +126,8 @@ test('land animals keep out of the water in the paludarium and out of water dish
     const box = new THREE.Box3(), size = new THREE.Vector3(), centre = new THREE.Vector3();
     const dishes = scenery.nodes.filter((node) => node.name === 'clayBowl').map((node) => {
       box.setFromObject(node); box.getSize(size); box.getCenter(centre);
-      return { x: centre.x, z: centre.z, r: Math.min(size.x, size.z) * .3 };
+      return { x: centre.x, z: centre.z, r: Math.min(size.x, size.z) * .3,
+        surface: node.localToWorld(new THREE.Vector3(0, .255, 0)).y };
     });
     assert.equal(dishes.length, decorations.length);
     let samples = 0, wet = 0, deep = 0, inDish = 0;
@@ -143,7 +144,12 @@ test('land animals keep out of the water in the paludarium and out of water dish
         if (habitat === 'paludarium' && a.surfaceSwimmer && depth > .3) assert.ok(a.base + a.maxY > HABITAT_WATER_LEVEL, `${a.info.id} walks the bottom`);
         if (habitat === 'paludarium' && a.info.movement !== 'wade' && !a.amphibious && !a.surfaceSwimmer && !(a.hops && a.jumpPhase < 1) && depth > .02) wet++;
         if (habitat === 'paludarium' && a.wadeDepth !== undefined && depth > a.wadeDepth + .05) deep++;
-        if (dishes.some((dish) => Math.hypot(a.x - dish.x, a.z - dish.z) < dish.r)) inDish++;
+        for (const dish of dishes) {
+          if (Math.hypot(a.x - dish.x, a.z - dish.z) >= dish.r) continue;
+          if (a.info.group === 'birds' && a.buzz) {
+            assert.ok(a.base + a.sole >= dish.surface - .001, `${a.info.id} below the water during a bath`);
+          } else inDish++;
+        }
       }
     }
     assert.ok(samples > 0, habitat);

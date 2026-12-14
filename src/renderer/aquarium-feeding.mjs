@@ -8,7 +8,7 @@ const TYPES = {
   wafers: { speed: 1.54, size: .132, spread: .57, colours: ['#a4994b', '#b78a4c', '#cdad6b'] },
 };
 
-export function createFoodSimulation({ random, floor, flow = .55, obstacles }) {
+export function createFoodSimulation({ random, floor, flow = .55, obstacles, surface }) {
   const particles = [];
   const next=new THREE.Vector3();
   let sequence = 0;
@@ -58,7 +58,9 @@ export function createFoodSimulation({ random, floor, flow = .55, obstacles }) {
           piece.x=next.x; piece.z=next.z;
         }
         piece.bed=floor(piece.x,piece.z);
-        const fall=delta*piece.speed*(piece.age<piece.delay ? .13 : 1);
+        // Dry flakes fall through air, float until soaked, then sink with the current.
+        const floating=surface!==undefined && piece.type==='flakes' && piece.age<2+piece.delay;
+        const fall=floating ? Math.min(delta*2.5,Math.max(0,piece.y-surface)) : delta*piece.speed*(piece.age<piece.delay ? .13 : 1);
         next.set(piece.x,Math.max(piece.bed+radius,piece.y-fall),piece.z);
         const hit=obstacles?.clearance(piece,next,radius,radius) ?? Infinity;
         piece.onObstacle=Number.isFinite(hit);

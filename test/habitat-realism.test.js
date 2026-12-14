@@ -16,7 +16,8 @@ test('rain and misting default to occasional showers and keep a valid choice acr
 
 test('showers ease in and out without jumps, frequent ones fall more often and none fall when rain is off', async () => {
   const { showerLevel, SHOWER_PLANS, RAIN_HABITATS } = await import('../src/renderer/habitat-rain.mjs');
-  assert.deepEqual(Object.keys(RAIN_HABITATS).sort(), ['paludarium', 'rainforest', 'vivarium']);
+  assert.deepEqual(Object.keys(RAIN_HABITATS).sort(), ['alien', 'paludarium', 'rainforest', 'vivarium']);
+  assert.equal(RAIN_HABITATS.alien.kind, 'dust');
   assert.equal(RAIN_HABITATS.vivarium.kind, 'mist');
   const sample = (mode) => Array.from({ length: 20 * 900 }, (_, index) => showerLevel(index / 20, mode));
   const occasional = sample('occasional');

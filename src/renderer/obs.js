@@ -74,7 +74,7 @@
     const isPreview = Boolean(state.studio && state.preview);
     const scene = isPreview ? state.preview : state.program;
     const bus = isPreview ? 'Preview' : 'Program';
-    const key = enabled && !document.hidden ? JSON.stringify([state.generation, bus, scene]) : null;
+    const key = enabled && !document.hidden && !window.LastraDeckViews.paused ? JSON.stringify([state.generation, bus, scene]) : null;
     if (previewKey === key) return;
     previewKey = key;
     const epoch = ++previewEpoch;
@@ -167,13 +167,14 @@
     timersToggle.setAttribute('aria-expanded', String(timersOpen));
     timersLabel.textContent = timersOpen ? 'OBS controls' : 'Timers';
     timersToggle.disabled = Boolean(confirmation);
-    syncProduction(!production.hidden && !document.hidden, state);
+    const showing = !document.hidden && !window.LastraDeckViews.paused;
+    syncProduction(!production.hidden && showing, state);
     modes.hidden = !modesOpen || panel.hidden;
     modesToggle.setAttribute('aria-expanded', String(modesOpen));
     modesToggle.textContent = modesOpen ? 'OBS controls' : window.LastraI18n.t('Modes');
     modesToggle.disabled = Boolean(confirmation);
     syncModes?.(!modes.hidden && !document.hidden, state);
-    if (panel.hidden) return;
+    if (panel.hidden || !showing) return;
 
     const connected = state.status === 'connected';
     byId('obs-content').hidden = !connected || timersOpen || modesOpen;
@@ -333,6 +334,7 @@
     syncPreview();
   });
   document.addEventListener('visibilitychange', render);
+  document.addEventListener('lastra:panel-pause', render);
   byId('obs-transition').addEventListener('click', () =>
     ask('Take “' + state.preview + '” to program?', { type: 'transition', preview: state.preview }));
   byId('obs-confirm-cancel').addEventListener('click', () => {

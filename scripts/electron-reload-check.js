@@ -1,6 +1,8 @@
 'use strict';
 
 const {app,BrowserWindow,powerMonitor} = require('electron');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -50,6 +52,14 @@ async function checkFocusAndHabitats(deck) {
   assert.equal(await evaluate("document.querySelectorAll('#tools-timers li:not([hidden])').length"), 2);
   await evaluate(`${timerPager}.lastElementChild.click()`);
   assert.equal(await evaluate("document.querySelectorAll('#tools-timers li:not([hidden])').length"), 1);
+  await section('tools-habitats');
+  const timerReading = "document.querySelector('#tools-timers .widget-timer-time').textContent";
+  const pausedReading = await evaluate(timerReading);
+  await wait(1200);
+  assert.equal(await evaluate(timerReading), pausedReading);
+  await section('tools-time');
+  await until(`${timerReading} && ${timerReading} !== ${JSON.stringify(pausedReading)}`);
+  await until("document.getElementById('tools-pomodoro-primary').disabled === false");
   await click('tools-pomodoro-primary');
   await until(focus);
   assert.equal(await evaluate("document.querySelectorAll('#pomodoro-break button').length"), 5);
@@ -175,7 +185,7 @@ async function checkTextureEditor(editor) {
   console.log('Aquarium textures, shared gamma, habitat drafts, generated scenery, manual edits, save and discard verified.');
 }
 
-async function checkEditorLayout(editor) {
+async function checkEditorLayout(editor, deck) {
   const evaluate = source => editor.webContents.executeJavaScript(source);
   const initialSize = editor.getContentSize();
   for (const width of [820, 1024, 1440]) {
@@ -223,6 +233,26 @@ async function checkEditorLayout(editor) {
   await evaluate("document.querySelector('[data-desktop-tab=settings]').click(); document.querySelector('[data-settings-section=appearance-settings]').click()");
   await evaluate("document.getElementById('clock-settings-heading').dispatchEvent(new Event('settings:reveal',{bubbles:true}))");
   assert.equal(await evaluate("document.getElementById('clock-settings-heading').checkVisibility()"), true);
+  const saver = "document.querySelector('#appearance-controls input[name=powerSaver]')";
+  assert.equal(await evaluate(saver + '.checked'), false);
+  const deckEval = source => deck.webContents.executeJavaScript(source);
+  const sky = "document.getElementById('feeds-weather').hasAttribute('data-motion')";
+  await deckEval('LastraFeeds.setOpen(true)');
+  assert.equal(await deckEval(sky), true);
+  for (const enabled of [true, false]) {
+    await evaluate(saver + '.click()');
+    const deadline = Date.now() + 3000;
+    while (await evaluate("document.getElementById('appearance-controls').inert")) {
+      if (Date.now() > deadline) throw new Error('Power saver change timed out');
+      await wait(25);
+    }
+    assert.equal(await evaluate("lastraEditor.getAppearance().then(value => value.powerSaver)"), enabled);
+    deck.webContents.send('deck:window-visibility', false);
+    assert.equal(await deckEval(sky), !enabled);
+    deck.webContents.send('deck:window-visibility', true);
+    assert.equal(await deckEval(sky), true);
+  }
+  await deckEval('LastraFeeds.setOpen(false)');
   editor.setContentSize(...initialSize);
   await evaluate("document.querySelector('[data-desktop-tab=profile]').click()");
   console.log('Profile navigation, settings sections and About verified at 820, 1024 and 1440 px.');
@@ -241,13 +271,16 @@ async function check() {
   const field = "document.querySelector('#profile-fields input[type=text]')";
   await checkFocusAndHabitats(deck);
   await checkTextureEditor(editor);
-  await checkEditorLayout(editor);
+  await checkEditorLayout(editor, deck);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory,'watchlist.json'),'utf8')), watchlist);
   await editor.webContents.executeJavaScript(`{const input=${field}; input.value='Unsaved draft'; input.dispatchEvent(new Event('input',{bubbles:true}));}`);
   assert.equal(await editor.webContents.executeJavaScript("document.querySelector('#save-state').dataset.state"),'dirty');
   const loaded = new Promise(resolve=>deck.webContents.once('did-finish-load',resolve));
-  app.emit('second-instance',{},['lastra','--reload']);
-  await loaded;
+  // Exercise the real lock handoff. Keep the primary's event loop free to handle the request.
+  const reload = promisify(execFile)(process.execPath, ['.', '--reload', '--user-data-dir=' + directory],
+    { cwd: path.resolve(__dirname, '..'), timeout: 15_000, windowsHide: true });
+  const [, result] = await Promise.all([loaded, reload]);
+  assert.doesNotMatch(result.stderr, /GPU Cache Creation failed|Unable to create cache/i);
   assert.equal(await editor.webContents.executeJavaScript(field+'.value'),'Unsaved draft');
   assert.equal(await editor.webContents.executeJavaScript("document.querySelector('#save-state').dataset.state"),'dirty');
   assert.equal(JSON.parse(fs.readFileSync(path.join(directory,'layout.json'),'utf8')).name,'Layout');

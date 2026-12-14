@@ -50,7 +50,10 @@
           value: 'cpu',
           choices: { cpu: 'CPU load', ram: 'RAM usage', gpu: 'GPU load', cpuTemp: 'CPU temperature', gpuTemp: 'GPU temperature' },
         },
-        shape: { label: 'Display', value: 'stat', choices: { stat: 'Stat', gauge: 'Gauge', graph: 'Graph' } },
+        shape: { label: 'Display', value: 'stat', choices: {
+          stat: 'Stat', gauge: 'Gauge', graph: 'Graph', mean30: 'Average · 30 s', peak30: 'Peak · 30 s',
+          low30: 'Minimum · 30 s', change30: 'Mean change · 30 s vs previous 30 s',
+        } },
       },
     },
     'audio-fader': {

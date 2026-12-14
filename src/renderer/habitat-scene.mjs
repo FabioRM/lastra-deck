@@ -9,7 +9,7 @@ import { sceneSurfaceTextures } from './habitat-surface-tiles.mjs';
 import { loadHabitatTextures } from './habitat-textures.mjs';
 import { loadBoulderGeometry } from './aquarium-textures.mjs';
 import { habitatTextureSwitch } from './habitat-texture-switch.mjs';
-import { movingHabitatLights } from './habitat-local-light.mjs';
+import { habitatLightResponse, movingHabitatLights } from './habitat-local-light.mjs';
 import { habitatShadows } from './habitat-shadows.mjs';
 import { habitatSkylight } from './habitat-skylight.mjs';
 import { makeHabitatRain, showerLevel } from './habitat-rain.mjs';
@@ -77,6 +77,7 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
     // Realistic light: glowing animals and plants light more of what is around them, and nothing else glows.
     const realistic = settings.lightStyle === 'realistic', lampPower = realistic ? 1.9 : 1;
     const lightEmitters=movingHabitatLights(scene,fauna.emitters,movingLightCount+(realistic?1:0),{receivers:fauna.receivers});
+    const respondToLight=habitatLightResponse(fauna.actors);
     const colonyLights=movingHabitatLights(scene,scenery.glowSources,(settings.quality==='high'?2:1)+(realistic?1:0),{stationary:true,receivers:fauna.receivers});
     const setNeon = (style) => {
       scenery.setLightStyle?.(style);
@@ -119,7 +120,7 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
       surfaceTextures(maps);
       if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
     });
-    let glow = 0, day = 1, elapsed = 0, rainLevel = 0;
+    let glow = 0, day = 1, elapsed = 0, rainLevel = 0, lightLevel=0;
     const rain = makeHabitatRain(scene, resources, { habitat: settings.environment, quality: settings.quality, visibleWidth,
       channelZ: habitatChannelZ, waterLevel: HABITAT_WATER_LEVEL, random: seededRandom(settings.seed ^ 40961) });
     const calmFog = scene.fog?.density;
@@ -128,12 +129,17 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
       ratio, ...placement, dispose,
       // Where the first visible animal of a species is on the screen, from 0 to 1 across and down, for
       // studying it frame by frame (scripts/capture-habitat.js). null if none is in view.
-      locate(id) {
-        const actor = fauna.actors?.find((a) => a.visible && a.info.id === id && a.renderPosition);
+      // Where the first animal of a species is, or the nth.
+      locate(id, nth = 0) {
+        const actor = fauna.actors?.filter((a) => a.visible && a.info.id === id && a.renderPosition)[nth];
         if (!actor) return null;
-        const point = actor.renderPosition.clone().project(camera);
+        // The middle of the body rather than the ground under it, so a tall strider stays in the frame.
+        const point = actor.renderPosition.clone();
+        point.y += ((actor.minY ?? 0) + (actor.maxY ?? 0)) / 2;
+        point.project(camera);
         return { u: (point.x + 1) / 2, v: (1 - point.y) / 2, x: actor.x, z: actor.z,
-          state: fauna.stateOf?.(actor) ?? null, gesture: actor.gesture?.name ?? null };
+          state: fauna.stateOf?.(actor) ?? null, gesture: actor.gesture?.name ?? null, stem: actor.stemClimb?.stage ?? null,
+          log: actor.logClimb?.stage ?? null };
       },
       // A touch on the ground at a point of the habitat, as a tap there would give.
       touchGround(x, z) { return fauna.attract(x, z); },
@@ -159,6 +165,7 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
         day = phase.day;
         const night = 1 - THREE.MathUtils.smoothstep(day + phase.twilight * .49, .09, .69);
         const brightness = THREE.MathUtils.lerp(appearance.brightness, lighting.nightBrightness, night) / 100;
+        lightLevel=(.3+.7*day)*brightness;
         glow = lighting.nightBioluminescence ? night * lighting.glowIntensity / 100 : 0;
         // Vivid glow darkens and tints the night so the glow stands out; realistic nights are darker and moonlit.
         const adaptation = Math.min(1, glow) * (realistic ? .45 : 1);
@@ -211,7 +218,7 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
       },
       isFeeding: fauna.isAttracted,
       draw(delta, measuring = false) {
-        if (!resize()) return;
+        if (!resize(appearance.powerSaver)) return;
         const started = measuring ? performance.now() : 0;
         elapsed += delta;
         scenery.update(elapsed);
@@ -221,15 +228,18 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
           rainLevel += (target - rainLevel) * Math.min(1, Math.max(0, delta) * 1.5);
           rain.update(elapsed, delta, rainLevel, day);
           rain.resize(canvas.height * 2.4);
-          scenery.setRain(rainLevel);
-          fauna.setWeather(rainLevel);
-          if (scene.fog && calmFog) scene.fog.density = calmFog * (1 + (rain.mist ? .35 : .6) * rainLevel);
+          // Rain and mist wet the surfaces; the alien dust only veils the light, and its meteors flash at night.
+          const { veil, wet, flash } = rain.effect(rainLevel, day);
+          scenery.setRain(veil, wet);
+          fauna.setWeather(veil);
+          fauna.meteor?.(flash);
+          if (scene.fog && calmFog) scene.fog.density = calmFog * (1 + (rain.dust ? 1.4 : rain.mist ? .35 : .6) * veil);
           if (sun.userData.clear !== undefined) {
-            sun.intensity = sun.userData.clear * (1 - .5 * rainLevel);
-            sky.intensity = sky.userData.clear * (1 - .14 * rainLevel);
-            rim.intensity = rim.userData.clear * (1 - .3 * rainLevel);
+            sun.intensity = sun.userData.clear * (1 - .5 * veil);
+            sky.intensity = sky.userData.clear * (1 - .14 * veil) + .9 * flash;
+            rim.intensity = rim.userData.clear * (1 - .3 * veil);
           }
-          sun.shadow.intensity = 1 - .5 * rainLevel;
+          sun.shadow.intensity = 1 - .5 * veil;
         }
         fauna.setPixelScale?.(canvas.height * 2.4);
         fauna.update(elapsed, delta, day, glow);
@@ -247,7 +257,8 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
           }
         }
         drawFood?.();
-        lightEmitters(delta,glow*lampPower);
+        const lamps=lightEmitters(delta,glow*lampPower);
+        respondToLight(elapsed,lightLevel,1-day,lamps);
         colonyLights(delta,glow*lampPower);
         // A still camera for studying one subject frame by frame (scripts/capture-habitat.js).
         if (!editable && !stillCamera) {

@@ -235,7 +235,11 @@ export function makeWaterParticles(scene, resources, uniforms, random, settings,
   const geometry = resources.keep(new THREE.BufferGeometry());
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(coordinates, 3));
   geometry.setAttribute('particle',new THREE.Float32BufferAttribute(traits,4));
-  const state = { ...uniforms, viewportScale: { value: 1 } };
+  // The swimmers nearest the bubble columns, as centre and radius, and the half length of each body
+  // along its spine beyond that radius: the bubbles part round the whole fish, head to tail.
+  const bodies = Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 0, 0));
+  const spines = Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 0, 0));
+  const state = { ...uniforms, viewportScale: { value: 1 }, tankBodies: { value: bodies }, tankSpines: { value: spines } };
   const material = resources.keep(new THREE.ShaderMaterial({
     uniforms: state, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */`
@@ -245,6 +249,8 @@ export function makeWaterParticles(scene, resources, uniforms, random, settings,
       uniform vec4 tankDisturbance;
       uniform float surfaceHeight;
       uniform float viewportScale;
+      uniform vec4 tankBodies[12];
+      uniform vec4 tankSpines[12];
       attribute vec4 particle;
       varying vec3 vParticle;
       varying vec2 plankton;
@@ -259,6 +265,23 @@ export function makeWaterParticles(scene, resources, uniforms, random, settings,
         drift.x+=sin(drift.y*(1.+kind*2.)+phase+tankTime*.45)*mix(.32,.18,kind)*(.54+tankFlow)
           + kind*age*tankFlow*.049;
         drift.z+=cos(phase+tankTime*.21)*mix(.38,.19,kind);
+        if (kind>.5) {
+          // A rising bubble slides round a fish crossing its column instead of passing through it,
+          // measured from the nearest point of the fish's spine, so a long body parts the column all along.
+          for (int i=0;i<12;i++) {
+            vec4 body=tankBodies[i];
+            if (body.w<=0.) continue;
+            vec3 spine=tankSpines[i].xyz;
+            vec3 away=drift-body.xyz;
+            away-=spine*clamp(dot(away,spine)/max(dot(spine,spine),1e-6),-1.,1.);
+            float reach=body.w*1.7, d=length(away);
+            if (d<reach) {
+              vec2 side=away.xz/max(.001,length(away.xz));
+              drift.xz+=side*(reach-d)*.9*smoothstep(0.,1.,1.-d/reach*.6);
+              drift.y+=(reach-d)*.25;
+            }
+          }
+        }
         vec4 p = modelViewMatrix * vec4(drift,1.);
         gl_Position = projectionMatrix * p;
         gl_PointSize=clamp(viewportScale*(21.+88.*kind)*particle.y/-p.z,.6,13.);
@@ -298,8 +321,33 @@ export function makeWaterParticles(scene, resources, uniforms, random, settings,
     `,
   }));
   scene.add(new THREE.Points(geometry, material));
+  const spine = new THREE.Vector3(), middle = new THREE.Vector3();
   return {
     resize(height) { state.viewportScale.value = height / 650; },
+    // `swimmers` maps each fish mesh to its actor; the twelve nearest a bubble column part the bubbles.
+    bodies(swimmers) {
+      const near = [];
+      for (const [mesh, actor] of swimmers) {
+        if (!mesh.visible || !actor.contact?.half) continue;
+        let best = Infinity;
+        for (const spot of spots) best = Math.min(best, Math.hypot(mesh.position.x - spot.x, mesh.position.z - spot.z));
+        if (spread || best < 2.4) near.push([best, mesh, actor]);
+      }
+      near.sort((a, b) => a[0] - b[0]);
+      bodies.forEach((body, i) => {
+        const entry = near[i];
+        if (!entry) { body.w = 0; return; }
+        const [, mesh, actor] = entry, half = actor.contact.half;
+        const radius = Math.max(.08, Math.min(1.2, Math.max(half[1], half[2])));
+        // The spine runs along the body's own x axis, through the middle of its contact box, to just short
+        // of the snout and the tail.
+        spine.set(1, 0, 0).applyQuaternion(mesh.quaternion);
+        middle.copy(mesh.position).addScaledVector(spine, actor.contact.shift ?? 0);
+        body.set(middle.x, middle.y, middle.z, radius);
+        spine.multiplyScalar(Math.max(0, half[0] - radius));
+        spines[i].set(spine.x, spine.y, spine.z, 0);
+      });
+    },
     moveVent(vent) {
       const entries=ventParticles.get(vent);
       if (!entries?.length) return;

@@ -33,6 +33,27 @@ test('panel measurements separate WebGL cadence, simulation and fish reversals b
   assert.equal(rows['pet/ambient'].simulationMs.count,0);
 });
 
+test('power saver separates frame costs and allows for the 20 fps target', () => {
+  const {run,at,send}=fixture();
+  const frame={kind:'webgl',surface:'aquarium',quality:'high',at:at+250,interval:51,callbacks:1};
+  send([frame,{...frame,powerSaver:true,pixels:600000,drawMs:4.2},
+    {...frame,powerSaver:true,interval:76,pixels:-2,drawMs:Infinity},
+    {...frame,surface:'pet',quality:'ambient',interval:40}]);
+  const rows=run.summary().webgl;
+  assert.equal(rows['aquarium/high'].targetFps,60);
+  assert.equal(rows['aquarium/high'].lateFrames,1);
+  assert.equal(rows['pet/ambient'].targetFps,30);
+  assert.equal(rows['pet/ambient'].lateFrames,0);
+  const saver=rows['aquarium/high/saver'];
+  assert.equal(saver.targetFps,20);
+  assert.equal(saver.longFrameOffsetsMs.length,2);
+  assert.equal(saver.lateFrames,1);
+  assert.equal(saver.drawMs.count,1);
+  assert.equal(saver.drawMs.mean,4.2);
+  assert.equal(saver.renderPixels.count,1);
+  assert.equal(saver.renderPixels.max,600000);
+});
+
 test('panel measurements separate contact, request, execution, feedback and passive input evidence', () => {
   const { run, at, send } = fixture();
   const trace = (id) => ({ run: 4, id });
@@ -105,11 +126,13 @@ test('the recorder compares only a matched idle run and subsequent active run', 
   t.mock.timers.enable({ apis: ['setInterval'] });
   let now = 10_000;
   let view = 'keys';
+  let powerSaver = false;
   let cpuPercent = 1;
-  const recorder = new PanelMeasurements({ now: () => now, input: () => null, setup: () => ({ view }),
+  const recorder = new PanelMeasurements({ now: () => now, input: () => null, setup: () => ({ view, powerSaver }),
     resources: () => ({ rows: [{ id: 'electron', status: 'ready', cpuPercent, workingSetMiB: 100 }] }), update() {} });
-  function record(phase, reads) {
+  function record(phase, reads, switchMode = false) {
     recorder.start(phase);
+    if (switchMode) recorder.run.powerSaverChanged(now);
     now += SETTLE_MS;
     for (let index = 0; index < reads; index++) recorder.run.provider('media', now);
     t.mock.timers.tick(20);
@@ -130,6 +153,13 @@ test('the recorder compares only a matched idle run and subsequent active run', 
   view = 'stats';
   record('active', 5);
   assert.deepEqual(recorder.snapshot().comparison, { status: 'different-setup', differences: ['view'] });
+  record('idle', 2);
+  powerSaver = true;
+  record('active', 2);
+  assert.deepEqual(recorder.snapshot().comparison, { status: 'different-setup', differences: ['powerSaver'] });
+  record('idle', 2, true);
+  record('active', 2, true);
+  assert.deepEqual(recorder.snapshot().comparison, { status: 'different-setup', differences: ['powerSaver'] });
 });
 
 test('the measurement profile keeps the marker restricted to a contextual Notepad window', () => {

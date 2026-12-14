@@ -17,8 +17,56 @@ test('PresentMon measures the main swap chain and ignores other processes and in
     'other.exe,888,0x003,150',
     '"Game, Inc.exe",42,0x001,0',
   ].join('\r\n');
-  assert.deepEqual(parseFrames(csv, 42), { fps: 3000 / 46, ms: 46 / 3, p95: 20, minFps: 50 });
+  assert.deepEqual(parseFrames(csv, 42), { fps: 3000 / 46, ms: 46 / 3, p95: 20, p99: 20, minFps: 50, lowFps: 50 });
   assert.equal(parseFrames(csv, 888), null);
+});
+
+test('slowest frames distinguish a single stall from the 99th percentile', () => {
+  const rows = [...Array(190).fill(10), ...Array(8).fill(17), 40, 60];
+  const data = parseFrames(['Application,ProcessID,SwapChainAddress,MsBetweenPresents',
+    ...rows.map(ms => 'app.exe,13,A,' + ms)].join('\n'), 13);
+  assert.equal(data.p95, 10);
+  assert.equal(data.p99, 17);
+  assert.equal(data.lowFps, 20);
+  assert.equal(data.minFps, 1000 / 60);
+});
+
+test('diagnostic sessions export only fresh numeric readings and keep a stopped session until cleared', () => {
+  const { StatsRecording } = require('../src/main/stats-recording');
+  let now = 10000;
+  const session = new StatsRecording(() => now);
+  function record(load, frameAt, target, status = 'live') {
+    session.record({ readings: [
+      { id: 'cpu', unit: '%', value: load, status, at: now },
+      { id: 'fps', unit: 'FPS', value: 55, at: frameAt, status: 'live', device: 'private.exe' },
+      { id: 'cpuPower', unit: 'W', value: '=1+2', at: now, status: 'live' },
+      { id: 'custom:device', unit: '%', value: 30, at: now, status: 'live' },
+    ], overview: [] }, target);
+  }
+  assert.equal(session.start(), true);
+  record(20, 9000, 'private.exe');
+  record(10, now, 'private.exe');
+  now += 1000;
+  record(50, now, 'private.exe');
+  now += 1000;
+  record(60, now - 1000, 'private.exe', 'stale');
+  now += 1000;
+  record(80, now, 'second.exe');
+  session.stop();
+  assert.equal(session.start(), false);
+  assert.equal(session.snapshot().count, 4);
+  assert.deepEqual(session.snapshot().ranges[0], { id: 'cpu', unit: '%', count: 3, min: 20, max: 80, mean: 50 });
+  assert.equal(session.snapshot().ranges[1].count, 2);
+  const csv = session.csv();
+  assert.doesNotMatch(csv, /private|second|=|custom/);
+  assert.match(csv, /cpu \(%\).*fps \(FPS\)/);
+  assert.equal(csv.trim().split('\r\n').at(-1).split(',')[1], '2');
+  session.clear();
+  assert.equal(session.start(), true);
+  now += 3600000;
+  record(30, now, 'other');
+  assert.equal(session.snapshot().active, false);
+  assert.equal(session.snapshot().count, 0);
 });
 
 test('hardware throughput keeps the same unit across managed and HTTP sources', () => {

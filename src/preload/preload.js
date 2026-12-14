@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('lastra', {
   onStatsIncidents: (callback) => subscribe('stats:incidents:update', callback),
   selectStatsTab: (id) => ipcRenderer.invoke('stats:tab', id),
   stopStats: () => ipcRenderer.invoke('stats:stop'),
+  statsRecording: (action) => ipcRenderer.invoke('stats:recording', action),
   onDashboardCalendar: (callback) => subscribe('dashboard:calendar', callback),
   press: (id, kind, revision, token, trace) => ipcRenderer.invoke('key:press', id, kind, revision, token, trace),
   onFlowProgress: (callback) => subscribe('key:flow-progress', callback),

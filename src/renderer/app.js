@@ -230,7 +230,10 @@
     });
   }
 
+  let powerSaver = false;
+  let pausePanels = false;
   window.LastraDeckViews = {
+    get paused() { return pausePanels; },
     get active() { return activeView; },
     setPetExpanded(expanded) {
       stage.toggleAttribute('data-pet-expanded', expanded);
@@ -285,6 +288,13 @@
   function deckIsVisible() {
     return deckWindowVisible && !document.hidden && !stage.inert && !sessionCover.open
       && !stage.hasAttribute('data-desktop-revealed');
+  }
+
+  function updatePanelPause() {
+    const paused = powerSaver && !deckIsVisible();
+    if (paused === pausePanels) return;
+    pausePanels = paused;
+    document.dispatchEvent(new Event('lastra:panel-pause'));
   }
 
   function barIsVisible() { return !widgetBar.hidden && !stage.hasAttribute('data-pet-expanded'); }
@@ -355,6 +365,23 @@
     }
   }
 
+  // Only an active countdown or a playing sound changes between provider snapshots.
+  function watchTimedKeys(provider, interval, update) {
+    let tick;
+    const stop = provider.subscribe((state) => {
+      if (update(state)) tick ??= setInterval(renderLiveKeys, interval);
+      else {
+        clearInterval(tick);
+        tick = undefined;
+      }
+      renderLiveKeys();
+    });
+    return () => {
+      stop();
+      clearInterval(tick);
+    };
+  }
+
   function updateLiveKeyVisibility() {
     const showing = deckIsVisible();
     const showBar = showing && barIsVisible();
@@ -373,18 +400,10 @@
     }
     const needsTimers = visible('.key[data-live-source="timer"]');
     if (needsTimers && !stopTimerFeedback) {
-      const stop = window.LastraWidgetProviders.timers.subscribe((state) => {
+      stopTimerFeedback = watchTimedKeys(window.LastraWidgetProviders.timers, 500, (state) => {
         timerState = state;
-        renderLiveKeys();
+        return state.timers.some(({ status }) => status === 'running');
       });
-      // A running timer changes every second without a new snapshot.
-      const tick = setInterval(() => {
-        if (timerState?.timers?.some(({ status }) => status === 'running')) renderLiveKeys();
-      }, 500);
-      stopTimerFeedback = () => {
-        stop();
-        clearInterval(tick);
-      };
     } else if (!needsTimers && stopTimerFeedback) {
       stopTimerFeedback();
       stopTimerFeedback = undefined;
@@ -392,15 +411,10 @@
     }
     const needsSounds = visible('.key[data-live-source="sound"]');
     if (needsSounds && !stopSoundFeedback) {
-      const stop = window.LastraWidgetProviders.sounds.subscribe((state) => {
+      stopSoundFeedback = watchTimedKeys(window.LastraWidgetProviders.sounds, 250, (state) => {
         soundState = state;
-        renderLiveKeys();
+        return state.playing.length > 0;
       });
-      const tick = setInterval(() => { if (soundState?.playing?.length) renderLiveKeys(); }, 250);
-      stopSoundFeedback = () => {
-        stop();
-        clearInterval(tick);
-      };
     } else if (!needsSounds && stopSoundFeedback) {
       stopSoundFeedback();
       stopSoundFeedback = undefined;
@@ -1612,6 +1626,7 @@
   }
 
   function updateDeckVisibility() {
+    updatePanelPause();
     window.LastraAquarium?.setVisible(activeView === aquariumPanel && deckIsVisible());
     updateWidgetVisibility();
     updateTelemetryVisibility();
@@ -1690,6 +1705,8 @@
   });
   viewSource?.onDeckAppearance?.((appearance) => {
     window.LastraAppearance.applyAppearance(document.documentElement, appearance);
+    powerSaver = Boolean(api && appearance.powerSaver);
+    updatePanelPause();
     const large = appearance.largeKeys === true;
     if (large !== largeKeys) {
       largeKeys = large;

@@ -14,6 +14,24 @@ The local deck shows a full-screen cover while Windows is locked or suspended. L
 
 Use **Night dimming** under **Lastra → Settings → Display** to set the deck interface to 80%, 55%, or 35% brightness. **Off** is the default. The setting uses software dimming and preserves the monitor’s hardware brightness setting.
 
+## Reduce CPU and GPU usage
+
+Turn on **Settings → Display → Clock and idle → Reduce CPU and GPU usage** to cap the six habitats and the Deck pet at 20 fps and about 600,000 rendered pixels. The deck uses fixed scenery shadows in place of dynamic habitat shadows, disables pet shadows and ambient occlusion, and pauses the weather animation in Feeds. Weather readings continue to update. The first change of shadow mode can take a few seconds while the graphics driver prepares shaders.
+
+While the deck is hidden, locked or covered by the idle screen, this option also pauses Feeds, OBS previews and timer displays, Apps data providers, audio meters and mixer polling. They refresh when the deck returns. Running timers, audio playback and recordings continue.
+
+The option starts off. Switching it off restores the saved rendering settings for each view.
+
+## Automatic game saver
+
+On Windows, enable **Settings → Display → Clock and idle → Save power during fullscreen apps and games**. It starts off. Lastra checks the foreground window against the complete rectangle of its monitor, allowing one pixel of rounding per edge. A maximised app that leaves the taskbar visible keeps normal rates.
+
+Enter comma-separated filenames under **Games and exceptions**. For example, `racer.exe, Game Two.exe, !player.exe` enables saving for the two games even in a window and exempts the player from automatic savings. Names ignore case. An exception takes precedence over an inclusion. The manual **Reduce CPU and GPU usage** switch remains independent.
+
+The **Game saver** badge appears while the foreground rule applies. Lastra uses the rendering limits above, reduces repaint frequency for telemetry widgets, polls visible media widgets every three seconds, pauses hidden feeds and closes temporary web embeds. Reopen an embed after leaving the game. Keys, audio, microphone controls and sensor sampling keep their normal timing. Switching to another app or closing the game restores the saved settings.
+
+On 14 December 2026 the XENEON EDGE diagnostic replayed 24 one-second samples through four widgets. Three consecutive eight-sample intervals produced 8, 4 and 8 dashboard redraws with automatic saving inactive, active and inactive again. The test switched the renderer mode using a fixture. Foreground detection used a separate Win32 check. Exclusive fullscreen and physical touch compatibility remain part of the game input checks.
+
 ## Hardware backlight
 
 In **Deck Keys → Tools → Display backlight**, Lastra reads the XENEON EDGE’s brightness through Windows DDC/CI. Choose a percentage and select **Apply**. Lastra checks that the display and brightness still match the reading, then verifies the new value. Use **Read brightness** if you adjust the monitor elsewhere or leave the dialog open for over a minute. View-only mode permits reading the level.

@@ -99,13 +99,15 @@
 
   function createWidgetProviders(api) {
     let mediaInterval = 1_000;
+    let gameSaving = false;
+    api?.onDeckAppearance?.(settings => { gameSaving = settings.gamePowerActive === true; });
     api?.onMonitoringSettings?.(({ media }) => {
       if ([1_000, 2_000, 3_000].includes(media)) mediaInterval = media;
     });
-    const mediaDelay = () => mediaInterval;
+    const mediaDelay = () => gameSaving ? 3_000 : mediaInterval;
     const media = createMediaProvider(api, { pollMs: mediaDelay, ...(api?.fixtureTime ? { now: () => api.fixtureTime } : {}) });
-    const spotify = createMediaProvider(api, { route: 'spotify', pollMs: () => mediaInterval === 1_000 ? 1_250 : mediaInterval });
-    const netflix = createMediaProvider(api, { route: 'netflix', pollMs: () => mediaInterval === 1_000 ? 1_450 : mediaInterval });
+    const spotify = createMediaProvider(api, { route: 'spotify', pollMs: () => Math.max(1_250, mediaDelay()) });
+    const netflix = createMediaProvider(api, { route: 'netflix', pollMs: () => Math.max(1_450, mediaDelay()) });
     const audio = sharedSubscription((publish) => api?.onAudio?.(publish));
     const obs = api?.onObs ? retainedUpdates(api.onObs) : null;
     const telemetry = sharedSubscription((publish) => {
@@ -114,6 +116,13 @@
         return;
       }
       let latest;
+      let paintedAt = -Infinity;
+      const paint = () => {
+        const now = performance.now();
+        if (gameSaving && now - paintedAt < 1_900) return;
+        paintedAt = now;
+        publish(latest);
+      };
       const history = new window.TelemetryHistory();
       const stop = api.onSensors((sample) => {
         if (sample.history) {
@@ -123,10 +132,10 @@
         }
         history.record(sample);
         latest = { ...sample, history: history.series };
-        publish(latest);
+        paint();
       });
       const timer = setInterval(() => {
-        if (latest && Date.now() - latest.sampledAt > 1_500) publish(latest);
+        if (latest && Date.now() - latest.sampledAt > 1_500) paint();
       }, 1_000);
       return () => {
         stop();
