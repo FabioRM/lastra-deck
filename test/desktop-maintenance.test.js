@@ -7,7 +7,16 @@ const { GRANT_SETS, TEMPORARY_GRANT_SETS } = require('../src/main/tray-menu');
 const { readMaintenance, runMaintenance, grantChoice } = require('../src/main/desktop-maintenance');
 
 test('agent grants stay inside the known scopes', () => {
-  assert.equal(GRANT_SETS.length, 32);
+  assert.equal(GRANT_SETS.length, 51);
+  assert.deepEqual(grantChoice('grant:32'), { scopes: ['script-states'], temporary: false });
+  const additions = [['audio','audio-pins'],['audio','audio-talk'],['meeting-state'],['meeting-state','meeting-control'],
+    ['snippet-copy'], ['pin-share'], ['development'], ['development','development-actions'],
+    ['productivity'], ['productivity','productivity-actions'], ['layout','surface-actions'],
+    ['production'], ['production','production-actions'], ['layout','actions','drafts','batches'], ['workflows','run-activity'], ['integrations'], ['integrations','integration-actions'], ['terminal-permissions']];
+  additions.forEach((scopes,index) => {
+    assert.deepEqual(grantChoice('grant:' + (33 + index)), { scopes, temporary: false });
+  });
+  assert.equal(grantChoice('grant:51'), null);
   assert.equal(TEMPORARY_GRANT_SETS.length, 10);
   for (const scopes of [...GRANT_SETS, ...TEMPORARY_GRANT_SETS]) {
     assert.ok(scopes.length);

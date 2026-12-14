@@ -131,6 +131,13 @@ const actionInfo = {
 };
 
 const widgetInfo = {
+  weather: ['cloud-sun', ['weather', 'temperature', 'conditions']],
+  forecast: ['cloud-rain', ['weather', 'forecast', 'daily highs']],
+  'world-clock': ['clock', ['time zone', 'world time', 'city']],
+  'next-event': ['calendar', ['calendar', 'meeting', 'agenda']],
+  'air-quality': ['wind', ['AQI', 'pollution', 'air quality']],
+  'feed-list': ['rss', ['RSS', 'Atom', 'podcasts', 'releases']],
+  'json-value': ['braces', ['JSON', 'endpoint', 'field']],
   'now-playing': ['music', ['media', 'track', 'album', 'playback']],
   spotify: ['circle-play', ['media', 'track', 'music']], netflix: ['film', ['media', 'streaming', 'watchlist']],
   'system-metric': ['activity', ['monitoring', 'CPU', 'GPU', 'RAM', 'temperature']],
@@ -178,7 +185,7 @@ function actionItems(system) {
 
 function widgetItems(system) {
   return Object.entries(widgets).map(([id, widget]) => {
-    const [icon, tags] = widgetInfo[id];
+    const [icon, tags] = widgetInfo[id] ?? ['layout-grid', [widget.name]];
     const { name, description, provider: integration, requirement, size, fields } = widget;
     /** @type {Record<string, any>} */
     const parameters = Object.fromEntries(Object.entries(fields).map(([key, { choices, label: title, min, max, value }]) => [key,

@@ -48,6 +48,7 @@ Export diagnostics after a [Panel measurement](panel-measurement.md) run. Review
       "executions": 1,
       "outcome": "unavailable",
       "pendingFrameMs": 16.67,
+      "outcomeMs": 129,
       "feedbackFrameMs": 133.34,
       "foregroundChanged": true
     }

@@ -23,6 +23,10 @@ const changes = {
     audit: 'Apply approved Windows audio level', changed: 'The audio device or level changed. Read the current state again.' },
   muted: { valid: validMute, operation: 'Set Windows audio mute', field: 'Mute in Windows', show: (value) => value ? 'Muted' : 'Unmuted',
     audit: 'Apply approved Windows audio mute', changed: 'The audio device or mute state changed. Read the current state again.' },
+  pinned: {operation:'Change a persistent Windows mixer pin',audit:'Apply approved mixer pin change',
+    changed:'The mixer app or its pin changed. Read the mixer again.'},
+  control: {operation:'Limit active meeting audio or video',audit:'Apply approved meeting control',
+    changed:'The foreground meeting changed. Inspect the active call again.'},
   appLevel: { operation: 'Set Windows app volume', audit: 'Apply approved Windows app volume',
     changed: 'The app audio sessions or levels changed. Read the mixer again.' },
   route: { operation: 'Select Windows playback device', audit: 'Apply approved Windows playback route',
@@ -113,6 +117,7 @@ class AgentAudioActions {
     return [{ field, value: { current: show(endpoint.value), requested: show(desired) } }];
   }
 
+  accepts(_endpoint, _desired) { return true; }
   confirmed(endpoint, desired) { return endpoint.value === desired; }
 
   sameTarget(endpoint, reviewed) { return endpoint?.id === reviewed.id; }
@@ -142,7 +147,7 @@ class AgentAudioActions {
       throw new SnapshotRequestError('Windows audio review is unavailable on the deck.');
     }
     const endpoint = this.endpoint(this.fresh(), client.id, target);
-    if (!endpoint || endpoint.value !== before) throw new SnapshotRequestError(this.changeSpec.changed);
+    if (!endpoint || endpoint.value !== before || !this.accepts(endpoint, desired)) throw new SnapshotRequestError(this.changeSpec.changed);
     const surface = this.canReview(endpoint);
     if (!surface) throw new SnapshotRequestError('Windows audio review is unavailable on the deck.');
     const entry = { request: randomBytes(12).toString('hex'), owner: client.id, key: idempotencyKey, signature,
@@ -165,6 +170,10 @@ class AgentAudioActions {
     Object.assign(entry, { endpoint: undefined, target: undefined, desired: undefined, authorized: undefined, surface: undefined });
     if (this.pending === entry) this.pending = null;
     recordAgentReview(this.history, entry, this.changeSpec.audit, target);
+  }
+
+  interrupt() {
+    if (this.pending?.status === 'awaiting_confirmation') this.finish(this.pending, 'cancelled');
   }
 
   checkPending(snapshot) {

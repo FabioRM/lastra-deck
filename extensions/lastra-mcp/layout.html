@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Lastra layout</title>
+  <style>
+    :root{color-scheme:light dark;font:14px/1.45 system-ui,sans-serif}
+    body{margin:0;padding:14px;color:light-dark(#192730,#ecf4fa);background:light-dark(#f7f9fa,#151e24)}
+    header,nav,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    header{justify-content:space-between;margin-bottom:12px}
+    h1{font-size:16px;margin:0;overflow-wrap:anywhere}
+    button,select,input{font:inherit;border:1px solid #8797a66e;border-radius:8px;padding:8px;color:inherit;background:transparent;max-width:100%;min-width:0}
+    button{cursor:pointer;overflow-wrap:anywhere}
+    button:focus-visible,button[aria-pressed=true]{outline:2px solid #13a58d;outline-offset:-2px}
+    main{overflow:auto;padding:2px}
+    section{display:grid;grid-auto-rows:minmax(48px,auto);gap:5px;margin:10px 0}
+    section button{min-width:0;font-size:12px;background:light-dark(#e2eaf1,#293b4a)}
+    section button.widget{background:light-dark(#c6eae0,#17473e)}
+    button.dim{opacity:.42}
+    footer{border-top:1px solid #8797a66e;padding-top:10px;overflow-wrap:anywhere}
+    small{opacity:.75}
+    #detail{min-height:24px;overflow-wrap:anywhere}
+  </style>
+</head>
+<body>
+  <header><h1 id="page">Lastra</h1><small id="size">Read-only preview</small></header>
+  <nav><select id="sheet" aria-label="Sheet"></select><input id="filter" type="search" placeholder="Find key or widget" aria-label="Find key or widget"></nav>
+  <main><section id="deck" aria-label="Deck"></section><section id="bar" aria-label="Persistent bar"></section></main>
+  <footer><output id="detail">Waiting for the layout…</output></footer>
+  <script>
+    'use strict';
+    const get=id=>document.getElementById(id);
+    const sheet=get('sheet'),filter=get('filter'),detail=get('detail');
+    let layout,connected=false;
+    const post=message=>window.parent.postMessage({jsonrpc:'2.0',...message},'*');
+    const label=(value,fallback)=>typeof value==='string'?value.slice(0,128):fallback;
+    const valid=(value,maximum=128)=>Number.isInteger(value) && value>=0 && value<=maximum;
+    function reset(message) {
+      layout=undefined;
+      get('deck').replaceChildren();get('bar').replaceChildren();sheet.replaceChildren();
+      filter.value='';get('page').textContent='Lastra';get('size').textContent='Read-only preview';
+      detail.textContent=message;
+    }
+    function grid(node,source,cols) {
+      node.replaceChildren();
+      node.style.gridTemplateColumns='repeat('+cols+', minmax(54px, 1fr))';
+      for (const kind of ['keys','widgets']) {
+        for (const item of (Array.isArray(source?.[kind])?source[kind].slice(0,256):[])) {
+          if (!item) continue;
+          const box=item.layout??{column:item.column,row:0,cols:item.span??1,rows:1};
+          if (![box.column,box.row,box.cols,box.rows].every(n=>valid(n)) || !box.rows || !box.cols || box.column+box.cols>cols) continue;
+          const id=label(item.id,'?'),type=kind==='keys'?'Key':label(item.type,'Widget');
+          const button=document.createElement('button');
+          button.type='button';
+          button.style.gridColumn=(box.column+1)+' / span '+box.cols;
+          button.style.gridRow=(box.row+1)+' / span '+box.rows;
+          button.classList.toggle('widget',kind==='widgets');
+          button.textContent=id;
+          button.title=type+' · '+id;
+          button.onclick=()=>{
+            for (const entry of document.querySelectorAll('section button')) entry.setAttribute('aria-pressed',String(entry===button));
+            detail.textContent=[type,id,'Column '+(box.column+1),'Row '+(box.row+1),box.cols+' × '+box.rows].join(' · ');
+          };
+          node.append(button);
+        }
+      }
+    }
+    function highlight() {
+      const term=filter.value.trim().toLowerCase();
+      for (const item of document.querySelectorAll('section button')) item.classList.toggle('dim',!item.title.toLowerCase().includes(term));
+    }
+    function draw() {
+      if (!layout) return;
+      const active=layout.sheets[sheet.selectedIndex];
+      grid(get('deck'),{keys:[...(layout.editing??[]),...active.keys],widgets:active.widgets},layout.grid.cols);
+      grid(get('bar'),layout.bar,6);
+      detail.textContent='Select a tile to inspect its position. Keys do not run.';
+      highlight();
+    }
+    function show(result) {
+      reset('Layout unavailable.');
+      if (result?.isError) return;
+      const data=result?.structuredContent??JSON.parse(result?.content?.find(item=>item.type==='text')?.text);
+      if (!data?.grid || !valid(data.grid.cols,32) || !data.grid.cols || !valid(data.grid.rows) ||
+          !Array.isArray(data.sheets) || !data.sheets.length || data.sheets.length>128) return;
+      layout=data;
+      get('page').textContent='Lastra · '+label(data.page,'Deck');
+      get('size').textContent=[label(data.orientation,''),data.grid.cols+' × '+data.grid.rows].join(' · ');
+      data.sheets.forEach((entry,index)=>{
+        const option=document.createElement('option');
+        option.textContent=label(entry?.group,'Sheet '+(index+1));
+        sheet.append(option);
+      });
+      sheet.selectedIndex=0;
+      draw();
+    }
+    sheet.onchange=draw;
+    filter.oninput=highlight;
+    window.addEventListener('message',event=>{
+      const msg=event.data;
+      if (event.source!==window.parent || msg?.jsonrpc!=='2.0') return;
+      if (msg.id===1 && !msg.method && msg.result?.protocolVersion==='2026-01-26' && !connected) {
+        connected=true;
+        post({method:'ui/notifications/initialized',params:{}});
+      } else if (connected && msg.method==='ui/notifications/tool-result') {
+        try {show(msg.params);} catch {reset('Layout unavailable.');}
+      } else if (msg.method==='ui/resource-teardown') {
+        connected=false;
+        reset('Closed');
+        post({id:msg.id,result:{}});
+      }
+    });
+    post({id:1,method:'ui/initialize',params:{protocolVersion:'2026-01-26',appInfo:{name:'Lastra layout',version:'1.0.0'},appCapabilities:{availableDisplayModes:['inline']}}});
+  </script>
+</body>
+</html>

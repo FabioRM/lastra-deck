@@ -2,13 +2,14 @@ import * as THREE from '../../node_modules/three/build/three.module.js';
 import { aquariumResources, seededRandom } from './aquarium-materials.mjs';
 import { makeAquariumBloom } from './aquarium-bloom.mjs';
 import { makeFood } from './aquarium-feeding.mjs';
+import { habitatCamera } from './habitat-camera.mjs';
 import { habitatPlacement, habitatViewport } from './habitat-viewport.mjs';
 import { makeHabitatScenery, habitatChannelZ, HABITAT_WATER_LEVEL } from './habitat-scenery.mjs';
 import { makeHabitatFauna } from './habitat-fauna.mjs';
 import { sceneSurfaceTextures } from './habitat-surface-tiles.mjs';
 import { loadHabitatTextures } from './habitat-textures.mjs';
 import { loadBoulderGeometry } from './aquarium-textures.mjs';
-import { habitatTextureSwitch } from './habitat-texture-switch.mjs';
+import { configureSampling, habitatTextureSwitch } from './habitat-texture-switch.mjs';
 import { habitatLightResponse, movingHabitatLights } from './habitat-local-light.mjs';
 import { habitatShadows } from './habitat-shadows.mjs';
 import { habitatSkylight } from './habitat-skylight.mjs';
@@ -54,15 +55,8 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NeutralToneMapping;
     const ratio = canvas.clientWidth / Math.max(1, canvas.clientHeight);
-    const camera = new THREE.PerspectiveCamera(36, ratio, .12, 150);
     const section = settings.environment === 'paludarium';
-    const eyeZ = 17.5, eyeY = section ? .91 : 4.8;
-    const target = new THREE.Vector3(0, section ? .44 : 2.65, -5.2);
-    camera.position.set(0, eyeY, eyeZ);
-    camera.lookAt(target);
-    const slope = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * ratio;
-    const visibleWidth = (z) => Math.max(.7, (eyeZ - z) * slope);
-    const width = visibleWidth(0);
+    const {camera,target,visibleWidth,width,pan}=habitatCamera(ratio,section);
     const scenery = makeHabitatScenery(scene, resources, { ...settings, textures, editable, ridges, referenceMaterials, plantDensity: settings.plantsOnly ? Math.min(95, settings.botanicalPlants) : settings.plants,
       rockDensity: settings.plantsOnly ? Math.min(100, settings.botanicalRocks) : settings.rocks }, visibleWidth);
     let appearance = settings;
@@ -120,6 +114,7 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
       surfaceTextures(maps);
       if (renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = true;
     });
+    configureSampling(settings, bloom, texturesControl, renderer);
     let glow = 0, day = 1, elapsed = 0, rainLevel = 0, lightLevel=0;
     const rain = makeHabitatRain(scene, resources, { habitat: settings.environment, quality: settings.quality, visibleWidth,
       channelZ: habitatChannelZ, waterLevel: HABITAT_WATER_LEVEL, random: seededRandom(settings.seed ^ 40961) });
@@ -156,6 +151,7 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
       },
       configure(value) {
         appearance = value;
+        configureSampling(value, bloom, texturesControl, renderer);
         shadows.configure(value.shadows);
         fauna.contactShadows?.setVisible(value.shadows !== 'off');
         dayTone.set(DAYLIGHT[value.lightTone]);
@@ -261,13 +257,10 @@ export async function createLandHabitat(canvas, settings, isCurrent = () => true
         respondToLight(elapsed,lightLevel,1-day,lamps);
         colonyLights(delta,glow*lampPower);
         // A still camera for studying one subject frame by frame (scripts/capture-habitat.js).
-        if (!editable && !stillCamera) {
-          camera.position.x = Math.sin(elapsed * .085) * Math.min(.60, width * .045);
-          camera.lookAt(target);
-        }
+        if (!editable && !stillCamera) pan(elapsed);
         const simulationMs = measuring ? performance.now() - started : 0;
         shadows.update(delta);
-        scenery.reflectPool?.(renderer,scene,camera,delta === 0);
+        scenery.reflectPool?.(renderer,scene,camera,delta === 0,appearance.powerSaver);
         const geometry=bloom.draw(scene,camera,glow,appearance.gamma,measuring,appearance.ambientOcclusion);
         if (measuring) return { simulationMs, reversals: [], geometry };
       },

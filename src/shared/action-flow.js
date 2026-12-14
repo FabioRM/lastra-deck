@@ -74,7 +74,56 @@
     return { count, timeoutMs, condition: action.condition !== undefined ? conditionFields(action) : null };
   }
 
+  function fadeFields(action) {
+    const {level,durationMs,appId} = action.fade ?? {};
+    if (action.type !== 'audio' || !['microphone','output'].includes(action.device) || !Number.isInteger(level) || level < 0 || level > 100 ||
+        !Number.isInteger(durationMs) || durationMs < 100 || durationMs > 30000 ||
+        (appId !== undefined && (action.device !== 'output' || typeof appId !== 'string' || !/^[0-9a-f]{64}$/.test(appId)))) {
+      throw Error('Choose a volume from 0 to 100 and a fade of 100 to 30000 ms.');
+    }
+    return {level,durationMs,appId};
+  }
+
+  function resultFields(action) {
+    if (action.fade !== undefined) fadeFields(action);
+    for (const [field, type] of [['saveAs', 'choose'], ['fromStep', 'text']]) {
+      if (action[field] !== undefined && ((action.type !== type && !(field === 'saveAs' && action.type === 'wait-for')) || typeof action[field] !== 'string'
+          || !/^[a-z][a-z0-9_]{0,31}$/i.test(action[field]))) throw new Error('Use a result name of 1–32 letters, digits or underscores starting with a letter');
+    }
+    if (action.fromStep && action.text !== undefined) throw new Error('Choose either a step result or fixed text');
+    if (action.parallel !== undefined && (action.type !== 'sequence' || typeof action.parallel !== 'boolean')) {
+      throw new Error('Only sequences support parallel steps');
+    }
+    if (action.parallel) {
+      const channels = new Set();
+      if (!Array.isArray(action.steps) || action.steps.length < 2 || action.steps.length > 6) throw new Error('Choose 2 to 6 independent steps');
+      for (const step of action.steps) {
+        if (step?.saveAs) {
+          if (channels.has('result:' + step.saveAs)) throw new Error('Use distinct result names in parallel');
+          channels.add('result:' + step.saveAs);
+        }
+        if (['wait-for', 'delay'].includes(step?.type)) continue;
+        const key = step?.type === 'timer' ? 'timer:' + step.id : step?.type;
+        if (!['timer', 'sound', 'obs-scene'].includes(step?.type) || channels.has(key)) {
+          throw new Error('Use waits, delays, distinct timers, one sound and one OBS scene in parallel');
+        }
+        channels.add(key);
+      }
+    }
+  }
+
+  function choiceValue(mode, options, answer) {
+    if (mode === 'text') {
+      return typeof answer === 'string' && answer.trim() && answer.length <= 120 && !/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(answer) ? answer : undefined;
+    }
+    if (mode !== 'multiple') return options.find(({ id }) => id === answer)?.label;
+    if (!Array.isArray(answer) || !answer.length || answer.length > options.length) return;
+    const selected = options.filter(({ id }) => answer.includes(id));
+    if (selected.length === answer.length) return selected.map(({ label }) => label).join(', ');
+  }
+
   function choiceFields(action) {
+    resultFields(action);
     const { id, prompt, choices } = action;
     const timeoutMs = action.timeoutMs ?? CHOICE_TIMEOUT.value;
     const validText = (text, limit) => typeof text === 'string' && text.trim() && text.length <= limit && !/\p{Cc}/u.test(text);
@@ -82,6 +131,17 @@
     if (!validText(prompt, 140)) throw new Error('Enter a choice prompt of 1 to 140 characters');
     if (!Number.isInteger(timeoutMs) || timeoutMs < CHOICE_TIMEOUT.min || timeoutMs > CHOICE_TIMEOUT.max) {
       throw new Error(`Choice timeout must be between ${CHOICE_TIMEOUT.min} and ${CHOICE_TIMEOUT.max} ms`);
+    }
+    const mode = action.mode ?? 'branch';
+    if (!['branch', 'text', 'single', 'multiple'].includes(mode)) throw new Error('Choose a supported input mode');
+    if (mode !== 'branch') {
+      if (!action.saveAs || (choices !== undefined && (!Array.isArray(choices) || choices.length))) throw new Error('Save the answer to a named result without branches');
+      const items = mode === 'text' ? [] : action.items;
+      if (mode !== 'text' && (!Array.isArray(items) || items.length < 2 || items.length > CHOICE_LIMIT
+          || !items.every((item) => validText(item, 48)) || new Set(items.map((item) => item.trim())).size !== items.length)) {
+        throw new Error('Enter 2 to 6 distinct options, one per line');
+      }
+      return { id, mode, prompt: prompt.trim(), timeoutMs, options: items.map((item, index) => ({ id: String(index + 1), label: item.trim() })) };
     }
     if (!Array.isArray(choices) || choices.length < 2 || choices.length > CHOICE_LIMIT) {
       throw new Error(`A prompt needs 2 to ${CHOICE_LIMIT} choices`);
@@ -151,7 +211,7 @@
   }
 
   const api = { WAIT_CONDITIONS, WAIT_TIMEOUT, REPEAT_COUNT, REPEAT_TIMEOUT, MAX_REPEAT_STEPS, CHOICE_LIMIT, CHOICE_TIMEOUT, CHOICE_ID,
-    RANDOM_LIMIT, FAILURE_MODES, conditionFields, waitFields, repeatFields, choiceFields, randomFields, seededRandom,
+    RANDOM_LIMIT, FAILURE_MODES, fadeFields, resultFields, choiceValue, conditionFields, waitFields, repeatFields, choiceFields, randomFields, seededRandom,
     delayMs, canRetry, stepPolicy, layoutTokens };
   if (typeof module === 'object') module.exports = api;
   else window.LastraActionFlow = api;

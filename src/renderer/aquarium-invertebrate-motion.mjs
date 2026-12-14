@@ -1,6 +1,9 @@
+import { TANK_OFFERS } from './habitat-offers.mjs';
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { floorAt } from './aquarium-habitat.mjs';
 import { fishContact, poseFishContact } from './aquarium-fish-contact.mjs';
+
+import { advanceSubsteps, limitedTurn, easedSpeed, declaredRest } from './motion-contract.mjs';
 
 const TAU=Math.PI*2;
 const GROUND=.034;
@@ -164,7 +167,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     const profile=PROFILES[id];
     if (!profile) return false;
     const scale=node.scale.x;
-    if (id==='cleaner') cleaners?.push(node.position);
+    if (TANK_OFFERS.cleaningStation.includes(id)) cleaners?.push(node.position);
     const animal={id,profile,node,pose,shadow,phase:random()*TAU,
       radius:profile.radius*scale,height:profile.height*scale*.5,speed:profile.speed*(.86+random()*.29),
       bearing:random()*TAU, turnRate:0, pace:0, clearance:Infinity, time:random()*2, rest:random()*(profile.hop ? 5 : 1.1),
@@ -449,7 +452,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
 
   function restHere(animal,mode,seconds) {
     animal.mode=mode;
-    animal.rest=seconds;
+    animal.rest=declaredRest(seconds,.1,mode==='wrap' ? 16 : 12);
     animal.bypass=0;
   }
 
@@ -710,8 +713,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     const bearing=steer(animal,goal,others);
     const turn=Math.atan2(Math.sin(bearing-animal.bearing),Math.cos(bearing-animal.bearing));
     const oldBearing=animal.bearing;
-    const rate=THREE.MathUtils.clamp(turn*4.7,-3.8,3.8);
-    animal.turnRate=THREE.MathUtils.damp(animal.turnRate,rate,8.5,delta);
+    animal.turnRate=limitedTurn(animal.turnRate,turn,{response:4.7,maxRate:3.8,maxAccel:65,maxDecel:65,damping:8.5},delta);
     animal.bearing+=animal.turnRate*delta;
     // Crabs keep to their sideways scuttle whatever they are doing, so the body does not swing round each time.
     const movingSideways=Boolean(profile.sideways) && animal.mode!=='clean' && animal.mode!=='display';
@@ -723,7 +725,7 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     const braking=Math.sqrt(driving*5.0*Math.max(.016,animal.clearance-.06));
     // A floor on the approach speed: the animal reaches its spot instead of creeping ever slower towards it.
     const pace=Math.min(driving*turning,Math.max(driving*.32,braking),Math.max(distance*3.5,driving*.22));
-    animal.pace=THREE.MathUtils.damp(animal.pace,pace,4.2,delta);
+    animal.pace=easedSpeed(animal.pace,pace,{accel:animal.speed*8,brake:animal.speed*9,damping:4.2},delta);
     // A scallop swims in spurts: each clap of the valves, as they close, drives it on; a jelly is driven
     // on as its bell contracts, except when it sinks after food, drifting steadily.
     const spurt=profile.hop ? .4+1.2*Math.max(0,-Math.cos((animal.time+animal.phase)*11.5))
@@ -776,7 +778,11 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
     const {node,profile,goal}=animal;
     const position=node.position;
     const drift=profile.drift ? current*delta*(.24+.12*Math.sin(animal.time*.76+animal.phase)) : 0;
-    const x=position.x+Math.cos(bearing)*travel+drift, z=position.z+Math.sin(bearing)*travel;
+    // A contracting jelly bell still carries it forward against the current.
+    // Leave following flow and the drift between strokes alone.
+    const forward=Math.cos(bearing);
+    const push=drift*forward<0 && Math.abs(drift)>.60*travel ? Math.sign(drift)*.60*travel : drift;
+    const x=position.x+forward*travel+push, z=position.z+Math.sin(bearing)*travel;
     let lift=0;
     if (profile.swim) {
       const wanted=THREE.MathUtils.clamp((goal.y-position.y)*delta*1.5,-travel*.8,travel*.8);
@@ -791,6 +797,12 @@ export function aquariumInvertebrateMotion(random,width,landmarks,food,options={
 
   let revision=obstacles?.revision;
   function animate(delta,day,others) {
+    // The initial zero-time draw sets the bell, tentacles and emitters before the first frame.
+    if (delta===0) return tick(0,day,others);
+    advanceSubsteps(delta,1/30,.12,tick,day,others);
+  }
+
+  function tick(delta,day,others) {
     clock+=delta;
     const moved=revision!==obstacles?.revision;
     revision=obstacles?.revision;

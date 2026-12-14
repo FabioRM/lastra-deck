@@ -207,6 +207,9 @@ test('Terminal captures an exact scoped log from a real Windows child and keeps 
   await waitFor(() => !current().active);
   assert.equal(current().last.status, 'stopped');
   assert.equal(current().last.logRun, active);
+  const review={id:command.id,run:active,revision:current().revision};
+  assert.match(provider.readExcerpt(review),/build stdout/);
+  assert.throws(()=>provider.readExcerpt({...review,revision:'stale'}));
 
   configure(['-e', source + "process.stdout.write('x'.repeat(400000)); process.exitCode = 3;"]);
   await assert.rejects(open(active), /log is unavailable/);
@@ -216,6 +219,7 @@ test('Terminal captures an exact scoped log from a real Windows child and keeps 
   assert.ok(current().last.durationMs >= 0);
   const next = current().last.logRun;
   assert.notEqual(next, active);
+  assert.throws(()=>provider.readExcerpt(review));
   assert.equal(fs.existsSync(first), false);
   await assert.rejects(open('../stdout.txt'), /log is unavailable/);
   await open(next);

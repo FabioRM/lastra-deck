@@ -87,6 +87,25 @@ class ServiceHealth {
     }
   }
 
+  // Probe a configured service without advancing alert counters or firing rules.
+  async testCurrent() {
+    if (!this.active || this.error || this.running.size >= MAX_RUNNING) return false;
+    const entry = this.entries.values().next().value;
+    if (!entry || entry.job) return false;
+    const controller = new AbortController();
+    const job = {controller,entry};
+    entry.job = job;
+    this.running.add(job);
+    try {
+      const result = await this.check(entry.config,controller.signal);
+      return this.active && !controller.signal.aborted && this.entries.get(entry.config.id)===entry && result.ok;
+    } finally {
+      this.running.delete(job);
+      delete entry.job;
+      this.schedule();
+    }
+  }
+
   async run(entry) {
     const controller = new AbortController();
     const job = { controller, entry };
@@ -111,7 +130,7 @@ class ServiceHealth {
       if (result.ok) entry.lastSuccessfulAt = at;
       if (timing) entry.timing = { ...timing, observedAt: at, stale: false };
       else if (entry.timing) entry.timing = { ...entry.timing, stale: true };
-      entry.history.push({ ok: result.ok, at });
+      entry.history.push({ ok: result.ok, at, ...(typeof result.echo === 'boolean' ? {echo:result.echo} : {}) });
       if (entry.history.length > HISTORY_LIMIT) entry.history.shift();
       this.onResult(entry.config, entry.status, result);
       this.onUpdate();

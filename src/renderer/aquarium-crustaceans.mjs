@@ -724,7 +724,7 @@ function poseFor(rig, legs) {
     const dt = last === undefined ? 0 : THREE.MathUtils.clamp(t - last, 0, .25);
     last = t;
     // Each attitude fades in and out, so a crustacean that starts displaying or backing off does not snap.
-    const retreat = ease.to('retreat', mode === 'retreat' || mode === 'shelter' ? 1 : 0, 9);
+    const retreat = ease.to('retreat', mode === 'retreat' || mode === 'shelter' || mode === 'shell-change' ? 1 : 0, 9);
     const display = ease.to('display', mode === 'display' ? 1 : 0, 8);
     const tending = ease.to('tending', mode === 'clean' || mode === 'approach' || mode === 'inspect' || mode === 'ride' ? 1 : 0, 7);
     const bite = ease.to('bite', biting ? 1 : 0, 10);

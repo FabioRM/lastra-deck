@@ -63,7 +63,7 @@
   });
   const lightControls = [...document.querySelectorAll('[data-aquarium-light-preview]')];
   let lightPreview = 'auto';
-  const checks = ['enabled', 'bubbles', 'touch', 'nightBioluminescence', 'smartAnimals', 'ambientOcclusion'];
+  const checks = ['enabled', 'bubbles', 'touch', 'nightBioluminescence', 'smartAnimals', 'ambientOcclusion', 'antialias', 'anisotropicFiltering'];
   const stockGroup = document.getElementById('aquarium-stock-group');
   const stockSearch = document.getElementById('aquarium-stock-search');
   const stockedOnly = document.getElementById('aquarium-stock-populated');

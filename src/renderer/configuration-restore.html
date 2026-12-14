@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Lastra</title>
+  <style>
+    body { font: 16px system-ui; color: #eef4fa; background: #101720; margin: 22px 26px; }
+    h1 { font-size: 21px; margin: 0 0 12px; }
+    progress { width: 100%; accent-color: #54cbc3; }
+    p { margin: 6px 0 14px; font-size: 15px; color: #bfd1df; }
+    button { min-height: 46px; padding: 8px 18px; border: 1px solid #6c849b; border-radius: 9px;
+      color: inherit; background: #263648; font: inherit; cursor: pointer; }
+    button:focus-visible { outline: 3px solid #54cbc3; }
+  </style>
+</head>
+<body>
+  <h1 id="heading">Restoring Lastra</h1>
+  <progress aria-labelledby="heading"></progress>
+  <p role="status">…</p>
+  <button type="button">Cancel and undo changes</button>
+</body>
+</html>

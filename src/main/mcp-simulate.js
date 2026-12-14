@@ -19,7 +19,9 @@ const scenarioInput = {
   type: 'object', additionalProperties: false, required: ['profile', 'key'],
   properties: {
     profile: { type: 'object' }, page: TYPE, key: TYPE, gesture: { enum: GESTURES }, confirmed: BOOL,
-    values: STATES, answers: { type: 'object', maxProperties: 32, additionalProperties: { ...TYPE, pattern: '^[a-zA-Z0-9_-]{1,40}$' } },
+    values: STATES, answers: { type: 'object', maxProperties: 32, additionalProperties: {
+      anyOf: [{ ...TYPE, maxLength: 120 }, { type: 'array', minItems: 1, maxItems: 6, items: { ...TYPE, maxLength: 40 } }],
+    } },
     photoshopWorkspace: BOOL, keyboardLayout: KEYBOARD, requireStableWindow: BOOL, windowId: WINDOW, appId: TYPE,
     windowTitle: TITLE, seed: { type: 'integer', minimum: 0, maximum: 0xFFFF_FFFF },
     disconnected: DISCONNECTED, timeline: {
@@ -75,7 +77,7 @@ async function simulateGesture(args = {}) {
   const { ok, unavailable, cancelled, ...result } = await simulateAction({
     action, values, answers, photoshopWorkspace, keyboardLayout, shortcutLanguage: profile.shortcutLanguage, webApps: profile.webApps, seed,
     scenario: { windowId, appId, windowTitle,
-      requireStableWindow: contextual || requireStableWindow === true || hasShortcutRule(action, (_, step) => step.type === 'repeat' || step.type === 'choose'),
+      requireStableWindow: contextual || requireStableWindow === true || hasShortcutRule(action, (_, step) => step.type === 'repeat' || step.type === 'choose' || Boolean(step.fromStep)),
       disconnected, timeline },
   });
   return { ...base, ...result, status: cancelled ? 'cancelled' : ok ? 'success' : unavailable ? 'unavailable' : 'failed' };

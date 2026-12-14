@@ -1,10 +1,11 @@
+import { furnitureContact } from './habitat-offers.mjs';
 import * as THREE from '../../node_modules/three/build/three.module.js';
 
 // The plant registry contains real blade vertices and inflorescences, in world space.
 // Select just the plants in the visible bed. Never rescan the meshes in the animation loop.
 const hosts={
   orchidMantis:['jewel','bromeliad'], leafInsect:['pothos'], cubanSnail:['pothos','begonia'],
-  greenKatydid:['birdsNest','pothos'], paperKite:['begonia'], glasswing:['pothos','begonia','birdsNest'],
+  greenKatydid:['birdsNest','pothos'], paperKite:['begonia','jewel'], glasswing:['pothos','begonia','birdsNest'],
   lanternFirefly:['birdsNest'], atlasMoth:['pothos','birdsNest','begonia'],
   flowerChafer:['jewel','begonia'], sunBeetle:['pitcher','bromeliad'],
   milkFrog:['pothos','birdsNest'], redEye:['pothos','begonia'], bumblebeeDart:['birdsNest'], dayGecko:['pothos','begonia','birdsNest'],
@@ -13,7 +14,7 @@ const flowers=new Set(['orchidMantis','paperKite','flowerChafer','sunBeetle']);
 const point=(blade,i,side=0)=>new THREE.Vector3().fromBufferAttribute(blade.vertices,5*i+2+side).applyMatrix4(blade.matrix);
 const bladePath=(blade,side=0)=>Array.from({length:9},(_,i)=>point(blade,i+1,side));
 
-export function vivariumInsects({actors,ecology,visibleWidth,floorAt}) {
+export function vivariumInsects({actors,ecology,visibleWidth,floorAt,decorations=[]}) {
   const bed=[];
   ecology?.plants.nearby(0,0,42,p=>{
     if((p.blade || p.bloom) && p.z<5.2 && p.z>-12 && Math.abs(p.x)<visibleWidth(p.z)*.81) bed.push(p);
@@ -53,7 +54,14 @@ export function vivariumInsects({actors,ecology,visibleWidth,floorAt}) {
     if(id==='glasswing' ? !(a.wetUntil>clock) : id==='atlasMoth' ? day<.45 :
       id!=='paperKite' && id!=='lanternFirefly') return;
     a.leafAt=clock+5;
-    const route=nearest(a,14);
+    let route=nearest(a,14);
+    if((!route || a.lastPlant && !a.lastPlant.isObject3D) && (id==='glasswing' || id==='paperKite')) {
+      const bowl=decorations.find(n=>n.name==='springBowl' && n!==a.lastPlant &&
+        !actors.some(b=>b!==a && b.support?.host===n));
+      const center=bowl && furnitureContact(bowl,'water',a.x,a.z);
+      if(center) route={center,points:Array(9).fill(center),kind:'leaf',host:bowl,plant:true,
+        feeding:true,piece:bowl.name,length:.01,only:id};
+    }
     if(!route) return;
     a.support=route; a.supportT=.5; a.plantPerch=true; a.lastPlant=route.host;
     a.returnIn=0; a.planIn=0;

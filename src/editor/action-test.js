@@ -112,11 +112,19 @@
         label.append(control);
         fields.push(label);
       }
-      for (const { id, prompt, choices } of prompts.values()) {
+      for (const { id, prompt, choices, mode, items } of prompts.values()) {
         const label = element('label', 'field', prompt);
-        const control = element('select', '');
+        const control = element(mode === 'text' ? 'input' : 'select', '');
         control.dataset.choiceSample = id;
-        for (const { id: value, label: text } of [{ id: '', label: 'Choose no option · timeout' }, ...choices]) {
+        if (mode === 'text') {
+          control.maxLength = 120;
+          control.autocomplete = 'off';
+        }
+        if (mode === 'multiple') control.multiple = true;
+        const options = mode === 'text' ? [] : ['multiple', 'single'].includes(mode)
+          ? items.map((item, index) => ({ id: String(index + 1), label: item })) : [...choices];
+        if (!['text', 'multiple'].includes(mode)) options.unshift({ id: '', label: 'Choose no option · timeout' });
+        for (const { id: value, label: text } of options) {
           const option = element('option', '', text);
           option.value = value;
           control.append(option);
@@ -140,7 +148,7 @@
       const photoshopWorkspace = form.elements.namedItem('photoshopWorkspace')?.checked;
       const keyboardLayout = form.elements.namedItem('keyboardLayout')?.value;
       const answers = Object.fromEntries([...states.querySelectorAll('[data-choice-sample]')].filter((field) => field.value)
-        .map((field) => [field.dataset.choiceSample, field.value]));
+        .map((field) => [field.dataset.choiceSample, field.multiple ? [...field.selectedOptions].map((item) => item.value) : field.value]));
       run.disabled = true;
       status.textContent = window.LastraI18n.t('Simulating…');
       try {

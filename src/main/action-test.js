@@ -55,7 +55,9 @@ async function simulateAction({ action, apps, values, answers, photoshopWorkspac
   }
   if (answers !== undefined && (!answers || typeof answers !== 'object' || Array.isArray(answers)
       || Object.keys(answers).length > 32 || Object.entries(answers).some(([id, choice]) =>
-        !phrase.test(id) || typeof choice !== 'string' || !phrase.test(choice)))) throw new Error('Choose known prompt and option IDs for the simulation.');
+        !phrase.test(id) || (Array.isArray(choice)
+          ? choice.length < 1 || choice.length > 6 || !choice.every((item) => typeof item === 'string' && phrase.test(item))
+          : typeof choice !== 'string' || choice.length > 120)))) throw new Error('Choose known prompt and option IDs for the simulation.');
   scenario = normalizeScenario(scenario);
   const { pages: [page] } = validateProfile({ grid: { cols: 1, rows: 1 }, shortcutLanguage, pages: [
     { id: 'test', name: 'Test', apps, keys: [{ id: 'test', action, confirm: shortcutNeedsConfirmation(action) }] },
@@ -99,6 +101,20 @@ async function simulateAction({ action, apps, values, answers, photoshopWorkspac
       if (event.cancel === true) cancelled = true;
       if (event.disconnected !== undefined) disconnected = new Set(event.disconnected);
     }
+  }
+  // Drain all runnable branches before advancing to the next virtual deadline.
+  const pending = [];
+  function tick() {
+    pending.sort((a, b) => b.at - a.at);
+    advance(Math.max(0, pending.at(-1).at - time));
+    while (pending.length && pending.at(-1).at <= time) pending.pop().resolve();
+    if (pending.length) setImmediate(tick);
+  }
+  function virtualSleep(ms) {
+    return new Promise((resolve) => {
+      if (!pending.length) setImmediate(tick);
+      pending.push({ at: time + ms, resolve });
+    });
   }
   const initial = readForeground.context();
   const initialWindowId = windowId;
@@ -147,7 +163,14 @@ async function simulateAction({ action, apps, values, answers, photoshopWorkspac
       sendText(text) { effect({ type: 'text', characters: Array.from(text).length }); },
       mapCharacter: (character) => mapSampleCharacter(character, layout),
     },
-    audio: { change(device) {
+    audio: { async fade(action, verify, sleep) {
+      if (disconnected.has('audio')) throw new Error('The simulated audio endpoint is unavailable.');
+      await sleep(action.fade.durationMs);
+      verify();
+      if (disconnected.has('audio')) throw new Error('The simulated audio endpoint is unavailable.');
+      effect({type:'audio',device:action.fade.appId ? 'app' : action.device,level:action.fade.level});
+      return 'Would fade to ' + action.fade.level + '%';
+    }, change(device) {
       if (disconnected.has('audio')) throw new Error('The simulated audio endpoint is unavailable.');
       effect({ type: 'audio', device });
       const key = device === 'output' ? 'speaker-muted' : 'microphones-muted';
@@ -169,7 +192,7 @@ async function simulateAction({ action, apps, values, answers, photoshopWorkspac
       return null;
     },
     env: {},
-    sleep: async (ms) => advance(ms),
+    sleep: virtualSleep,
     now: () => time,
     // A seed replays the same random picks. Without one the simulation picks as the deck would.
     ...(seed !== undefined ? { random: seededRandom(seed) } : {}),

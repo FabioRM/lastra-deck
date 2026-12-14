@@ -19,7 +19,7 @@
     keyboardPanel.hidden = true;
     const tabs = {};
     const actions = element('div', 'notes-toolbar-actions');
-    const page = { notes: 0, lists: 0 };
+    const page = { notes: 0, lists: 0, counters: 0 };
     let collection = 'notes';
     let state;
     let draft;
@@ -31,7 +31,119 @@
     function items() { return (draft ?? state?.document)?.[collection] ?? []; }
     function current() { return items()[page[collection]]; }
     const isNote = () => collection === 'notes';
-    const type = () => isNote() ? 'note' : 'checklist';
+    const type = () => isNote() ? 'note' : collection === 'counters' ? 'counter' : 'checklist';
+
+    const priority = { high: 'High', normal: 'Normal', low: 'Low' };
+    const rank = { high: 0, normal: 1, low: 2 };
+    const cadence = days => !days ? 'Once' : days === 1 ? 'Daily' : days === 7 ? 'Weekly' : 'Every ' + days + ' days';
+    let refresh;
+    let activeClock;
+    function scheduleRefresh() {
+      clearTimeout(refresh);
+      if (!visible || pending || draft || document.hidden) return;
+      if (collection === 'counters' && activeClock) {
+        const tick = () => {
+          const now = Date.now();
+          let running = false;
+          for (const { counter, clock } of activeClock) {
+            const ms = counter.elapsed + (counter.started === null ? 0 : Math.max(0, now - counter.started));
+            const secs = Math.floor(ms / 1000);
+            const time = [Math.floor(secs / 3600), Math.floor(secs / 60) % 60, secs % 60]
+              .map(v => String(v).padStart(2, '0')).join(':');
+            if (clock.textContent !== time) clock.textContent = time;
+            running ||= counter.started !== null;
+          }
+          if (running) refresh = setTimeout(tick, 1000);
+        };
+        tick();
+      } else if (collection === 'lists' && items().some(list => list.items.some(task => task.resetDay))) {
+        const next = new Date();
+        next.setHours(24,0,0,50);
+        refresh = setTimeout(() => { if (!draft && !pending) void load(); }, Math.max(100, next.getTime() - Date.now()));
+      }
+    }
+
+    async function applyOne(update) {
+      if (pending || draft || !visible) return;
+      const copy = structuredClone(state.document);
+      update(copy);
+      pending = true;
+      readPane.inert = true;
+      edit.disabled = true;
+      clearTimeout(refresh);
+      const request = ++epoch;
+      try {
+        const result = await dispatch({ action:'save', revision:state.revision, document:copy });
+        if (result?.snapshot) {
+          state = result.snapshot;
+          notice.textContent = '';
+        } else if (visible && request === epoch) await load();
+      } catch {
+        notice.textContent = 'Could not save. Reopen this view to reload.';
+      } finally {
+        pending = false;
+        readPane.inert = false;
+        render();
+      }
+    }
+
+    function renderCounters() {
+      activeClock = [];
+      const cards = element('div','notes-counters');
+      for (const [index,counter] of items().entries()) {
+        const card = element('article','notes-counter');
+        const update = change => applyOne(copy => change(copy.counters[index]));
+        const clock = element('span','notes-clock');
+        activeClock.push({counter,clock});
+        const controls = element('div','notes-toolbar');
+        const running = counter.started !== null;
+        controls.append(button('−1', () => update(c => c.value--), { disabled:counter.value <= -999999 }),
+          element('strong','notes-count',String(counter.value)),
+          button('+1', () => update(c => c.value++), { disabled:counter.value >= 999999 }));
+        const times = element('div','notes-toolbar');
+        times.append(button(running ? 'Pause' : 'Start', () => update(c => {
+          if (c.started === null) c.started = Date.now();
+          else {
+            c.elapsed += Math.max(0, Date.now() - c.started);
+            c.started = null;
+          }
+        })), button('Reset', () => update(c => {
+          c.value = c.elapsed = 0;
+          c.started = null;
+        }), { disabled:running }));
+        card.append(element('h4','notes-title',counter.title), controls, clock, times);
+        cards.append(card);
+      }
+      readPane.replaceChildren(items().length ? cards : element('p','app-view-secondary','Add a counter for each round, stint or resource.'));
+    }
+
+    function taskOptions(task) {
+      const row = element('div', 'notes-toolbar notes-options');
+      const cycle = button('', () => {
+        task.priority = ({ normal:'high', high:'low', low:'normal' })[task.priority ?? 'normal'];
+        display();
+      });
+      const repeat = button('', () => {
+        setDays(!task.repeatDays ? 1 : task.repeatDays === 1 ? 7 : 0);
+      });
+      const less = button('−1 day', () => setDays(task.repeatDays - 1));
+      const more = button('+1 day', () => setDays((task.repeatDays ?? 0) + 1));
+      function setDays(days) {
+        task.repeatDays = Math.min(365, Math.max(0, days));
+        delete task.resetDay;
+        display();
+      }
+      function display() {
+        cycle.textContent = 'Priority · ' + priority[task.priority ?? 'normal'];
+        repeat.textContent = cadence(task.repeatDays);
+        less.disabled = !task.repeatDays;
+        more.disabled = task.repeatDays >= 365;
+      }
+      display();
+      row.append(cycle, repeat, less, more);
+      return row;
+    }
+
 
     function showKeyboard(target) {
       keyboardTarget = target;
@@ -65,6 +177,7 @@
     }
 
     function renderReading(entry) {
+      if (collection === 'counters') return renderCounters();
       if (!entry) {
         readPane.replaceChildren(element('p', 'app-view-secondary', isNote() ? 'No notes yet.' : 'No checklists yet.'));
         return;
@@ -74,18 +187,30 @@
         readPane.replaceChildren(heading, element('p', 'notes-text', entry.body));
         return;
       }
-      const tasks = element('ul', 'notes-tasks');
-      tasks.replaceChildren(...entry.items.map(({ label, done }) => {
-        const row = element('li', '', '');
-        row.dataset.done = String(done);
-        const glyph = element('span', '', done ? '✓' : '○');
-        glyph.setAttribute('role', 'img');
-        glyph.setAttribute('aria-label', done ? 'Done' : 'Open');
-        row.append(glyph, element('span', '', label));
-        return row;
-      }));
       const completed = entry.items.filter(({ done }) => done).length;
-      readPane.replaceChildren(heading, element('p', 'app-view-secondary', `${completed} / ${entry.items.length} done`), tasks);
+      readPane.replaceChildren(heading, element('p', 'app-view-secondary', `${completed} / ${entry.items.length} done`));
+      for (const done of [false,true]) {
+        const group = entry.items.filter(task => task.done === done)
+          .sort((a,b) => rank[a.priority ?? 'normal'] - rank[b.priority ?? 'normal']);
+        if (!group.length) continue;
+        const tasks = element('ul', 'notes-tasks');
+        for (const task of group) {
+          const row = element('li', '', '');
+          row.dataset.done = String(done);
+          const toggle = button(done ? '✓' : '○', () => applyOne(copy => {
+            const item = copy.lists[page.lists].items.find(t => t.id === task.id);
+            item.done = !item.done;
+            delete item.resetDay;
+          }), { pressed:done, label:task.label });
+          const line = element('div','');
+          const meta = [priority[task.priority], task.repeatDays && cadence(task.repeatDays)].filter(Boolean);
+          if (meta.length) line.append(element('small','app-view-secondary',meta.join(' · ')));
+          line.append(element('span','notes-label',task.label));
+          row.append(toggle,line);
+          tasks.append(row);
+        }
+        readPane.append(element('h5','notes-group',done ? 'Completed' : 'Open'),tasks);
+      }
     }
 
     function renderEditor(entry) {
@@ -104,11 +229,16 @@
         editPane.replaceChildren(title, body, remove);
         return;
       }
+      if (collection === 'counters') {
+        editPane.replaceChildren(title, remove);
+        return;
+      }
       const tasks = entry.items.map((task, index) => {
         const line = element('div', 'notes-task-edit');
         const title = field(`Task ${index + 1}`, task.label, limits.task, (value) => { task.label = value; });
         const done = button('Done', () => {
           task.done = !task.done;
+          delete task.resetDay;
           done.setAttribute('aria-pressed', String(task.done));
         });
         done.setAttribute('aria-label', `Task ${index + 1} done`);
@@ -117,7 +247,7 @@
           entry.items.splice(index, 1);
           render();
         });
-        line.append(title, done, deleteTask);
+        line.append(title, done, deleteTask, taskOptions(task));
         return line;
       });
       const add = button('Add task', () => {
@@ -141,19 +271,20 @@
       previous.disabled = pending || page[collection] === 0;
       next.disabled = pending || page[collection] >= total - 1;
       position.textContent = `${page[collection] + 1} / ${total}`;
-      pager.hidden = total <= 1;
+      pager.hidden = total <= 1 || (!draft && collection === 'counters');
       readPane.hidden = Boolean(draft) || state?.status !== 'ready';
       editPane.hidden = !draft;
       editPane.inert = pending;
       edit.hidden = Boolean(draft);
-      edit.disabled = state?.status !== 'ready';
-      edit.textContent = isNote() ? 'Edit notes' : 'Edit checklists';
+      edit.disabled = pending || state?.status !== 'ready';
+      edit.textContent = isNote() ? 'Edit notes' : collection === 'counters' ? 'Edit counters' : 'Edit checklists';
       addEntry.hidden = save.hidden = cancel.hidden = !draft;
       addEntry.textContent = `New ${type()}`;
       addEntry.disabled = pending || total >= (state?.limits?.entries ?? 0);
       save.disabled = cancel.disabled = pending;
       if (draft) renderEditor(current());
       else if (state?.status === 'ready') renderReading(current());
+      scheduleRefresh();
     }
 
     async function saveDraft() {
@@ -189,7 +320,7 @@
       render();
     }
 
-    for (const [id, label] of [['notes', 'Notes'], ['lists', 'Checklists']]) {
+    for (const [id, label] of [['notes', 'Notes'], ['lists', 'Checklists'], ['counters', 'Game counters']]) {
       tabs[id] = button(label, () => {
         collection = id;
         render();
@@ -203,7 +334,10 @@
     });
     const addEntry = button('New note', () => {
       const id = crypto.randomUUID();
-      items().push(isNote() ? { id, title: 'New note', body: '' } : { id, title: 'New checklist', items: [] });
+      if (collection === 'counters') {
+        draft.counters ??= [];
+        draft.counters.push({ id, title:'New counter', value:0, elapsed:0, started:null });
+      } else items().push(isNote() ? { id, title: 'New note', body: '' } : { id, title: 'New checklist', items: [] });
       page[collection] = items().length - 1;
       render();
       editPane.querySelector('input')?.focus({ preventScroll: true });
@@ -221,7 +355,7 @@
     const next = button('Next', () => { page[collection]++; render(); });
     const position = element('span', 'app-view-secondary');
     actions.append(edit, addEntry, save, cancel);
-    toolbar.append(tabs.notes, tabs.lists, actions);
+    toolbar.append(tabs.notes, tabs.lists, tabs.counters, actions);
     pager.append(previous, position, next);
     root.append(toolbar, notice, pager, readPane, editPane, keyboardPanel);
     container.append(root);
@@ -232,9 +366,20 @@
       visible = active;
       epoch++;
       if (active && !draft) void load();
-      if (!active) showKeyboard(null);
+      if (!active) {
+        clearTimeout(refresh);
+        showKeyboard(null);
+      }
     }
-    return { setVisible, destroy: () => setVisible(false) };
+    function onVisibility() {
+      if (!document.hidden && visible && !draft && !pending && collection === 'lists') void load();
+      else scheduleRefresh();
+    }
+    document.addEventListener('visibilitychange', onVisibility);
+    return { setVisible, destroy() {
+      setVisible(false);
+      document.removeEventListener('visibilitychange', onVisibility);
+    } };
   }
 
   window.LastraNotesView = { mount };

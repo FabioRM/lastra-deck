@@ -11,8 +11,42 @@ function subscribe(channel, callback) {
   return () => ipcRenderer.off(channel, handler);
 }
 
+// No page API for pointer movement. The main process receives only trusted
+// contact boundaries, never a requested destination or a window handle.
+let cursorTracking;
+subscribe('deck:appearance',settings=>{
+  const enabled=process.platform==='win32' && settings.cursorReturn===true;
+  if(enabled===Boolean(cursorTracking)) return;
+  cursorTracking?.abort();
+  cursorTracking=undefined;
+  if(!enabled) return;
+  cursorTracking=new AbortController();
+  const options={capture:true,passive:true,signal:cursorTracking.signal};
+  const held=new Set();
+  const send=(kind,event)=>ipcRenderer.send('deck:touch-boundary',kind,performance.timeOrigin+event.timeStamp);
+  function listen(event) {
+    if(!event.isTrusted) return;
+    if(event.pointerType!=='touch') {
+      if(held.size) send('cancel',event);
+      return;
+    }
+    if(event.type==='pointerdown') {
+      if(!held.size) send(event.isPrimary ? 'start' : 'cancel',event);
+      held.add(event.pointerId);
+    } else if(held.delete(event.pointerId)) {
+      if(event.type!=='pointerup') send('cancel',event);
+      else if(!held.size) send('end',event);
+    }
+  }
+  for(const name of ['pointerdown','pointerup','pointercancel','lostpointercapture']) window.addEventListener(name,listen,options);
+  document.addEventListener('visibilitychange',event=>{
+    if(document.hidden) {held.clear();send('cancel',event);}
+  },options);
+});
+
 contextBridge.exposeInMainWorld('lastra', {
   getProfile: () => ipcRenderer.invoke('profile:get'),
+  diagnoseShortcut: (revision, id) => ipcRenderer.invoke('shortcuts:diagnose', revision, id),
   searchShortcuts: (revision) => ipcRenderer.invoke('shortcuts:search', revision),
   pinShortcut: (revision, id, enabled, capacity) => ipcRenderer.invoke('shortcuts:pin', revision, id, enabled, capacity),
   onLanguage: (callback) => subscribe('ui-language', callback),
@@ -55,6 +89,8 @@ contextBridge.exposeInMainWorld('lastra', {
   onStatsIncidents: (callback) => subscribe('stats:incidents:update', callback),
   selectStatsTab: (id) => ipcRenderer.invoke('stats:tab', id),
   stopStats: () => ipcRenderer.invoke('stats:stop'),
+  statsUsage: (command) => ipcRenderer.invoke('stats:usage', command),
+  onBreakReminder: (callback) => subscribe('break:reminder', callback),
   statsRecording: (action) => ipcRenderer.invoke('stats:recording', action),
   onDashboardCalendar: (callback) => subscribe('dashboard:calendar', callback),
   press: (id, kind, revision, token, trace) => ipcRenderer.invoke('key:press', id, kind, revision, token, trace),
@@ -71,6 +107,10 @@ contextBridge.exposeInMainWorld('lastra', {
   revealDesktop: () => ipcRenderer.invoke('desktop-reveal:begin'),
   selectActivity: (id) => ipcRenderer.invoke('activity:select', id),
   lockPage: () => ipcRenderer.invoke('page:lock'),
+  voice:command=>ipcRenderer.invoke('voice:command',command),
+  onVoiceReady:callback=>subscribe('voice:ready',callback),
+  powerPoint: command => ipcRenderer.invoke('powerpoint',command),
+  onPowerPointFocus: callback=>subscribe('powerpoint:focus',callback),
   readDisplayBacklight: () => ipcRenderer.invoke('display:backlight:read'),
   setDisplayBacklight: (token, percent) => ipcRenderer.invoke('display:backlight:set', token, percent),
   displayBacklightWidgets: (command) => ipcRenderer.invoke('display:backlight:widgets', command),
@@ -78,6 +118,7 @@ contextBridge.exposeInMainWorld('lastra', {
   changeAudio: (device, level, inputId) => ipcRenderer.invoke('audio:change', device, level, inputId),
   getAudioOutputs: () => ipcRenderer.invoke('audio:outputs:list'),
   setAudioOutput: (id) => ipcRenderer.invoke('audio:outputs:select', id),
+  touchControl: (phase, token, ...params) => ipcRenderer.invoke('touch:control', phase, token, ...params),
   startPushToTalk: (token, inputId) => ipcRenderer.invoke('audio:ptt:start', token, inputId),
   renewPushToTalk: (token) => ipcRenderer.invoke('audio:ptt:renew', token),
   stopPushToTalk: (token) => ipcRenderer.invoke('audio:ptt:stop', token),
@@ -88,10 +129,18 @@ contextBridge.exposeInMainWorld('lastra', {
   onWeather: (callback) => subscribe('weather', callback),
   onFeeds: (callback) => subscribe('feeds', callback),
   setFeedsVisible: visible => ipcRenderer.send('feeds:visibility',visible === true),
+  readFrame: (kind,slot,index) => ipcRenderer.invoke('widgets:frame',kind,slot,index),
+  readWidgetSource: (kind, slot) => ipcRenderer.invoke('widgets:source', kind, slot),
+  openWidgetEntry: (slot, token) => ipcRenderer.invoke('widgets:open-entry', slot, token),
   readFeeds: () => ipcRenderer.invoke('feeds:read'),
   updateStatus: () => ipcRenderer.invoke('update:status'),
   onUpdateStatus: (callback) => subscribe('update:status', callback),
   updateCommand: (action, version) => ipcRenderer.invoke('update:command', action, version),
+  onDeckLink: (cb) => subscribe('deck:link', ({kind,id,revision,token}) => {
+    const shown = cb({kind,id,revision}) === true;
+    ipcRenderer.send('deck:link-result',{token,shown});
+  }),
+  onScriptStates: (cb) => subscribe('deck:script-states', cb),
   onProfile: (cb) => subscribe('profile', cb),
   onSensors: (cb) => subscribe('sensors', cb),
   watchSensorWidgets: (ids) => ipcRenderer.invoke('sensors:widgets', ids),
@@ -108,6 +157,7 @@ contextBridge.exposeInMainWorld('lastra', {
   productionModes: (command) => ipcRenderer.invoke('production:modes', command),
   onProductionModes: (callback) => subscribe('production:modes:update', callback),
   onObs: (cb) => subscribe('obs', cb),
+  getPlayerPeak: (sessionId) => ipcRenderer.invoke('media:player-peak',sessionId),
   getNowPlaying: (artworkId, selectionId, route) => ipcRenderer.invoke('media:snapshot', artworkId, selectionId, route),
   changeNowPlaying: (command) => ipcRenderer.invoke('media:change', command),
   seekMediaVerified: (target) => ipcRenderer.invoke('media:seek:verified', target),

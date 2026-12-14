@@ -109,6 +109,14 @@ class ClipboardPins {
     return review;
   }
 
+  selectedPin() {
+    try {
+      const current=this.getReview(this.review?.token,'saved');
+      if (this.pins.some(item=>item.id===current.id)) return {token:current.token,text:current.text};
+    } catch { /* No current saved preview on this deck. */ }
+    return null;
+  }
+
   persist(next) {
     if (this.mode === 'protected') {
       try {

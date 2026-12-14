@@ -171,7 +171,7 @@ function report({ id, kind, revision, activity }) { return { id, kind, revision,
 function preview(view) {
   const commands = view.shortcuts.map(({ id, label }) => ({ id, label, kind: 'shortcut' }));
   if (view.url || !view.match.titleContains) commands.unshift({ id: 'open', label: 'Open app', kind: 'open-app' });
-  const widgets = view.widgets.map(({ settings, ...placement }) => placement);
+  const widgets = view.widgets.map(({ settings, visibility, expandable, banner, ...placement }) => placement);
   return { grid: VIEW_GRID, widgets, commands, iconAvailable: iconExists(view.icon), offline: true };
 }
 

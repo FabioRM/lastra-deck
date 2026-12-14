@@ -1,0 +1,99 @@
+{
+  "habitat": "alien",
+  "focus": "iceStilt",
+  "seed": 32356,
+  "quality": "balanced",
+  "zoom": 2,
+  "rate": "30",
+  "camera": "fixed",
+  "textures": false,
+  "scenery": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "touch": false,
+  "night": false,
+  "frames": [
+    {
+      "frame": 2,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.975359561221084,
+      "z": -2.193409656120171
+    },
+    {
+      "frame": 4,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.973103072295375,
+      "z": -2.201386379982533
+    },
+    {
+      "frame": 6,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.968677196567889,
+      "z": -2.2136364678211864
+    },
+    {
+      "frame": 8,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.961021656952337,
+      "z": -2.229660200601151
+    },
+    {
+      "frame": 10,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.949353769815332,
+      "z": -2.248895386764288
+    },
+    {
+      "frame": 12,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.933365894594746,
+      "z": -2.2709447254991684
+    },
+    {
+      "frame": 14,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.913102963714657,
+      "z": -2.2953174648729444
+    },
+    {
+      "frame": 16,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.890946891417906,
+      "z": -2.319234195606433
+    },
+    {
+      "frame": 18,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.8677223163683605,
+      "z": -2.342116136026811
+    },
+    {
+      "frame": 20,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.843679677661,
+      "z": -2.3641378397732753
+    },
+    {
+      "frame": 22,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.818967111084654,
+      "z": -2.3854054203981465
+    },
+    {
+      "frame": 24,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.79372479117748,
+      "z": -2.4060419269788227
+    }
+  ]
+}

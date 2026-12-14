@@ -14,6 +14,24 @@ const { CATALOG_VERSION, PROTOCOLS, LIVE_OPERATIONS, TOOLS, RESOURCES, RESOURCE_
   paginate } = require('../../src/main/mcp-catalog');
 
 const NAME = 'lastra';
+const MODERN = '2026-07-28';
+const TASKS = 'io.modelcontextprotocol/tasks';
+function taskStatus(data, created, content) {
+  const working = ['running', 'cancelling'].includes(data.status);
+  const status = working ? 'working' : data.status === 'cancelled' ? 'cancelled' : 'completed';
+  const current = data.steps.find(step => step.status === 'running');
+  return {
+    resultType: created ? 'task' : 'complete', taskId: data.batch, status,
+    statusMessage: current?.action?.status ?? data.status,
+    createdAt: new Date(data.createdAt).toISOString(), lastUpdatedAt: new Date(data.updatedAt).toISOString(),
+    ttlMs: data.ttlMs, pollIntervalMs: 1000,
+    ...(!created && status === 'completed' && { result: content(data, data.status === 'failed') }),
+  };
+}
+const LAYOUT_APP = {
+  uri:'ui://lastra/layout',name:'Lastra layout',mimeType:'text/html;profile=mcp-app',
+  description:'Inspect deck sheets, widget positions and persistent keys without running commands.',
+};
 const { version: VERSION } = require('../../package.json');
 
 function resourceParameters(uri) {
@@ -32,12 +50,16 @@ function resourceParameters(uri) {
 
 function createSession({ credential, connect = connectAgent, send }) {
   let protocol;
+  let legacy;
+  let legacyApp = false;
+  const tasks = new Map();
+  let layoutApp=false;
   let link;
   const subscriptions = new Map();
   const error = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } });
   // A result that cannot be framed (for example one over the size limit) becomes a JSON-RPC error
   // for that request, so one oversized answer never ends the whole session.
-  const reply = (id, result) => {
+  const respond = (id, result) => {
     try { return send({ jsonrpc: '2.0', id, result }); }
     catch (problem) { return error(id, -32603, problem.message); }
   };
@@ -88,6 +110,9 @@ function createSession({ credential, connect = connectAgent, send }) {
           : operation?.scope ?? operation?.anyScopes?.join(' or ') ?? (operation ? 'agent credential' : 'none'),
         prerequisite: operation ? 'Running Windows instance with an active client grant' : 'Local stdio server',
         reason: status === 'unavailable' ? (connection.status === 'connected' ? 'The scope or activity is unavailable.' : connection.reason)
+          : entry.name === 'snippet_preview' ? 'Renders supplied text offline.'
+          : entry.name === 'profile_exchange' ? 'Converts supplied contents and bundled templates offline.'
+          : entry.name === 'widget_package' ? 'Uses bundled schemas and fixtures without installing or publishing.'
           : entry.name === 'search_catalog' ? 'Uses the bundled offline catalogs.'
             : entry.name === 'compose_macro' ? 'Validates the supplied macro without running it.'
               : entry.name === 'simulate_gesture' ? 'Uses fixture input, foreground windows, and provider events.'
@@ -112,6 +137,18 @@ function createSession({ credential, connect = connectAgent, send }) {
     if (name === 'search_catalog') {
       try { return content(searchCatalog(args)); }
       catch (problem) { return content({ message: problem.message }, true); }
+    }
+    if (name === 'snippet_preview') {
+      try { return content(require('../../src/main/mcp-reusable').preview(args)); }
+      catch (problem) { return content({message:problem.message}, true); }
+    }
+    if (name === 'profile_exchange') {
+      try { return content(await require('../../src/main/mcp-exchange').exchangeProfile(args)); }
+      catch (problem) { return content({message:problem.message}, true); }
+    }
+    if (name === 'widget_package') {
+      try { return content(require('../../src/main/mcp-widget-package').author(args)); }
+      catch (problem) { return content({message:problem.message}, true); }
     }
     if (name === 'compose_macro') {
       try { return content(composeMacro(args)); }
@@ -148,27 +185,72 @@ function createSession({ credential, connect = connectAgent, send }) {
       if (jsonrpc !== '2.0' || typeof method !== 'string') return error(null, -32600, 'Invalid request.');
       if (id === undefined) return;
       if (typeof id !== 'string' && !Number.isSafeInteger(id)) return error(null, -32600, 'Invalid request ID.');
-      if (method === 'initialize') {
+      const version = params?._meta?.['io.modelcontextprotocol/protocolVersion'];
+      const modern = version === MODERN;
+      if (version !== undefined && !modern) return send({ jsonrpc: '2.0', id,
+        error: { code: -32022, message: 'Unsupported protocol version', data: { supported: [MODERN], requested: version } } });
+      const reply = (key, result) => respond(key, modern ? { resultType: 'complete', ...result } : result);
+      const extensions = params?._meta?.['io.modelcontextprotocol/clientCapabilities']?.extensions;
+      protocol = modern ? PROTOCOLS[0] : legacy;
+      const appTypes = extensions?.['io.modelcontextprotocol/ui']?.mimeTypes;
+      layoutApp = modern ? Array.isArray(appTypes) && appTypes.includes(LAYOUT_APP.mimeType) : legacyApp;
+      if (modern && method === 'server/discover') return reply(id, {
+        supportedVersions: [MODERN], capabilities: { tools: {}, resources: {}, prompts: {}, extensions: { [TASKS]: {} } },
+        _meta: { 'io.modelcontextprotocol/serverInfo': { name: NAME, version: VERSION } },
+      });
+      if (!modern && method === 'initialize') {
         const requested = params?.protocolVersion;
+        const types=params?.capabilities?.extensions?.['io.modelcontextprotocol/ui']?.mimeTypes;
+        layoutApp=Array.isArray(types) && types.includes(LAYOUT_APP.mimeType);
         protocol = PROTOCOLS.includes(requested) ? requested : PROTOCOLS[0];
+        legacy = protocol;
+        legacyApp = layoutApp;
         return reply(id, { protocolVersion: protocol,
           capabilities: { tools: {}, resources: { subscribe: true }, prompts: {} }, serverInfo: { name: NAME, version: VERSION } });
       }
       if (method === 'ping') return reply(id, {});
       if (!protocol) return error(id, -32002, 'Initialize the Lastra server first.');
+      if (modern && method.startsWith('tasks/')) {
+        const batch = params?.taskId;
+        if (!(tasks.get(batch) > Date.now())) return error(id, -32602, 'Unknown Lastra task.');
+        if (method === 'tasks/update') return error(id, -32602, 'Only the deck can review a saved gesture.');
+        if (!['tasks/get', 'tasks/cancel'].includes(method)) return error(id, -32601, 'Method unavailable.');
+        try {
+          const cancel = method === 'tasks/cancel';
+          const result = await liveRead('batch', { command: cancel ? 'cancel' : 'status', batch });
+          if (!result.ok) return error(id, -32602, 'Lastra task unavailable.');
+          return reply(id, cancel ? {} : taskStatus(result.data, false, content));
+        } catch { return error(id, -32603, 'Lastra task unavailable.'); }
+      }
       const collections = {
         'tools/list': ['tools', TOOLS.map(({ example, ...entry }) => {
           if (protocol !== PROTOCOLS[0]) delete entry.outputSchema;
+          if (layoutApp && ['profile_layout','preview_profile'].includes(entry.name)) {
+            return {...entry,_meta:{ui:{resourceUri:LAYOUT_APP.uri}}};
+          }
           return entry;
         })],
-        'resources/list': ['resources', RESOURCES],
+        'resources/list': ['resources', layoutApp?[...RESOURCES,LAYOUT_APP]:RESOURCES],
         'prompts/list': ['prompts', PROMPTS],
       };
       if (Object.hasOwn(collections, method)) {
         try { return reply(id, paginate(...collections[method], params?.cursor)); }
         catch (problem) { return error(id, -32602, problem.message); }
       }
-      if (method === 'tools/call' && typeof params?.name === 'string') return reply(id, await tool(params.name, params.arguments ?? {}));
+      if (method === 'tools/call' && typeof params?.name === 'string') {
+        const result = await tool(params.name, params.arguments ?? {});
+        const capability = extensions?.[TASKS];
+        if (modern && capability && typeof capability === 'object' && !Array.isArray(capability)
+            && params.name === 'batch' && params.arguments?.command === 'run' && !result.isError) {
+          const data = /** @type {any} */ (result.structuredContent);
+          if (data?.status === 'running') {
+            for (const [key, expires] of tasks) if (expires <= Date.now()) tasks.delete(key);
+            tasks.set(data.batch, data.createdAt + data.ttlMs);
+            return reply(id, taskStatus(data, true, content));
+          }
+        }
+        return reply(id, result);
+      }
       if (method === 'resources/templates/list') {
         try { return reply(id, paginate('resourceTemplates', RESOURCE_TEMPLATES, params?.cursor)); }
         catch (problem) { return error(id, -32602, problem.message); }
@@ -194,6 +276,11 @@ function createSession({ credential, connect = connectAgent, send }) {
         }
       }
       if (method === 'resources/read') {
+        if (layoutApp && params?.uri===LAYOUT_APP.uri) {
+          const text=fs.readFileSync(require('node:path').join(__dirname,'layout.html'),'utf8');
+          return reply(id,{contents:[{uri:LAYOUT_APP.uri,mimeType:LAYOUT_APP.mimeType,text,
+            _meta:{ui:{csp:{connectDomains:[],resourceDomains:[]}}}}]});
+        }
         const resource = RESOURCES.find(({ uri }) => uri === params?.uri);
         let value;
         if (resource?.uri === 'lastra://v1/capabilities') value = await capabilities();
@@ -251,17 +338,38 @@ function serve(credential) {
 }
 
 /**
- * @param {string[]} argv
+ * @param {string[]} args
  * @param {string | undefined} credential
  */
-async function run([mode, file], credential) {
+async function run(args, credential) {
+  if (args[0] === '--managed' && args.length === 3) {
+    return serve(require('../../src/main/mcp-client-setup').managedCredential(args[1], args[2]));
+  }
+  const [mode,file] = args;
+  if (['--list','--call','--watch'].includes(mode)) {
+    const { localCli } = require('../../src/main/local-cli');
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    process.once('SIGINT',stop);
+    process.once('SIGTERM',stop);
+    const output = value => new Promise((resolve,reject) => {
+      process.stdout.write(JSON.stringify(value) + '\n',error => error ? reject(error) : resolve(true));
+    });
+    try {
+      if (!await localCli(args,credential,output,{signal:controller.signal})) process.exitCode = 1;
+    } finally {
+      process.off('SIGINT',stop);
+      process.off('SIGTERM',stop);
+    }
+    return;
+  }
   if (!mode) return serve(credential);
   if (mode === '--check') {
     const link = await connectAgent(credential);
     try { writeFrame(process.stdout, await link.call('connection')); } finally { link.close(); }
     return;
   }
-  if (!['--validate', '--preview'].includes(mode) || !file) throw new Error('Use --check, --validate PROFILE, or --preview PROFILE.');
+  if (!['--validate', '--preview'].includes(mode) || !file) throw new Error('Use --list, --call, --watch, --check, --validate PROFILE or --preview PROFILE.');
   const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
   const layout = offlineLayout(raw);
   writeFrame(process.stdout, mode === '--preview' ? layout : { valid: true });

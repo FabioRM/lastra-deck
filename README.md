@@ -8,7 +8,17 @@ The Deck and automatic shortcut profiles also have an experimental Linux mode fo
 
 ![Landscape Deck Keys with the icon toolbar aligned to the key grid](docs/preview-states.png)
 
-## New in 2.10.0
+## New in 3.0.0
+
+- **Studio rehearsal** links a cue timer, a shot preview and audio controls on one page. Try the included sample profile before connecting OBS.
+- **Desktop pin** keeps a live copy of one visible key or widget on your main monitor. Clicks pass through to the app underneath.
+- **Agent access** lets you review requests from Claude Code and Codex on the deck. Connect a client with a separate grant and choose which controls it can use.
+- **Connected devices** add room controls for Home Assistant, local lights, paired phones and optional flight and racing instruments.
+- **Touch and graphics** add optional cursor return after a Windows panel touch, adjustable antialiasing and anisotropic filtering. Watch fish steer around obstacles and land animals plant their feet through turns.
+
+[See the new screens](https://fabiorm.github.io/lastra-deck/#new-in-300) · [Studio rehearsal profile](profiles/rehearsal.json) · [Compare wildlife motion](https://fabiorm.github.io/lastra-deck/habitat-studies/steps.html)
+
+## Power saving and performance
 
 - **[Power saving](docs/idle-screen.md#automatic-game-saver)** limits the habitats and Deck pet to 20 fps. On Windows, switch it on automatically for fullscreen apps or listed games, with exceptions for individual apps.
 - **[Stats → Session](docs/telemetry.md#diagnostic-sessions)** records readings for up to an hour and exports CSV. With local history enabled, view energy use and estimated cost from available power sensors.
@@ -41,11 +51,11 @@ The deck comes with 14 themes and five quick looks. [Deck look](docs/deck-look.m
 
 ## Getting started
 
-Download Lastra 2.10.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v2.10.0/Lastra-Setup-2.10.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v2.10.0/Lastra-2.10.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v2.10.0/Lastra-2.10.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v2.10.0)
+Download Lastra 3.0.0 for your system. [Windows x64 installer](https://github.com/FabioRM/lastra-deck/releases/download/v3.0.0/Lastra-Setup-3.0.0.exe) · [Linux .deb](https://github.com/FabioRM/lastra-deck/releases/download/v3.0.0/Lastra-3.0.0-linux-amd64.deb) · [Linux AppImage](https://github.com/FabioRM/lastra-deck/releases/download/v3.0.0/Lastra-3.0.0-linux-x86_64.AppImage) · [Checksums and reviewed source](https://github.com/FabioRM/lastra-deck/releases/tag/v3.0.0)
 
 Set the XENEON EDGE to **Extend these displays** in Windows Display settings. The panel runs at 2560 × 720 in landscape and 720 × 2560 in portrait.
 
-**Install the app.** Run `Lastra-Setup-2.10.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
+**Install the app.** Run `Lastra-Setup-3.0.0.exe` on Windows x64. It installs for the current user in `%LOCALAPPDATA%\Programs\Lastra` and adds Start menu and desktop shortcuts. The Windows installer is unsigned. Settings and profiles live in `%APPDATA%\Lastra` and survive updates and uninstalls. [Linux setup](docs/linux-deck.md) · [Windows update behavior](docs/releasing.md#update-behavior)
 
 **Run from source.** Install **Node.js 22.12.0 or later**, as required by the Electron installer, then run these commands from the project directory. Source runs never check for updates. To build the installer yourself, see [Releasing](docs/releasing.md).
 
@@ -103,7 +113,7 @@ Choose **Settings → Habitats → Environment** to display an aquarium, terrari
 
 Resting land animals behave like their real counterparts: agamas bob their heads, frogs inflate their vocal sacs, rodents sit up to sniff, snakes raise their heads, mantises sway like a leaf, birds turn their heads, butterflies open and close their wings and tortoises draw their heads in, without ever holding up their movement. Feet leave prints in sand, soil and mud, snakes draw grooves, sidewinders leave diagonal marks and hoppers land in a puff of dust. **Rain and misting** brings occasional or frequent showers to the vivarium, paludarium and rainforest: the leaves and ground get wet, drops ripple the paludarium water, most animals look for cover and the frogs come out to call.
 
-Animals seek shelter, bask and visit the scenery even with **Smart animal behaviour** off. Enable it for more frequent route and neighbour checks. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 2.10.0](https://fabiorm.github.io/lastra-deck/changelog.html#v2-10-0)
+Animals seek shelter, bask and visit the scenery even with **Smart animal behaviour** off. Enable it for more frequent route and neighbour checks. Switch textures per environment, choose shadow detail and ambient occlusion, or adjust the shared gamma control. **Follow the sun** uses the configured weather location and date, or you can set your own sunrise and sunset. [What's new in 3.0.0](https://fabiorm.github.io/lastra-deck/changelog.html#v3-0-0)
 
 Animation pauses when you switch views or the idle cover appears. [Watch the aquarium and feeding demos](https://fabiorm.github.io/lastra-deck/#aquarium)
 
@@ -116,6 +126,14 @@ Under **Circadian lighting**, **Night bioluminescence** lights the markings of t
 Adjust **Night brightness** and **Glow intensity** independently. **Day** and **Night** change the desktop preview and the XENEON EDGE together. Moving either night slider switches both previews to **Night**. Choose **Live cycle** to preview the schedule. Leaving the habitat settings ends the preview. Choose **Save configuration** to keep your changes.
 
 ![A green sea turtle crosses the coral reef on a CORSAIR XENEON EDGE](docs/preview-aquarium-reef.webp)
+
+## PowerPoint on Windows
+
+Open **Deck Keys → Tools → PowerPoint** while a single desktop slide show is running. The remote shows the slide index, the presentation’s slide count and [elapsed show time](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.presentationelapsedtime). Previous and Next follow the show’s own steps, including animations. The controls stop at the first and last slide. Select **Black screen** to blank the projected slide and **Resume show** to restore it. The remote waits when no show is running, more than one show is open, or PowerPoint reports an unsupported [show state](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.ppslideshowstate).
+
+**Show speaker notes** reads up to 3,000 characters from the body placeholder on the current slide’s [notes page](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slide.notespage). This switch starts off each time. Closing the remote or locking the session clears its notes. The remote sends no keyboard shortcuts and never opens a presentation. If Office is busy, wait for a fresh reading before trying again.
+
+For edit mode see [PowerPoint zoom on a fader or encoder](docs/widgets.md#powerpoint-zoom).
 
 ## Tools and Pomodoro
 
@@ -144,7 +162,7 @@ In **Tools → Habitats**, choose an environment under **World** and tap **Open 
 - **Feeds** shows the weather for a saved place, stock quotes, and currency rates. The sky follows local sunrise and sunset, and the card includes the moon phase plus today's low and high. Where reported, Feeds shows the market cap for each ticker and totals the displayed tickers by denomination. [Yahoo Finance market data](https://finance.yahoo.com/)
 - **Stats** shows current readings and charts for the processor, graphics, memory, displays, app frame performance, storage, and cooling. Configure Overview card order and width, and place up to four readings on one graph with separate scales by unit. [Telemetry guide](docs/telemetry.md)
 - **OBS** shows live recording and streaming status and provides controls for scenes and sources. [OBS setup](docs/obs.md)
-- **Apps** offers searchable, pinnable views for Spotify, Docker and Compose, Kubernetes, GitHub Checks, WSL, Windows Terminal, and custom apps. **Action history** shows up to 100 completed command attempts from the current session. [App views](docs/app-views.md) · [Kubernetes](docs/kubernetes.md) · [GitHub Checks](docs/github-checks.md)
+- **Apps** offers searchable, pinnable views for Spotify, Docker and Compose, Kubernetes, GitHub Checks, WSL, Windows Terminal, and custom apps. **Action history** shows up to 100 completed command attempts from the current session. [App views](docs/app-views.md) · [Browser tabs](docs/browser-tabs.md) · [Windows notifications](docs/windows-notifications.md) · [Voice tools](docs/voice-tools.md) · [Submixes](docs/submixes.md) · [Kubernetes](docs/kubernetes.md) · [GitHub Checks](docs/github-checks.md) · [Local AI](docs/local-ai.md) · [Home Assistant](docs/home-assistant.md) · [Homelab and monitoring](docs/prometheus.md)
 - **Emoji** puts frequently used emoji at the top of one vertically scrollable grid. Swipe up or down, use the mouse wheel, or search with the touch keyboard. Tap an emoji to insert it into the active text field. The Emoji button stays selected while the view is open. Tap it again, or press Escape, to return to Deck Keys. **OBS** works the same way with its button, and **Apps** with the Tools button it opens from.
 
 ![Lastra Stats overview with sample CPU, GPU, memory, display, frame rate, disk, and temperature readings](docs/preview-stats.png)
@@ -167,7 +185,7 @@ Open **Monitoring watchlist** in **Apps** to keep selected hardware, app, and se
 - To see the desktop behind the deck, select **Reveal desktop** in Tools or in **Deck behavior**. **Restore deck** returns to the previous view, page, and lock setting. Display settings also offer an optional swipe up from the bottom edge of Deck Keys.
 - Tap the current page name in Deck Keys to jump to a saved page. Set favorites in **Settings → Deck behavior → Deck organization**. Each activity keeps its own favorites and six most recently opened pages.
 - In the editor, set a page’s **Folder path** to group its keys, for example `Work / Editing`. Deck Keys shows the current folder below the page name. **Pages** opens that folder and lets you tap a parent, **All pages**, or **Home**.
-- Switch between **Main**, **Work**, **Meeting**, **Gaming**, and **Streaming** from Deck Keys or **Settings → Deck behavior → Activity profile**. Each stores its own pages, backups, and navigation. An open editor continues to save to the activity shown in its title.
+- Switch between **Main**, **Work**, **Meeting**, **Gaming**, and **Streaming** from Deck Keys or **Settings → Deck behavior → Activity profile**. Each stores its own pages, backups, and navigation. An open editor continues to save to the activity shown in its title. [Automatic activities and event actions](docs/activity-rules.md) covers opt-in calendar, game, call and OBS rules, audio presets and bar keys at sign-in, timer completion or scene changes.
 - A contextual page binds to the foreground window that it represents. Switching windows cancels pending gestures and queued work for the previous deck revision. A locked contextual page stays visible and reads **Target inactive** until its window returns. Lastra rechecks the window before each keyboard step in a contextual macro.
 - The **Apps** catalog opens separately. Its **Follow foreground** setting is optional.
 - A circle marks a **long press** of 550 ms. A dash marks a **double tap**. For double-tap keys, Lastra waits up to 320 ms before running the single-tap action.
@@ -214,13 +232,61 @@ Lastra loads the official library in a background process and samples sensors ev
 
 The Deck side panel shows the current CPU, RAM, and GPU readings. Add a **System metric** graph widget when you want to see a history chart. [Telemetry guide](docs/telemetry.md)
 
+## Storage
+
+Open **Settings → General → Storage map** for a read-only folder map, a review of old temporary files and pip cache entries, and a Docker, WSL and model storage inventory. See [cleanup limits and confirmations](docs/storage.md).
+
+## First launch and updates
+
+The installed app opens a setup card on a new installation. Check the detected displays, choose how you plan to use the deck, then review the suggested template. Copy individual pages or a complete layout into the editor draft and save when ready. The recommended display uses automatic detection unless you explicitly select a different screen. The short tour runs only when requested.
+
+After an upgrade Lastra shows highlights from the bundled changelog once per version. Revisit **About → Getting started** for setup, the tour or version notes. Development copies and isolated previews skip automatic prompts. **Settings → System → Updates** provides recovery steps when the updater reports a connection, storage, permissions or verification problem.
+
 ## Interface language
 
-Use **Settings → General → Interface language** to choose **System language**, **Italiano**, or **English**. Lastra defaults to the first supported language in Windows preferences and falls back to English. Changing the interface language keeps the current draft and undo history. Key and page names, the Office shortcut language, and the profile's date and time format are stored in the profile. Specialized messages without an Italian translation appear in English.
+Use **Settings → General → Interface language** to choose **System language**, **Italiano**, or **English**. Lastra defaults to the first supported language in Windows preferences and falls back to English. Changing the interface language keeps the current draft and undo history. Key and page names, the Office shortcut language, and the profile's date and time format are stored in the profile. The integration inspector, update guidance and touch diagnostics use the same catalog. External messages and missing translations retain their original text.
 
 Use **Ctrl+,** to open Settings and focus search. Search by section and setting name, or use **Jump to…** in the sidebar to go straight to a control. The **About** tab includes the installed version, project links, and shortcuts to diagnostics and configuration backup.
 
+### Phones and tablets
+
+In **Settings → Deck behavior**, choose **Manage devices** to pair a phone or tablet over HTTPS. Each device has its own layout, page and allowed media or timer commands. The server starts off. See [pairing and revocation](docs/companion.md) and [automatic night dimming](docs/idle-screen.md#windows-session-and-night-dimming).
+
+### Widget packages
+
+Use **Page builder → Widget package** to inspect and preview a local package. The [widget SDK guide](docs/widget-packages.md) includes a sample, command-line tools, supported capabilities and the limited iCUE manifest conversion.
+
+### Steam games and game captures
+
+On Windows, open **Page builder → Steam game keys** in the editor. Select up to 72 installed titles, preview the pages and apply them to the draft. Local cached art is embedded when available. Missing art uses a gamepad icon. Lastra reads Steam's installed manifests on demand. Set `LASTRA_STEAM_DIR` to a local Steam installation directory before starting Lastra if the registry and default location do not find it. Review the selected titles because Steam may also list installed tools.
+
+The key keeps its numeric Steam App ID. A press checks installation again and tries to focus a window running from the game folder. Otherwise it asks Steam to launch that ID using the [Steam client URL](https://partner.steamgames.com/doc/api/steam_api#SteamAPI_RestartAppIfNecessary). Launchers running outside the game folder may need Steam to bring the game forward.
+
+Use **Apps → Game captures** with a game in the foreground. Refresh after changing the active window. **Screenshot** uses the [Game Bar screenshot shortcut](https://support.microsoft.com/en-us/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar). **Save recent clip** uses [Win+Alt+G](https://news.xbox.com/en-us/2015/07/30/windows-for-the-record-a-game-bar-howto/). Enable background recording in Windows for clips. Lastra leaves those settings alone. The view looks for a single new PNG or MP4 with stable size and modification time in **Videos → Captures** for up to eight seconds. Moved folders, slow writes or multiple new files can leave a save unconfirmed. Refresh to see the last twelve files and reveal one in Explorer.
+
+### Agent activity and Codex
+
+Open **Apps → Agent activity** for reported runs, requests and progress alongside Claude and Codex sessions. Use **Apps → Codex** to configure [local status and session shortcuts](docs/mcp-run-activity.md#codex-and-claude-sessions).
+
+### Windows & files
+
+Select **Apps → Windows & files** on Windows. The window list refreshes every three seconds while visible. Star up to twelve apps on this PC. A solid dot marks a running app. Tap its name to focus it, or launch the saved executable if the app is closed. After an executable changes, unpin the old entry and star the updated app. **Close window** requires confirmation and checks the title, process and window again. Lastra skips protected processes and sends a [normal window close request](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-close) so the app can ask to save edits. The [critical process check](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-isprocesscritical) must succeed.
+
+**Find files** queries the local [Windows Search index](https://learn.microsoft.com/en-us/windows/win32/search/using-sql-and-aqs-to-query-the-index) when you tap Search. Combine a name fragment, extension, last modification period and size. Tap a filter chip to clear it. Up to 40 recent matches appear. Open supported documents, pictures and media with their default app. Scripts, programs, shortcuts and unrecognised formats offer **Show in folder** only. Search again after five minutes. Files outside indexed locations may be missing.
+
+### Moving to another PC
+
+Use **Settings → Configuration backup** to save one JSON file outside Lastra's settings directory (up to 16 MiB). It includes saved activity profiles, deck preferences, favourite pages, workspaces, watchlists, snippets, presets and service checks. Protected credentials, pinned clipboard contents and recent pages stay on the original PC. If an HTTP check has a query string, the entire service checks file is omitted. Review the list of connections to set up again.
+
+Keep the archive private. It can contain personal text, addresses and actions that run programs. Only restore trusted files. Choose **Restore configuration**, review the changes and service targets, then restart Lastra after a successful transfer. Cancelling during the transfer or encountering a write failure rolls back the files already changed.
+
 ## Profile editor
+
+Deck Keys adapts to panel and tablet proportions in landscape and portrait. Rotating or resizing the window reuses the saved actions, including linked keys, and keeps the fixed editing controls. The native XENEON EDGE layout remains 2560×720.
+
+In a key’s appearance panel, expand **Key style and presets**. Choose **Custom style** for a solid or gradient background, add a cropped image behind the icon and adjust label position and size. The inspector checks foreground contrast across the fill and adds a solid backing for mixed gradients or images. High contrast and forced colours take precedence. Pending or failed actions can pulse or blink briefly when the OS permits motion.
+
+**Copy key style** and **Paste key style** transfer presentation only. **Apply style to page** updates populated keys on this page as a single undoable change. Save up to 16 named presets per profile. Keys receive a copy, so removing a preset leaves styled keys intact.
 
 With Deck Keys visible on the XENEON EDGE, choose **Edit current Deck Keys** in the editor to open the active page in your draft. For an automatic shortcut page, Lastra copies the visible screen into a new editable page and keeps the shortcut guards. **Preview on XENEON** shows the draft on the physical display and updates as you edit. Tap **Close preview** on the panel, or close it in the editor. Save the profile to apply the changes to the live deck.
 
@@ -234,7 +300,7 @@ Open **Settings → Deck keys → Global keyboard shortcuts** to assign shortcut
 
 On a key, select **Choose icon or image** to search Lucide, browse Start menu apps, or select an image or Windows executable. The crop controls preview the square image before applying it to the draft. Undo and Redo include this change. Save embeds the crop as a PNG in the profile.
 
-Choose **Templates** to preview Work, VS Code, Meetings, Streaming, Video and image editing, or Sim racing. Adding a template creates independent pages in the current draft and assigns unused app matches. Existing pages keep their matches. Use Undo to remove the addition, or save the profile to make the pages available on the deck.
+Choose **Templates** to preview Work, VS Code, Meetings, Streaming, Video and image editing, or Sim racing. Adding a template creates independent pages in the current draft and assigns unused app matches. Existing pages keep their matches. Use Undo to remove the addition, or save the profile to make the pages available on the deck. [Driving templates and pack updates](docs/driving.md) covers individual pages, version comparisons and optional installation in Apps.
 
 Select **Browse actions** beside an action’s **Type** field to search by name, category, or example. Choose a result to open its settings. You can also use the **Type** picker directly.
 
@@ -357,7 +423,7 @@ Use `--verify-deck-swipe` with a preview profile that has two pages and starts w
 
 The main process manages displays, profiles, and actions. The deck receives a view of the keys over IPC and sends back the key ID, gesture, and page revision. The editor opens in a separate window with access to the configuration document. On Windows, `SendInput` sends shortcuts to the active window and respects Windows integrity levels. To verify touch mapping, try a shortcut while an app is active on the primary monitor.
 
-See the [roadmap](ROADMAP.md) for planned features and hardware checks and the [changelog](CHANGELOG.md) for completed work.
+See the [changelog](CHANGELOG.md) for completed work.
 
 ## License
 

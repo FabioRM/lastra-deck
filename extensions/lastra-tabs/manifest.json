@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Lastra Tabs",
+  "description": "Share tabs from selected HTTPS sites with the Lastra deck for this session.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "incognito": "not_allowed",
+  "permissions": ["tabs"],
+  "action": {"default_title": "Pair tabs with Lastra"},
+  "background": {"service_worker": "open.js"},
+  "content_security_policy": {"extension_pages": "default-src 'self'; connect-src ws://127.0.0.1:*; object-src 'none'"}
+}

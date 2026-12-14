@@ -1,6 +1,7 @@
 // @ts-check
 'use strict';
 
+const { releaseReport }=require('./panel-cursor-report');
 const { isDeepStrictEqual } = require('node:util');
 
 const RUN_MS = 60_000;
@@ -39,6 +40,8 @@ class MeasurementRun {
     this.contacts = new Map();
     this.untaggedCommands = { requests: 0, executions: 0 };
     this.observations = [];
+    this.releaseGroups = new Map();
+    this.displayChanged = false;
     this.resources = [];
     this.providerReads = Object.fromEntries(PROVIDERS.map((source) => [source, 0]));
     this.redraws = Object.fromEntries(SURFACES.map((surface) => [surface, 0]));
@@ -56,7 +59,7 @@ class MeasurementRun {
 
   observe(at, input) {
     if (at >= this.endedAt + CURSOR_OBSERVATION_MS || !input || this.observations.length >= 4_000) return;
-    this.observations.push({ at, cursor: input.cursor, window: input.window });
+    this.observations.push({ at, cursor: input.cursor, window: input.window, onPanel:input.onPanel });
   }
 
   sample(at, rows) {
@@ -113,12 +116,22 @@ class MeasurementRun {
           const fish=event.reversals.slice(0,128).filter(id=>Number.isInteger(id) && id>=0 && id<256);
           if (fish.length) row.reversals.push({offsetMs,fish});
         }
+      } else if (event.kind === 'release-start' && this.active(event.at) &&
+          event.group===this.releaseGroups.size+1 && event.group<=MAX_CONTACTS) {
+        this.releaseGroups.set(event.group,{start:event.at});
+      } else if (event.kind === 'release-end' || event.kind === 'release-mouse') {
+        const group=this.releaseGroups.get(event.group);
+        if(!group || event.at<group.start) continue;
+        if(event.kind==='release-end' && group.end===undefined && this.active(event.at)) {
+          Object.assign(group,{end:event.at,cancelled:event.cancelled===true,mouse:event.mouse===true,multiple:event.multiple===true});
+        } else if(event.kind==='release-mouse' && event.at>=group.end && event.at-group.end<=CURSOR_OBSERVATION_MS) group.mouse=true;
       } else if (event.kind === 'touch' && this.active(event.at)) {
         const contact = this.contact(event.id);
         if (contact) contact.at ??= event.at;
       } else if (event.at >= this.startedAt && ['pending', 'feedback', 'outcome'].includes(event.kind)) {
         const contact = this.contact(event.id);
         if (contact && (event.kind !== 'outcome' || OUTCOMES.includes(event.status))) {
+          if (event.kind === 'outcome') contact.completedAt ??= event.at;
           contact[event.kind] ??= event.kind === 'outcome' ? event.status : event.at;
         }
       }
@@ -148,7 +161,7 @@ class MeasurementRun {
       return {
         offsetMs: Math.round(contact.at - this.startedAt),
         requests: contact.requests, executions: contact.executions, outcome: contact.outcome ?? 'unreported',
-        pendingFrameMs: delay(contact.pending), feedbackFrameMs: delay(contact.feedback), ...this.inputFor(contact.at),
+        outcomeMs: delay(contact.completedAt), pendingFrameMs: delay(contact.pending), feedbackFrameMs: delay(contact.feedback), ...this.inputFor(contact.at),
       };
     });
     const measured = this.observations.filter(({ at }) => this.active(at));
@@ -167,20 +180,22 @@ class MeasurementRun {
     });
     return {
       phase: this.phase, startedAt: new Date(this.startedAt).toISOString(), durationMs: this.endedAt - this.startedAt,
-      setup: this.setup, resources, resourceSampleCount: this.resources.length,
+      setup: this.setup, displayChanged:this.displayChanged, resources, resourceSampleCount: this.resources.length,
       providerReads: this.providerReads, redrawFrames: this.redraws,
       webgl: Object.fromEntries([...this.webgl].map(([key,row])=>[key,{draws:row.draws,callbacks:row.callbacks,
         targetFps:row.targetFps,lateFrames:row.lateFrames,drawMs:statistics(row.drawTimes),renderPixels:statistics(row.pixels),
         frameIntervalMs:statistics(row.intervals),simulationMs:statistics(row.simulation),
         longFrameOffsetsMs:row.longFrames,reversals:row.reversals}])),
       input: { pollMs: INPUT_POLL_MS, samples: measured.length, foregroundTransitions,
+        finalRelease:releaseReport([...this.releaseGroups.values()],this.observations,this.displayChanged),
         foregroundSamples: windows.length, cursorSamples: measured.filter(({ cursor }) => cursor).length,
         tapsWithoutRequest: taps.filter(({ requests }) => requests === 0).length,
         tapsWithoutExecution: taps.filter(({ executions }) => executions === 0).length,
         tapsWithMultipleRequests: taps.filter(({ requests }) => requests > 1).length,
         tapsWithMultipleExecutions: taps.filter(({ executions }) => executions > 1).length,
         untaggedCommands: this.untaggedCommands, taps },
-      latency: { pendingFrameMs: statistics(taps.map(({ pendingFrameMs }) => pendingFrameMs)),
+      latency: { outcomeMs: statistics(taps.map(({ outcomeMs }) => outcomeMs)),
+        pendingFrameMs: statistics(taps.map(({ pendingFrameMs }) => pendingFrameMs)),
         feedbackFrameMs: statistics(taps.map(({ feedbackFrameMs }) => feedbackFrameMs)) },
     };
   }
@@ -193,6 +208,7 @@ function compareRuns(idle, active) {
   const differences = [...setupFields].filter((field) => !isDeepStrictEqual(idle.setup[field], active.setup[field])
     || (field === 'powerSaver' && idle.setup.powerSaver === 'mixed'));
   if (idle.durationMs !== active.durationMs) differences.push('durationMs');
+  if (idle.displayChanged || active.displayChanged) differences.push('displayChanged');
   if (differences.length) return { status: 'different-setup', differences };
   const delta = (before, after) => before === null || after === null ? null : Math.round((after - before) * 100) / 100;
   const counts = (before, after) => Object.fromEntries(Object.keys(after).map((key) => [key, after[key] - before[key]]));

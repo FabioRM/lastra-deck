@@ -9,15 +9,16 @@ const BLOCKED = Object.freeze({ ok: false, unavailable: true, message: MESSAGE }
 const PASSIVE = new Set([
   'profile:get', 'view:set', 'page:select', 'page:repaginate',
   'dashboard:pomodoro:read', 'pomodoro:focus:exit', 'timers:read', 'sounds:read', 'tools:choices',
-  'stats:read', 'stats:stop', 'stats:tab', 'media:snapshot', 'display:backlight:read',
+  'stats:read', 'stats:stop', 'stats:tab', 'media:snapshot', 'media:player-peak', 'display:backlight:read',
   'app-views:list', 'app-views:data', 'deck:badges:read', 'audio:peaks', 'audio:apps:list',
   'audio:outputs:list', 'key:confirmation:cancel', 'emoji:catalog', 'desktop-reveal:begin', 'obs:preview', 'obs:timing', 'production:timers:read',
-  'update:status', 'feeds:read',
+  'update:status', 'feeds:read', 'widgets:source',
 ]);
 
 function deckRequestAllowed(channel, command) {
   return PASSIVE.has(channel)
-    || (channel === 'app-views:change' && command?.type === 'provider' && command.viewId === 'github-checks' && command.action === 'stop')
+    || (channel === 'widgets:frame' && ['frame','idle'].includes(command))
+    || (channel === 'app-views:change' && command?.type === 'provider' && ['github-checks','local-ai','flight','virtual-controller','local-lights','home-assistant','connectors'].includes(command.viewId) && command.action === 'stop')
     || (channel === 'app-views:change' && command?.type === 'provider' && command.viewId === 'prometheus' && command.action === 'stop')
     || (channel === 'app-views:change' && command?.type === 'provider' && command.viewId === 'kubernetes'
       && ['select', 'stop', 'stop-logs', 'logs'].includes(command.action))

@@ -140,7 +140,7 @@ function summarize(profile) {
       action(item.then);
       action(item.else);
     }
-    if (item.type === 'choose') item.choices.forEach((choice) => action(choice.action));
+    if (item.type === 'choose') item.choices?.forEach((choice) => action(choice.action));
     if (item.type === 'random') item.pool.forEach(action);
   }
   for (const page of [...profile.pages, profile.bar]) {
@@ -271,4 +271,4 @@ function writeExchangeFile(file, text, profileFiles = []) {
   writeAtomic(file, text);
 }
 
-module.exports = { decodeExchange, encodeExchange, prepareExchange, suggestedName, readExchangeFile, writeExchangeFile };
+module.exports = { inspectTree, decodeExchange, encodeExchange, prepareExchange, suggestedName, readExchangeFile, writeExchangeFile };

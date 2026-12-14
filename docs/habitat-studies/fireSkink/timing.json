@@ -1,0 +1,99 @@
+{
+  "habitat": "vivarium",
+  "focus": "fireSkink",
+  "seed": 40275,
+  "quality": "balanced",
+  "zoom": 3,
+  "rate": "30",
+  "camera": "fixed",
+  "textures": false,
+  "scenery": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "touch": false,
+  "night": false,
+  "frames": [
+    {
+      "frame": 2,
+      "state": "walk",
+      "gesture": null,
+      "x": -8.742169999819646,
+      "z": 5.428619563890725
+    },
+    {
+      "frame": 4,
+      "state": "walk",
+      "gesture": null,
+      "x": -8.741432803462057,
+      "z": 5.433564408183639
+    },
+    {
+      "frame": 6,
+      "state": "walk",
+      "gesture": null,
+      "x": -8.740346270534898,
+      "z": 5.438443759589961
+    },
+    {
+      "frame": 8,
+      "state": "walk",
+      "gesture": null,
+      "x": -8.738654648200537,
+      "z": 5.443537822045158
+    },
+    {
+      "frame": 10,
+      "state": "walk",
+      "gesture": null,
+      "x": -8.735203232665215,
+      "z": 5.45068011112034
+    },
+    {
+      "frame": 12,
+      "state": "walk",
+      "gesture": null,
+      "x": -8.729471951425923,
+      "z": 5.459002826227005
+    },
+    {
+      "frame": 14,
+      "state": "walk",
+      "gesture": null,
+      "x": -8.720259107711426,
+      "z": 5.468725961581052
+    },
+    {
+      "frame": 16,
+      "state": "walk",
+      "gesture": null,
+      "x": -8.70825169231854,
+      "z": 5.4780170036685325
+    },
+    {
+      "frame": 18,
+      "state": "walk",
+      "gesture": null,
+      "x": -8.693869883655006,
+      "z": 5.485877509115798
+    },
+    {
+      "frame": 20,
+      "state": "walk",
+      "gesture": null,
+      "x": -8.67734133397941,
+      "z": 5.491870638728441
+    },
+    {
+      "frame": 22,
+      "state": "rest",
+      "gesture": null,
+      "x": -8.665743538971608,
+      "z": 5.494523114822502
+    },
+    {
+      "frame": 24,
+      "state": "rest",
+      "gesture": null,
+      "x": -8.661702531695115,
+      "z": 5.495054710348215
+    }
+  ]
+}

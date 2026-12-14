@@ -1,0 +1,9 @@
+body { background:#101923; color:#f2f6fa; font:16px/1.5 system-ui; }
+main { margin:5vh auto; max-width:620px; padding:24px; }
+h1 { font-size:30px; }
+fieldset { border:1px solid #526882; border-radius:12px; margin:24px 0; max-height:40vh; overflow:auto; }
+legend { color:#8ce5dc; }
+label { display:block; padding:6px; overflow-wrap:anywhere; }
+input[type=checkbox] { margin-right:12px; }
+input[type=text] { display:block; width:90%; margin:8px 0; font:20px monospace; padding:12px; border-radius:8px; }
+button { font:inherit; font-weight:600; padding:10px 24px; border-radius:12px; background:#8ce5dc; color:#112730; border:0; cursor:pointer; }

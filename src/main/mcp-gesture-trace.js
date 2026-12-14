@@ -19,7 +19,7 @@ const nullableNumber = (maximum, type = 'number') => ({ type: [type, 'null'], mi
 const object = (properties, required) => ({ type: 'object', additionalProperties: false, properties, required });
 const tapProperties = {
   offsetMs: integer(0, RUN_MS), requests: integer(0, Number.MAX_SAFE_INTEGER), executions: integer(0, Number.MAX_SAFE_INTEGER),
-  outcome: { enum: OUTCOMES }, pendingFrameMs: nullableNumber(MAX_DELAY_MS), feedbackFrameMs: nullableNumber(MAX_DELAY_MS),
+  outcome: { enum: OUTCOMES }, outcomeMs: nullableNumber(MAX_DELAY_MS), pendingFrameMs: nullableNumber(MAX_DELAY_MS), feedbackFrameMs: nullableNumber(MAX_DELAY_MS),
   foregroundChanged: { type: ['boolean', 'null'] },
   displacementPx: nullableNumber(MAX_DISPLACEMENT_PX, 'integer'), displacementAfterPx: nullableNumber(MAX_DISPLACEMENT_PX, 'integer'),
 };
@@ -52,11 +52,12 @@ function traceOf(trace) {
     throw new DraftRequestError('Supply one contact from an approved version 1 Panel measurement trace.');
   }
   if (!fields(trace.tap, tapSchema)) throw new DraftRequestError('Supply the supported fields for one Panel measurement contact.');
-  const { offsetMs, requests, executions, outcome, pendingFrameMs, feedbackFrameMs, foregroundChanged, displacementPx, displacementAfterPx } = trace.tap;
+  const { offsetMs, requests, executions, outcome, outcomeMs, pendingFrameMs, feedbackFrameMs, foregroundChanged, displacementPx, displacementAfterPx } = trace.tap;
   // Contact offsets round to milliseconds while frame intervals retain hundredths.
   const maxFrameMs = Math.min(MAX_DELAY_MS, trace.durationMs - offsetMs + FRAME_GRACE_MS + 0.5);
   if (!within(offsetMs, 0, trace.durationMs) || !within(requests, 0, Number.MAX_SAFE_INTEGER)
       || !within(executions, 0, Number.MAX_SAFE_INTEGER) || !OUTCOMES.includes(outcome)
+      || (outcomeMs !== undefined && !latency(outcomeMs, maxFrameMs))
       || !latency(pendingFrameMs, maxFrameMs) || !latency(feedbackFrameMs, maxFrameMs)
       || (foregroundChanged != null && typeof foregroundChanged !== 'boolean')
       || [displacementPx, displacementAfterPx].some((value) => value != null && !within(value, 0, MAX_DISPLACEMENT_PX))) {
@@ -64,6 +65,7 @@ function traceOf(trace) {
   }
   return { version: 1, phase: trace.phase, durationMs: trace.durationMs, tap: {
     offsetMs, requests, executions, outcome, pendingFrameMs, feedbackFrameMs,
+    ...(outcomeMs !== undefined && { outcomeMs }),
     ...(foregroundChanged !== undefined ? { foregroundChanged } : {}),
     ...(displacementPx !== undefined ? { displacementPx } : {}),
     ...(displacementAfterPx !== undefined ? { displacementAfterPx } : {}),

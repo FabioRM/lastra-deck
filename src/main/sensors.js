@@ -93,10 +93,10 @@ function cpuTimes() {
 
 class SensorPoller extends EventEmitter {
   /**
-   * @param {{ intervalMs?: number, hardware?: any, thermal?: any, lhmUrl?: string, fetchImpl?: typeof fetch,
+   * @param {{ intervalMs?: number, hardware?: any, thermal?: any, extraMonitoring?: any, lhmUrl?: string, fetchImpl?: typeof fetch,
    *   managedIntervalMs?: number, httpIntervalMs?: number, onSample?: (source: string, sampledAt: number) => void }} [options]
    */
-  constructor({ intervalMs = 1000, hardware = null, thermal = null, lhmUrl = 'http://127.0.0.1:8085/data.json', fetchImpl = globalThis.fetch,
+  constructor({ intervalMs = 1000, hardware = null, thermal = null, extraMonitoring = null, lhmUrl = 'http://127.0.0.1:8085/data.json', fetchImpl = globalThis.fetch,
     managedIntervalMs = DEFAULTS.hardware, httpIntervalMs = DEFAULTS.http, onSample } = {}) {
     super();
     this.intervalMs = intervalMs;
@@ -104,6 +104,7 @@ class SensorPoller extends EventEmitter {
     this.fetch = fetchImpl;
     this.hardware = hardware;
     this.thermal = thermal;
+    this.extraMonitoring = extraMonitoring;
     this.onSample = onSample;
     this.startedAt = Date.now();
     this.setHardwareIntervals({ managed: managedIntervalMs, http: httpIntervalMs });
@@ -186,6 +187,7 @@ class SensorPoller extends EventEmitter {
       hardwareStaleMs: (useManaged ? this.managedIntervalMs : this.httpIntervalMs) * 3,
       lhmReady: hardwareAt !== null,
     };
+    this.extraMonitoring?.sensor?.apply(sample);
     this.addCpuTemperature(sample);
     this.history.record(sample);
     this.emit('data', sample);
@@ -202,7 +204,7 @@ class SensorPoller extends EventEmitter {
     const cpuTemp = thermal.latest?.cpuTemp;
     if (!Number.isFinite(cpuTemp) || !Number.isFinite(thermal.latestAt)) return;
     sample.cpuTemp = cpuTemp;
-    sample.metricSources = { cpuTemp: { source: 'ipf', at: thermal.latestAt, staleMs: this.managedIntervalMs * 3 } };
+    sample.metricSources = { ...sample.metricSources, cpuTemp: { source: 'ipf', at: thermal.latestAt, staleMs: this.managedIntervalMs * 3 } };
   }
 
   /** Detailed sensors: Intel IPF readings, which carry their own clock, followed by those of the hardware source. */

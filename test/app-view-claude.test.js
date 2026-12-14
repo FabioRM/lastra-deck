@@ -79,12 +79,15 @@ test('hook subprocesses report running, waiting, metrics and shutdown without pr
   assert.equal(runCli('--hook', event('UserPromptSubmit')), '');
   assert.equal(view.snapshot().sessions[0].state, 'running');
   assert.equal(runCli('--hook', event('Notification', first, { notification_type: 'permission_prompt', message: 'secret fixture command' })), '');
-  const rendered = runCli('--status', status());
+  const rendered = runCli('--status', status(first, {rate_limits:{
+    five_hour:{used_percentage:32.4,resets_at:1810000000,private:'private input'},seven_day:{used_percentage:80},
+  }}));
   assert.equal(rendered, 'fixture-work · Context 24% · $0.0012');
   const data = view.snapshot();
   assert.equal(data.sessions[0].state, 'approval');
   assert.equal(data.sessions[0].context, 24);
   assert.equal(data.sessions[0].cost, 0.0012);
+  assert.deepEqual(data.sessions[0].usage,[{minutes:300,percent:32.4,reset:1810000000},{minutes:10080,percent:80}]);
   assert.equal(data.sessions[0].project, 'fixture-work');
   assert.equal(data.sessions[0].directory, undefined);
   for (const name of fs.readdirSync(local)) {

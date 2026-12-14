@@ -1,5 +1,16 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 
+// The colour attachment and the depth attachment must accept the same sample count.
+// Ask only when the user requests AA. Float targets need not support multisampling.
+export function habitatSamples(gl, floating, quality) {
+  if (!gl?.getInternalformatParameter) return 0;
+  const samples = format => gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) ?? [];
+  const depth = samples(gl.DEPTH_COMPONENT24);
+  const supported = Array.from(samples(floating ? gl.RGBA16F : gl.RGBA8))
+    .filter(n => n > 1 && n <= 4 && depth.includes(n)).sort((a,b) => a-b);
+  return (quality === 'high' ? supported.at(-1) : supported[0]) ?? 0;
+}
+
 // Scatter only the brightest parts of the underwater scene. Two small light buffers
 // keep the coloured fringe of a fin distinct from the soft halo around a coral colony.
 export function makeAquariumBloom(renderer, resources, quality) {
@@ -7,6 +18,7 @@ export function makeAquariumBloom(renderer, resources, quality) {
   const target = (depthBuffer) => resources.keep(new THREE.WebGLRenderTarget(1, 1, {
     type, depthBuffer, stencilBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
   }));
+  let supportedSamples;
   const frame = target(true), near = target(false), far = target(false);
   const quad = resources.keep(new THREE.BufferGeometry());
   quad.setAttribute('position', new THREE.Float32BufferAttribute([-1,-1,0, 3,-1,0, -1,3,0], 3));
@@ -118,8 +130,18 @@ export function makeAquariumBloom(renderer, resources, quality) {
     renderer.render(screen,camera);
   }
   return {
-    resize(w, h) {
-      const step = quality === 'eco' ? 4 : 3;
+    setAntialias(enabled) {
+      if (enabled && supportedSamples === undefined) {
+        supportedSamples = habitatSamples(renderer.getContext(), type === THREE.HalfFloatType, quality);
+      }
+      const samples = enabled ? supportedSamples : 0;
+      if (frame.samples === samples) return;
+      // Free the original attachments before changing the sample count, also on a live preview.
+      frame.dispose();
+      frame.samples = samples;
+    },
+    resize(w, h, powerSaver = false) {
+      const step = powerSaver ? 6 : quality === 'eco' ? 4 : 3;
       const nw = Math.max(1, Math.ceil(w/step)), nh = Math.max(1, Math.ceil(h/step));
       frame.setSize(w,h);
       near.setSize(nw,nh);
@@ -149,7 +171,7 @@ export function makeAquariumBloom(renderer, resources, quality) {
         composite.uniforms.focal.value.set(projection[0]*.5,projection[5]*.5);
       }
       if(measuring) {renderer.info.autoReset=false;renderer.info.reset();}
-      if (strength<=0 && gamma===1 && !occlusion && scotopic.value<=0) renderer.render(scene,view);
+      if (!frame.samples && strength<=0 && gamma===1 && !occlusion && scotopic.value<=0) renderer.render(scene,view);
       else {
         renderer.setRenderTarget(frame);
         renderer.render(scene,view);

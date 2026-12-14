@@ -174,14 +174,22 @@ test('a hermit crab moves into a larger empty shell, and both shells change hand
     const { THREE } = world;
     const where = (group) => group.getWorldPosition(new THREE.Vector3());
     let previous = [where(first), where(loose)], fastest = 0;
+    let transferStart, transferDistance = 0, transferTicks = 0;
     world.run(240, () => {
       const now = [where(first), where(loose)];
+      if ((hermit.frames.get('shell-change') ?? 0) > transferTicks) {
+        transferStart ??= hermit.node.position.clone();
+        transferDistance = Math.max(transferDistance, transferStart.distanceTo(hermit.node.position));
+        transferTicks++;
+      }
       fastest = Math.max(fastest, ...now.map((point, i) => point.distanceTo(previous[i]) * 40));
       previous = now;
     });
     assert.equal(hermit.node.userData.shell, loose, 'the crab carries the larger shell');
     assert.equal(first.parent, world.scene, 'and its old shell lies on the sand');
     assert.ok(hermit.modes.has('inspect'), 'it looks the shell over first');
+    assert.ok(transferTicks >= 54 && transferTicks <= 57, 'the transfer is a distinct 1.4 second gesture');
+    assert.ok(transferDistance > .03 && transferDistance < .4, 'the crab steps toward the new shell');
     assert.ok(fastest < 2.5, `the shells moved smoothly (${fastest.toFixed(2)} a second)`);
   } finally {
     world.dispose();

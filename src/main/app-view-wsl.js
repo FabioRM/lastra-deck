@@ -96,14 +96,14 @@ class WslProvider {
     return { status: distributions.length ? 'ready' : 'empty', distributions };
   }
 
-  async change(command) {
+  async change(command, authorized = () => true) {
     const { action, name, confirmed } = command;
     if (!['terminal', 'code', 'stop', 'metrics'].includes(action) || !actionableName(name)) throw new Error('Invalid WSL command');
     if (action === 'metrics') return this.readMetrics(name);
     if (action === 'stop' && confirmed !== true) throw new Error('Confirm before stopping a distribution');
     const { distributions } = await this.snapshot({ fresh: true });
     const target = distributions.find((distribution) => distribution.name === name);
-    if (!target) throw new Error('The selected distribution is unavailable');
+    if (!target || !authorized()) throw new Error('The selected distribution is unavailable');
     if (target.state === 'installing' || target.state === 'uninstalling') throw new Error('The selected distribution is changing');
 
     if (action === 'terminal') {

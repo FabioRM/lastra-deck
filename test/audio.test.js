@@ -3,7 +3,20 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { toggleMicrophones, microphonePeak } = require('../src/main/audio-win32');
-const { peakReading } = require('../src/renderer/audio-peaks');
+const { peakReading, needsMeterSample } = require('../src/renderer/audio-peaks');
+
+test('meter polling sleeps when visible devices are muted, unavailable or hidden', () => {
+  const output = { device: 'output' }, mic = { device: 'microphone' };
+  const audio = { output: { muted: true }, inputs: [{ id: 'a', muted: true }, { id: 'b', muted: false }] };
+  assert.equal(needsMeterSample(audio, null, []), false);
+  assert.equal(needsMeterSample(audio, null, [output]), false);
+  assert.equal(needsMeterSample(audio, 'a', [output, mic]), false);
+  assert.equal(needsMeterSample(audio, 'unplugged', [mic]), false);
+  assert.equal(needsMeterSample(audio, null, [mic]), true);
+  assert.equal(needsMeterSample(audio, 'b', [mic]), true);
+  audio.output.muted = false;
+  assert.equal(needsMeterSample(audio, 'a', [output, mic]), true);
+});
 
 test('automatic microphone metering shows the loudest unmuted input and respects an explicit selection', () => {
   const inputs = [

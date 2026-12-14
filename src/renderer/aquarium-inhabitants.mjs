@@ -1,3 +1,4 @@
+import { aquariumHosts } from './habitat-offers.mjs';
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { floorAt } from './aquarium-habitat.mjs';
 import { faunaCount, faunaDetail, faunaDice, faunaRings, placeInstances, placeMesh, seededRandom, waterLit } from './aquarium-materials.mjs';
@@ -298,8 +299,7 @@ export function makeInhabitants(scene, resources, uniforms, settings, random, wi
   const parts=smallParts(resources,uniforms,random,settings.quality);
   // The crustaceans' habits use the plants, anemones, clams and decorations of the tank; the clams are
   // added below with the other shells. They draw their own numbers, leaving the tank's draws alone.
-  const clams=[], anemones=[];
-  scene.traverse((node)=>{ if (node.name==='anemone') anemones.push(node); });
+  const clams=[], anemones=aquariumHosts(scene);
   const habits=crustaceanHabits({ scene, resources, uniforms, parts, random:seededRandom((settings.seed ?? 1)^61003),
     plants:plantStems(scene,uniforms), anemones, clams, shelters:options?.shelters, landmarks:rocks,
     swimmingContacts:options?.swimmingContacts, puff:options?.puff, snap:options?.snap, burrows:options?.burrows });

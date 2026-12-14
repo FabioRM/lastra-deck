@@ -136,7 +136,18 @@
     return layouts.length > 1 ? { ...first, sheets: layouts.flatMap(({ sheets }) => sheets) } : first;
   }
 
-  const api = { FIXED_EDITING_KEYS, STANDARD_EDITING_CHORDS, duplicateEditingKey, isButtonOnlyPage, projectEditingPage, projectShortcutPages };
+  // Preserve the panel's native design size and expand the short edge for
+  // tablet proportions. Keep the same sheets, stable IDs and editing keys.
+  function deckSurface(width,height) {
+    const portrait = height > width;
+    const aspect = Math.max(width,height) / Math.max(1,Math.min(width,height));
+    const wide = !Number.isFinite(aspect) || aspect >= 2560/720;
+    const long = wide ? 2560 : Math.max(1920, Math.round(720*aspect));
+    const short = wide ? 720 : Math.round(long / Math.max(1,aspect));
+    return {width:portrait ? short : long,height:portrait ? long : short,portrait,tablet:aspect <= 2};
+  }
+
+  const api = { deckSurface, FIXED_EDITING_KEYS, STANDARD_EDITING_CHORDS, duplicateEditingKey, isButtonOnlyPage, projectEditingPage, projectShortcutPages };
   if (typeof module === 'object') module.exports = api;
   else window.LastraEditingKeys = api;
 }

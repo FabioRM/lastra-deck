@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'">
+<title>Lastra · Studio degli appoggi</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;align-items:center;color:#e8f4ed;background:#0b1417;font:16px/1.45 system-ui,sans-serif}
+main{width:min(96vw,224vh,1800px);margin:auto;padding:2vh 0}
+header,footer,.controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+h1{font-size:clamp(22px,3.8vh,38px);letter-spacing:-.03em;margin:0;font-weight:600}
+small,figcaption{color:#8edbc3;letter-spacing:.1em;text-transform:uppercase;font-weight:650;font-size:13px}
+p{margin:.25em 0;color:#aabfbb}
+section{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;margin:2vh 0}
+figure{margin:0;position:relative}
+figcaption{margin-bottom:5px}
+canvas{display:block;width:100%;height:auto;border-radius:8px;background:#1a2e32}
+button,select{font:inherit;background:#203438;color:inherit;border:1px solid #495d60;padding:9px 14px;border-radius:8px;cursor:pointer;min-height:44px}
+#toggle{background:#a4efd5;color:#092926;font-weight:650;min-width:110px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #fcbe72}
+input{flex:1;accent-color:#a4efd5;min-width:80px;cursor:pointer}
+output{font-variant-numeric:tabular-nums}
+footer{margin-top:12px;font-size:14px}
+a{color:#9fe0c8}
+@media(min-aspect-ratio:3/1){main{padding:1vh 0}section{margin:1vh 0}footer{margin-top:5px}}
+@media(max-width:700px){section{grid-template-columns:1fr}main{width:93vw}select{max-width:95vw}}
+</style>
+<main>
+<header>
+  <div><small>Lastra · Movimento degli animali</small><h1>Appoggi durante il passo</h1></div>
+  <select id="species" aria-label="Ambiente e soggetto">
+    <option value="fennec">Terrario · Fennec</option>
+    <option value="fireSkink">Vivario · Scinco di fuoco</option>
+    <option value="waterDragon">Paludario · Drago d’acqua cinese</option>
+    <option value="iceStilt">Pianeta alieno · Trampoliere dei ghiacci</option>
+    <option value="harlequinFrog">Foresta pluviale · Rana arlecchino</option>
+  </select>
+</header>
+<section>
+  <figure><figcaption>Prima · bf6556b</figcaption><canvas width="480" height="270" aria-label="Appoggi precedenti"></canvas></figure>
+  <figure><figcaption>Dopo · 414f113</figcaption><canvas width="480" height="270" aria-label="Appoggi corretti"></canvas></figure>
+</section>
+<div class="controls">
+  <button id="toggle" type="button">Riproduci</button>
+  <select id="speed" aria-label="Velocità">
+    <option value="1">1×</option><option value="0.5">0,5×</option><option value="0.25" selected>0,25×</option>
+  </select>
+  <input type="range" min="0" max="11" value="0" step="1" id="step" aria-label="Fotogramma">
+  <output for="step"></output>
+</div>
+<footer><p role="status"></p><a id="details">Dati della ripresa</a></footer>
+</main>
+<script src="steps.js"></script>
+</html>

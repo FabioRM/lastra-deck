@@ -1,0 +1,19 @@
+#welcome-body { display: grid; gap: 16px; margin-block: 14px; }
+#welcome-body li { margin-bottom: .7em; }
+#welcome-body select { width: 100%; }
+#connections-form:not([hidden]), #connections-list { display:grid; gap:10px; margin:16px 0; }
+#connections-form input:not([type=checkbox]) { display:block; width:100%; }
+#connections-form div label { display:block; }
+#connections-list .surface-row { justify-content:space-between; overflow-wrap:anywhere; }
+#surfaces pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+#surfaces article { border-top:1px solid var(--border); padding-block:14px; }
+#surfaces, #connections, #welcome, #surface-options { width: min(660px,94vw); max-height: 88vh; overflow-y: auto; }
+.surface-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+#surface-options .field { flex: 1 1 112px; min-width: 90px; }
+#surface-options .surface-toggle { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+#surface-options .surface-toggle input { width: 18px; height: 18px; }
+#surface-options fieldset { display: grid; gap: 10px; min-width: 0; border-radius: 12px; padding: 14px; border: 1px solid currentColor; }
+#surface-options code { overflow-wrap: anywhere; user-select: text; }
+#surface-options output { font: 600 26px monospace; letter-spacing: 3px; }
+#surface-form { display: grid; gap: 14px; margin: 16px 0; }
+#surface-form button { min-height: 36px; }

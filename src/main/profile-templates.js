@@ -5,6 +5,7 @@ const work = require('../../profiles/work.json');
 const meeting = require('../../profiles/meeting.json');
 const streaming = require('../../profiles/streaming.json');
 const gaming = require('../../profiles/gaming.json');
+const { drivingPages } = require('./driving-templates');
 const { validateProfile } = require('./profile');
 const { packs, packKeys } = require('./shortcut-packs');
 
@@ -44,7 +45,9 @@ function withTargets(page) {
 }
 
 function makeTemplate(id, name, description, requirements, pages) {
-  return { id, name, description, requirements, profile: validateProfile({ name, grid: GRID, pages: pages.map(withTargets) }) };
+  const version = id === 'sim-racing' ? 2 : 1;
+  const tagged = pages.map(page => ({...withTargets(page),templateOrigin:{pack:id,source:page.id,version}}));
+  return { id, version, name, description, requirements, profile: validateProfile({ name, grid: GRID, pages: tagged }) };
 }
 
 function profileTemplates(shortcutLanguage) {
@@ -76,13 +79,14 @@ function profileTemplates(shortcutLanguage) {
       [packPage('photoshop', ['layer-copy', 'transform', 'select-all', 'deselect', 'new-layer', 'fit-on-screen', 'actual-pixels', 'shortcuts'], shortcutLanguage),
         packPage('premiere', ['add-edit', 'save', 'import', 'shortcuts'], shortcutLanguage),
         packPage('davinci', ['save', 'keyboard', 'split'], shortcutLanguage)]),
-    makeTemplate('sim-racing', 'Sim racing', 'Local audio, Game Bar, SimHub and system readings for a cockpit.',
-      ['The SimHub key uses its default installation path. Set simulator-specific pit and radio bindings in the editor.'],
+    makeTemplate('sim-racing', 'Sim racing', 'Sim cockpit, ACC pit and driver controls, and an ETS2 driving page.',
+      ['Check default keyboard bindings in each game. Crew mic controls Windows microphones. SimHub uses its default path.',
+        'ACC pit and ETS2 follow their game window. Pick Driver setup manually. Hold a setting to decrease it.'],
       [{ ...gamingHome, id: 'cockpit', name: 'Sim cockpit', keys: [
         ...gamingHome.keys,
         { id: 'simhub', label: 'SimHub', icon: 'gauge', action: { type: 'launch', target: '%ProgramFiles(x86)%\\SimHub\\SimHubWPF.exe' } },
         { id: 'sound', label: 'Sound settings', icon: 'sliders-horizontal', action: { type: 'open', target: 'ms-settings:sound' } },
-      ], widgets: [fader('output', 0), fader('microphone', 2), metrics('cpu', 4, 'gauge'), metrics('gpu', 6, 'gauge')] }]),
+      ], widgets: [fader('output', 0), fader('microphone', 2), metrics('cpu', 4, 'gauge'), metrics('gpu', 6, 'gauge')] }, ...drivingPages()]),
   ];
 }
 

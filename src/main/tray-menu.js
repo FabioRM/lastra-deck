@@ -15,7 +15,7 @@ const { translate } = require('../shared/i18n');
 
 const DESKTOP_MENUS = Object.freeze({
   navigation: ['Activity profile', 'View-only mode', 'After an app page', 'Dashboard calendar', 'Deck display',
-    'Restore deck', 'Reveal desktop', 'Show deck', 'Swipe up from the bottom of Deck Keys to reveal desktop'],
+    'Restore deck', 'Reveal desktop', 'Show deck', 'Desktop pin…', 'Swipe up from the bottom of Deck Keys to reveal desktop'],
   monitoring: ['Local Stats history', 'Refresh intervals'],
   agents: ['Agent access'],
   diagnostics: ['Panel measurement', 'Touch diagnostics', 'Configure Windows touch', 'Export diagnostics…',
@@ -31,7 +31,16 @@ const GRANT_SETS = freezeSets([
   ['workspaces', 'workspace-actions'], ['workspaces', 'workspace-targets'], ['workspaces', 'workspace-external'],
   ['media', 'media-actions'], ['projects'],
   ['spotify', 'spotify-control'],
-  ['projects', 'project-actions'], [RUN_SCOPE],
+  ['projects', 'project-actions'], [RUN_SCOPE], ['script-states'],
+  ['audio', 'audio-pins'], ['audio', 'audio-talk'], ['meeting-state'], ['meeting-state', 'meeting-control'],
+  ['snippet-copy'], ['pin-share'],
+  ['development'], ['development', 'development-actions'],
+  ['productivity'], ['productivity', 'productivity-actions'],
+  ['layout', 'surface-actions'],
+  ['production'], ['production', 'production-actions'],
+  ['layout', 'actions', 'drafts', 'batches'],
+  ['workflows', RUN_SCOPE],
+  ['integrations'], ['integrations', 'integration-actions'], ['terminal-permissions'],
 ]);
 const TEMPORARY_GRANT_SETS = freezeSets([
   ['layout'], ['providers'], ['layout', 'providers'], ['telemetry'], ['audio'], ['media'], ['spotify'], ['obs'], ['workspaces'], ['projects'],
@@ -44,6 +53,8 @@ const TEMPORARY_GRANT_SETS = freezeSets([
  * @property {any} drafts
  * @property {any} gestureFixtures
  * @property {any} runs
+ * @property {any} [workflows]
+ * @property {any} [setup]
  * @property {any} apply
  * @property {any} projects
  */
@@ -82,6 +93,7 @@ const TEMPORARY_GRANT_SETS = freezeSets([
  * @property {() => void} exportDiagnostics
  * @property {() => void} showDeck
  * @property {() => void} reloadDeck
+ * @property {() => void} desktopPin
  * @property {() => void} revealDesktop
  * @property {(force?: boolean) => void} refreshPage
  * @property {() => void} quit
@@ -102,7 +114,12 @@ function grantDetail(scopes, { profile, durationMs, project }) {
     + (scopes.includes('apply') ? '\nEach saved profile change needs your approval.' : '')
     + (scopes.includes('profile-switch') ? '\nEach activity switch needs your approval on the deck. Profile reads and edits have separate grants.' : '')
     + (scopes.includes('navigate') ? '\nThe agent may show the deck and change its views, page lock, and appearance in this activity.' : '')
+    + (scopes.includes('integrations') ? '\nRead the selected room, device names, mixer routes, creative tools, simulator and connected surface state.' : '')
+    + (scopes.includes('integration-actions') ? '\nReview each action locally. Scenes and Companion buttons can trigger external automation.' : '')
+    + (scopes.includes('workflows') ? '\nReceive selected prompts, project labels, page IDs and event summaries only after activation in Agent activity.' : '')
+    + (scopes.includes('batches') ? '\nGroup up to eight saved gestures and reversible draft edits. Only drafts support undo.' : '')
     + (scopes.includes('actions') ? '\nEach saved key action needs your approval on the deck.' : '')
+    + (scopes.includes('script-states') ? '\nThe client may switch declared key faces in this activity until they expire.' : '')
     + (scopes.includes(RUN_SCOPE) ? '\nThe agent may show short temporary status cards in this activity.' : '')
     + (scopes.includes('telemetry') ? '\nThe agent may read Stats, power, and redacted monitoring data on this PC.' : '')
     + (scopes.includes('alert-actions') ? '\nEach alert acknowledgement needs your approval on the deck.' : '')
@@ -110,6 +127,10 @@ function grantDetail(scopes, { profile, durationMs, project }) {
     + (scopes.includes('audio-actions') ? '\nEach speaker or microphone level change needs your approval on the deck.' : '')
     + (scopes.includes('audio-mute') ? '\nEach mute or unmute of one speaker or microphone needs your approval on the deck.' : '')
     + (scopes.includes('audio-routing') ? '\nEach Windows playback device switch needs your approval on the deck.' : '')
+    + (scopes.includes('audio-talk') ? '\nTemporary microphone access requires approval on the deck for every hold and expires within 30 seconds.' : '')
+    + (scopes.includes('audio-pins') ? '\nEach persistent mixer pin change needs approval on the deck.' : '')
+    + (scopes.includes('meeting-state') ? '\nRead microphone and camera state for the meeting open on the deck.' : '')
+    + (scopes.includes('meeting-control') ? '\nEach request to mute or stop video needs approval on the deck.' : '')
     + (scopes.includes('audio-app-level') ? '\nEach Windows app volume change needs your approval on the deck.' : '')
     + (scopes.some((scope) => ['media', 'spotify', 'obs'].includes(scope)) ? '\nThe agent may read state for this provider and request its available metadata.' : '')
     + (scopes.includes('media-actions') ? '\nEach Windows playback change needs your approval on the deck.' : '')
@@ -122,6 +143,16 @@ function grantDetail(scopes, { profile, durationMs, project }) {
     + (scopes.includes('workspace-actions') ? '\nEach arrangement of existing windows needs your approval on the deck.' : '')
     + (scopes.includes('workspace-targets') ? '\nEach request to open a saved app or focus a reviewed window needs your approval on the deck.' : '')
     + (scopes.includes('workspace-external') ? '\nEach PowerToys workspace needs your approval before it can open apps or move windows.' : '')
+    + (scopes.includes('production') ? '\nRead the selected media view, saved titles and available controls. Chat is excluded.' : '')
+    + (scopes.includes('production-actions') ? '\nReview each Spotify, broadcast, Jellyfin or watchlist command on the deck.' : '')
+    + (scopes.includes('surface-actions') ? '\nRead displayed control labels and request timers or built-in app commands with individual approval.' : '')
+    + (scopes.includes('productivity') ? '\nRead the selected view’s saved labels, event times, timer status and available controls.' : '')
+    + (scopes.includes('productivity-actions') ? '\nReview each link, meeting, timer change or text excerpt on the panel.' : '')
+    + (scopes.includes('development') ? '\nRead development labels, local containers, ports, resource use and configured check results.' : '')
+    + (scopes.includes('development-actions') ? '\nOpening Terminal or WSL, controlling Docker and sharing log excerpts each require approval on the deck.' : '')
+    + (scopes.includes('snippet-copy') ? '\nApprove each clipboard replacement on the deck. Text is never pasted automatically.' : '')
+    + (scopes.includes('pin-share') ? '\nOnly a saved pin you are previewing can be shared, once per approval.' : '')
+    + (scopes.includes('terminal-permissions') ? '\nOnly grant this to your trusted permission hook. It receives individual decisions about commands or file changes.' : '')
     + (scopes.includes('agent-choices') ? '\nThe client can ask a question on the deck and receive your answer.' : '')
     + '\n\nLastra will copy the local MCP configuration for this Windows user.';
 }
@@ -147,6 +178,7 @@ function agentMenu({ agent, activity, dialog, clipboard, root, refresh }) {
       agent.drafts.prune(draftOwners);
       agent.gestureFixtures.prune(draftOwners);
       agent.runs.prune();
+      agent.workflows?.reconcile();
       agentService.reconcile();
       agent.apply.checkPending();
     } catch (error) {
@@ -204,7 +236,7 @@ function agentMenu({ agent, activity, dialog, clipboard, root, refresh }) {
       },
       {
         label: 'Clients', enabled: clients.length > 0,
-        submenu: clients.map(({ id, scopes, profile, expiresAt, project }) => ({
+        submenu: clients.map(({ id, scopes, profile, expiresAt, project, managed }) => ({
           label: `Agent ${id.slice(0, 8)} · ${connected.has(id) ? 'Connected' : 'Offline'}`,
           submenu: [
             { label: scopes.map((scope) => SCOPES[scope]).join(' and ') + (profile ? ' · ' + ACTIVITIES[profile] : ''), enabled: false },
@@ -212,7 +244,11 @@ function agentMenu({ agent, activity, dialog, clipboard, root, refresh }) {
               ?? 'Granted project unavailable', enabled: false }] : []),
             ...(expiresAt === undefined ? [] : [{ label: 'Expires at ' + new Date(expiresAt).toLocaleTimeString(undefined,
               { hour: 'numeric', minute: '2-digit' }), enabled: false }]),
-            { label: 'Revoke access', click: () => change(() => agentAccess.revoke(id)) },
+            managed ? { label: 'Remove registration and revoke access', click: async () => {
+              try { await agent.setup.remove(agentAccess.client(id)); }
+              catch (error) { dialog.showErrorBox('Agent access', error.message); }
+              finally { change(() => {}); }
+            } } : { label: 'Revoke access', click: () => change(() => agentAccess.revoke(id)) },
           ],
         })),
       },
@@ -260,13 +296,14 @@ function loginMenuItem({ startup, dialog, log, refresh, t }) {
  * @param {(...args: any[]) => void} options.log
  * @param {{ isEnabled(): boolean, setEnabled(enabled: boolean): void }} options.startup
  * @param {{ windowed: boolean, profile: string | null }} options.opts
+ * @param {{enabled(): boolean, set(value: boolean): void}} [options.linkSettings]
  * @param {string} options.root
  * @param {string} [options.platform]
  * @param {() => string} [options.language]
  * @param {() => TrayState} options.state
  * @param {TrayActions} options.actions
  */
-function createTrayMenu({ tray, electron, log, startup, opts, root, platform = process.platform, language = () => 'en', state, actions }) {
+function createTrayMenu({ tray, electron, log, startup, opts, root, linkSettings, platform = process.platform, language = () => 'en', state, actions }) {
   const { Menu, dialog, clipboard, screen, shell } = electron;
   const t = (label) => translate(language(), label);
   const localize = (items) => items.map(({ label, submenu, ...item }) => ({
@@ -375,10 +412,11 @@ function createTrayMenu({ tray, electron, log, startup, opts, root, platform = p
         ],
       },
       ...(platform === 'win32' ? [
-        { label: 'Touch diagnostics', click: () => showTouchDiagnostics({ screen, dialog, clipboard }) },
-        { label: 'Configure Windows touch', click: () => openTouchSetup(dialog) },
+        { label: 'Touch diagnostics', click: () => showTouchDiagnostics({ screen, dialog, clipboard, t }) },
+        { label: 'Configure Windows touch', click: () => openTouchSetup(dialog,t) },
       ] : []),
       { label: 'Export diagnostics…', click: actions.exportDiagnostics },
+      { label: 'Desktop pin…', click: actions.desktopPin },
       ...(deckReveal.active ? [{ label: 'Restore deck', enabled: opts.windowed || Boolean(current.edge), click: () => actions.showDeck() }]
         : [{ label: 'Reveal desktop', click: () => actions.revealDesktop() }, { label: 'Show deck', click: () => actions.showDeck() }]),
       { label: 'Swipe up from the bottom of Deck Keys to reveal desktop', type: 'checkbox', checked: navigation.current.desktopRevealGesture,
@@ -407,9 +445,18 @@ function createTrayMenu({ tray, electron, log, startup, opts, root, platform = p
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Lastra', click: () => actions.openEditor() },
       { label: t('Reload deck'), click: actions.reloadDeck },
+      { label: t('Desktop pin…'), click: actions.desktopPin },
       ...habitatMenu,
       ...(current.update ? [current.update] : []),
       platform === 'win32' ? loginMenuItem({ startup, dialog, log, refresh, t }) : { label: t('Start with Windows'), enabled: false },
+      ...(linkSettings ? [{
+        label: t('Allow deck links with confirmation'), type: 'checkbox', checked: linkSettings.enabled(),
+        click: ({checked}) => {
+          try { linkSettings.set(checked); }
+          catch (error) { dialog.showErrorBox(t('Deck links'),error.message); }
+          refresh();
+        },
+      }] : []),
       { label: t('About'), click: () => actions.showInfo(where) },
       { label: t('Quit'), click: () => actions.quit() },
     ]));

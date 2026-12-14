@@ -74,10 +74,11 @@ class AudioPresets {
   }
 
   /** @param {{ action?: string, preset?: string, token?: any }} [command] */
-  async change({ action, preset, token } = {}) {
+  async change({ action, preset, token } = {}, current = () => true) {
     if (!knownActivity(preset)) throw new Error('Choose a Windows audio preset.');
     if (this.running) throw new Error('An audio preset is already applying.');
-    const guard = this.currentGuard();
+    const deck = this.currentGuard();
+    const guard = () => deck() || (!current() ? 'The activity changed.' : undefined);
     const blocked = guard();
     if (blocked) throw new Error(blocked);
     const state = this.state();

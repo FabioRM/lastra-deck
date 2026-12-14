@@ -38,6 +38,11 @@
   padding: 6px 0;
   font-size: calc(20px * var(--text-scale));
 }
+.prometheus-metric[data-warning="true"] strong { color: var(--warn); }
+.prometheus-metric.prometheus-events { grid-template-columns: minmax(0, 1fr); }
+.prometheus-events dd { display: grid; gap: 8px; }
+.prometheus-events button { text-align: start; white-space: normal; overflow-wrap: anywhere; }
+#app-view-detail:has(.prometheus-view) { overflow-y: auto; touch-action: pan-y; }
 .prometheus-metric dd { text-align: end; font-variant-numeric: tabular-nums; }
 .prometheus-metric small { display: block; color: var(--muted-text); }
 .prometheus-metric[data-status='cached'] small { color: var(--warn); }

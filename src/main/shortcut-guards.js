@@ -100,7 +100,7 @@ function sameShortcutWindow(expected, active) {
 }
 
 function needsShortcutConfirmation(id, keys) {
-  if (/^(?:close-(?:tab|window|file|document|application|app)|quit|exit|end-(?:call|meeting)|leave-(?:call|meeting)|hang-up|permanent(?:ly)?-delete|delete-permanently|send-(?:message|email|mail|invitation|invite))(?:-|$)/i.test(id)) return true;
+  if (/^(?:clear-notifications|close-(?:tab|window|file|document|application|app)|quit|exit|end-(?:call|meeting)|leave-(?:call|meeting)|hang-up|permanent(?:ly)?-delete|delete-permanently|send-(?:message|email|mail|invitation|invite))(?:-|$)/i.test(id)) return true;
   const chord = String(keys ?? '').toLowerCase().replace(/\s/g, '').split('+');
   return chord.includes('shift') && (chord.includes('delete') || chord.includes('del'));
 }

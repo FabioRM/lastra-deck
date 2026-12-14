@@ -98,6 +98,46 @@ test('workflow and PR fixtures display only current observed state and open exac
   await assert.rejects(f.change(action('pulls', result.pulls.rows[0])), /result changed/);
 });
 
+test('pinned GitHub repositories include targeted reviews, actual tickets and a checked failed job link',async t=>{
+  const second = { id:'pin', repository:'owner/pin', pinned:true, issues:true, reviewer:'Reviewer' };
+  const f = fixture(t,url=>{
+    if (url.pathname.endsWith('/jobs')) return json({jobs:[
+      {id:34,run_id:100,status:'completed',conclusion:'failure'},
+      {id:35,run_id:12,status:'completed',conclusion:'success'},
+      {id:36,run_id:12,status:'completed',conclusion:'failure',html_url:'https://fixture.invalid'},
+    ]});
+    if (url.pathname.endsWith('/issues')) return json([pull(1,{pull_request:{}}),pull(2),pull(2)]);
+    if (url.pathname.endsWith('/pulls')) return json([pull(1,{requested_reviewers:[{login:'reviewer'}]}),
+      pull(3,{requested_reviewers:[{login:'Elsewhere'}]})]);
+    return json({workflow_runs:[run(12)]});
+  },config(repo,second));
+  const [pinned,other] = (await f.view.snapshot()).repositories;
+  assert.equal(pinned.pinned,true);
+  assert.equal(other.issues,undefined);
+  assert.deepEqual(pinned.issues.rows.map(row=>row.id),[2]);
+  assert.deepEqual(pinned.pulls.rows.map(row=>row.requested),[true,false]);
+  assert.doesNotMatch(JSON.stringify(pinned),/reviewer|Elsewhere|fixture\.invalid/);
+  const target = kind => ({kind,repository:'pin',id:pinned[kind].rows[0].id,revision:pinned[kind].rows[0].revision});
+  await f.change({action:'failed-job',...target('runs')});
+  await f.change({action:'open',...target('issues')});
+  assert.deepEqual(f.opened,['https://github.com/owner/pin/actions/runs/12/job/36','https://github.com/owner/pin/issues/2']);
+  await assert.rejects(f.change({action:'failed-job',...target('issues')}),/Choose/);
+  assert.throws(()=>normalizeGitHub(config({...repo,issues:'yes'})));
+});
+
+test('the failed job action is discarded if the user switches repositories during lookup',async t=>{
+  const f = fixture(t,url=>{
+    if (url.pathname.endsWith('/jobs')) {
+      f.save(config());
+      return json({jobs:[{id:9,run_id:8,status:'completed',conclusion:'failure'}]});
+    }
+    return url.pathname.endsWith('/pulls') ? json([]) : json({workflow_runs:[run(8)]});
+  });
+  const row = (await f.view.snapshot()).repositories[0].runs.rows[0];
+  await assert.rejects(f.change({action:'failed-job',kind:'runs',repository:repo.id,id:8,revision:row.revision}),/changed/);
+  assert.deepEqual(f.opened,[]);
+});
+
 test('rate limits preserve and label recent readings, remove expired results and never retry early', async (t) => {
   let mode = 'ready';
   const f = fixture(t, (url) => mode === 'limited' ? json({ message: 'server private details' }, { status: 429, headers: { 'Retry-After': '7200' } })

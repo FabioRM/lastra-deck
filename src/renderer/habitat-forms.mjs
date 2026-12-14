@@ -509,12 +509,12 @@ export function habitatForms(resources, uniforms,textures={},referenceMaterials=
       part.updateMatrix();
       // Sample the blade mesh before the batch discards the individual transforms.
       // The centre row supports a walker. The margin gives ants a narrow trail.
-      if(plant && style==='leaf' && (shape==='heart' || shape==='broad') &&
-        ['pothos','begonia','birdsNest','bromeliad','jewel','pitcher'].includes(plantId)) {
+      if(plant && style==='leaf' && (shape==='heart' || shape==='broad' || shape==='fan') &&
+        ['pothos','begonia','birdsNest','bromeliad','jewel','pitcher','elephantEar','fanPalm'].includes(plantId)) {
         if(!geometries.has(shape)) geometries.set(shape,resources.keep(shapes[shape]()));
         const vertices=geometries.get(shape).getAttribute('position');
         const matrix=new THREE.Matrix4().multiplyMatrices(root.matrix,part.matrix);
-        const mid=new THREE.Vector3().fromBufferAttribute(vertices,32).applyMatrix4(matrix);
+        const mid=new THREE.Vector3().fromBufferAttribute(vertices,Math.min(32,vertices.count-1)).applyMatrix4(matrix);
         if(!plant.blade || mid.y>plant.blade.mid.y) plant.blade={mid,shape,matrix,vertices};
       }
       if (emitters && ['gem','bract','accent'].includes(style)) {

@@ -1,0 +1,99 @@
+{
+  "habitat": "rainforest",
+  "focus": "harlequinFrog",
+  "seed": 32356,
+  "quality": "balanced",
+  "zoom": 4,
+  "rate": "30",
+  "camera": "fixed",
+  "textures": false,
+  "scenery": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "touch": false,
+  "night": false,
+  "frames": [
+    {
+      "frame": 2,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.807242319890249,
+      "z": -1.7189064155720966
+    },
+    {
+      "frame": 4,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.80498583096454,
+      "z": -1.7268831394344584
+    },
+    {
+      "frame": 6,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.800624059412579,
+      "z": -1.739157449408448
+    },
+    {
+      "frame": 8,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.793706337882457,
+      "z": -1.7555190969849062
+    },
+    {
+      "frame": 10,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.783981368873853,
+      "z": -1.7758107839720236
+    },
+    {
+      "frame": 12,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.7712339415385285,
+      "z": -1.799883212156011
+    },
+    {
+      "frame": 14,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.755491593314158,
+      "z": -1.8273961560530687
+    },
+    {
+      "frame": 16,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.738539866836132,
+      "z": -1.8552468798269692
+    },
+    {
+      "frame": 18,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.720909007611613,
+      "z": -1.882673049379498
+    },
+    {
+      "frame": 20,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.702743800469142,
+      "z": -1.909748476766118
+    },
+    {
+      "frame": 22,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.684089957785273,
+      "z": -1.9364896180665572
+    },
+    {
+      "frame": 24,
+      "state": "walk",
+      "gesture": null,
+      "x": -6.6650299772640675,
+      "z": -1.9629429473391216
+    }
+  ]
+}

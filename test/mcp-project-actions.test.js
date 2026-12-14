@@ -85,6 +85,33 @@ function setup(t, { reviewTimeout = 5000 } = {}) {
     setAllowed: (next) => { generation++; enabled = next; }, setAuthorized: (next) => { authorized = next; } };
 }
 
+test('deck can stop only the displayed direct command and failed commands notify workflows without output', async t => {
+  const f = setup(t);
+  const failures = [];
+  f.service.onFailure = (...args) => failures.push(args);
+  f.call(f.request());
+  assert.deepEqual(f.service.deckJobs('work'), []);
+  f.proposals[0].answer(true);
+  await wait(0);
+  const [job] = f.service.deckJobs('work');
+  assert.equal(job.name, command.name);
+  assert.deepEqual(f.service.deckJobs('play'), []);
+  assert.throws(() => f.service.stopFromDeck('play', job.id, job.revision));
+  assert.throws(() => f.service.stopFromDeck('work', job.id, job.revision + 1));
+  assert.equal(f.service.stopFromDeck('work', job.id, job.revision).ok, true);
+  assert.equal(f.children[0].child.stops, 1);
+  f.exit(0, null);
+  await wait(0);
+  assert.deepEqual(failures, []);
+  f.call(f.request(1, 'another-request'));
+  f.proposals[1].answer(true);
+  await wait(0);
+  f.exit(1, 2);
+  await wait(0);
+  assert.deepEqual(failures, [['work', 'nonzero']]);
+  assert.deepEqual(f.service.deckJobs('work'), []);
+});
+
 test('project execution uses scoped revisions, shows the precise local command, and returns only the observed outcome', async (t) => {
   const f = setup(t);
   assert.equal(f.list(OWNER, 'work', false)[0].revision, undefined);

@@ -1,0 +1,9 @@
+#app-view-detail:has(.local-ai) { overflow-y: auto; touch-action: pan-y; }
+.local-ai-actions, .local-ai-item { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.local-ai button { min-height: 46px; }
+.local-ai-content { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 520px),1fr)); gap: 14px; }
+.local-ai-group { min-width: 0; border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: var(--recessed-surface); }
+.local-ai-group h4, .local-ai-item p { margin: 4px 0; }
+.local-ai-item { border-top: 1px solid var(--border); padding-block: 12px; margin-top: 8px; }
+.local-ai-item div { flex: 1; min-width: min(100%, 220px); overflow-wrap: anywhere; }
+.local-ai-item [data-confirm] { color: var(--warn); }

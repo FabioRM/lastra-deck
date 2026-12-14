@@ -32,7 +32,36 @@ function entries(value, limit, label, read) {
   });
 }
 
-function normalizeNotes(value) {
+// Count local calendar dates, including days that are 23 or 25 hours long.
+function localDay(now) {
+  const d = new Date(now);
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+}
+
+function integer(value, low, high, label) {
+  if (!Number.isSafeInteger(value) || value < low || value > high) throw new Error(`Invalid ${label}.`);
+  return value;
+}
+
+function taskFields({ label, done, priority = 'normal', repeatDays = 0, resetDay = undefined }, today) {
+  if (typeof done !== 'boolean') throw new Error('Each task needs a completion state.');
+  if (!['low','normal','high'].includes(priority)) throw new Error('Invalid task priority.');
+  integer(repeatDays, 0, 365, 'repeat interval');
+  const next = repeatDays && done ? integer(resetDay ?? today + repeatDays, 0, today + 365, 'reset date') : 0;
+  return { label: text(label, LIMITS.task, 'Task'), done: done && (!repeatDays || next > today),
+    ...(priority === 'normal' ? {} : { priority }),
+    ...(repeatDays ? { repeatDays } : {}), ...(next > today ? { resetDay: next } : {}) };
+}
+
+function counterFields({ title, value = 0, elapsed = 0, started = null }) {
+  return { title: text(title, LIMITS.title, 'Counter title'),
+    value: integer(value, -999999, 999999, 'counter value'),
+    elapsed: integer(elapsed, 0, 8640000000000000, 'elapsed time'),
+    started: started === null ? null : integer(started, 0, 8640000000000000, 'timer start') };
+}
+
+function normalizeNotes(value, now = Date.now()) {
+  const today = localDay(now);
   if (value?.version !== 1) throw new Error('Unsupported notes format.');
   return {
     version: 1,
@@ -42,31 +71,29 @@ function normalizeNotes(value) {
     })),
     lists: entries(value.lists, LIMITS.entries, 'Checklists', ({ title, items }) => ({
       title: text(title, LIMITS.title, 'Checklist title'),
-      items: entries(items, LIMITS.items, 'Tasks', ({ label, done }) => {
-        if (typeof done !== 'boolean') throw new Error('Each task needs a completion state.');
-        return { label: text(label, LIMITS.task, 'Task'), done };
-      }),
+      items: entries(items, LIMITS.items, 'Tasks', task => taskFields(task, today)),
     })),
+    ...(value.counters === undefined ? {} : { counters: entries(value.counters, LIMITS.entries, 'Counters', counterFields) }),
   };
 }
 
-function currentFile(file) {
+function currentFile(file, now) {
   let raw;
   try { raw = fs.readFileSync(file, 'utf8'); }
   catch (error) {
     if (error.code !== 'ENOENT') throw error;
     return { revision: 'new', document: { version: 1, notes: [], lists: [] } };
   }
-  const document = normalizeNotes(JSON.parse(raw.replace(/^\uFEFF/, '')));
+  const document = normalizeNotes(JSON.parse(raw.replace(/^\uFEFF/, '')), now);
   return { revision: createHash('sha256').update(raw).digest('hex'), document };
 }
 
 class NotesView {
-  constructor(file) { this.file = file; }
+  constructor(file, now = Date.now) { this.file = file; this.now = now; }
 
   snapshot() {
     try {
-      return { status: 'ready', limits: LIMITS, ...currentFile(this.file) };
+      return { status: 'ready', limits: LIMITS, ...currentFile(this.file, this.now()) };
     } catch {
       return { status: 'unavailable', error: 'The local notes file could not be read.' };
     }
@@ -74,7 +101,7 @@ class NotesView {
 
   change(command) {
     if (command?.action !== 'save') throw new Error('Unknown notes command.');
-    const document = normalizeNotes(command.document);
+    const document = normalizeNotes(command.document, this.now());
     const current = /** @type {{ status: string, revision?: string, error?: string }} */ (this.snapshot());
     if (current.status !== 'ready') throw new Error(current.error);
     if (command.revision !== current.revision) throw new Error('Notes changed on disk. Cancel this edit to reload them.');

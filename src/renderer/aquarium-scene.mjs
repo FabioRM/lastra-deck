@@ -1,3 +1,4 @@
+import { aquariumHosts, TANK_OFFERS } from './habitat-offers.mjs';
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { makeContactShadows } from './habitat-contact-shadows.mjs';
 import { aquariumResources, seededRandom } from './aquarium-materials.mjs';
@@ -11,7 +12,7 @@ import { makeInhabitants } from './aquarium-inhabitants.mjs';
 import { createFoodSimulation, makeFood } from './aquarium-feeding.mjs';
 import { makeDecorations } from './aquarium-decorations.mjs';
 import { loadAquariumTextures, loadBoulderGeometry } from './aquarium-textures.mjs';
-import { habitatTextureSwitch } from './habitat-texture-switch.mjs';
+import { configureSampling, habitatTextureSwitch } from './habitat-texture-switch.mjs';
 import { movingHabitatLights } from './habitat-local-light.mjs';
 import { habitatShadows } from './habitat-shadows.mjs';
 import { habitatSkylight } from './habitat-skylight.mjs';
@@ -184,9 +185,8 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
   const visitors=[], swimmingContacts=new Map();
   // What the animals use: the anemones, the decorations that make a shelter, the cleaner shrimps,
   // sand that puffs up from the bed, and the surface a fish can ripple.
-  const anemones=[];
-  scene.traverse(node=>{ if (node.name==='anemone') anemones.push(node.position); });
-  const shelters=decorations.filter(node=>['arch','wreck','ruins','boulders','driftwood','jar','sponge'].includes(node.userData.decoration));
+  const anemones=aquariumHosts(scene).map(node=>node.position);
+  const shelters=decorations.filter(node=>TANK_OFFERS.shelter.includes(node.userData.decoration));
   const cleaners=[];
   // The pistol shrimps' burrows, dug as the shrimps first come out; the shrimp gobies keep watch at them.
   const burrows=[];
@@ -299,6 +299,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
       material.needsUpdate = true;
     }
   });
+  configureSampling(settings, bloom, texturesControl, renderer);
   return {
     ratio,
     setTextures(enabled) {
@@ -307,6 +308,7 @@ function buildAquarium(canvas, renderer, settings, resources, textures, editable
     },
     configure(value) {
       appearance = value;
+      configureSampling(value, bloom, texturesControl, renderer);
       shadows.configure(value.shadows);
       contact.setVisible(value.shadows !== 'off');
       daylight.set(LIGHT_TONES[value.lightTone]);

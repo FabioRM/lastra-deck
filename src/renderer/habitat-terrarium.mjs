@@ -76,7 +76,7 @@ export function desertLife({actors,ecology,decorations,visibleWidth,inBounds,fee
     return true;
   }
   function destination(a,clock,day) {
-    if(a.onSupport || a.afraid || a.flies || a.rest || clock<(a.desertAt ?? 0)) return false;
+    if(a.onSupport || a.afraid || a.flies || !a.cargo && (a.rest || clock<(a.desertAt ?? 0))) return false;
     const id=a.info.id;
     if(dew(a,clock,day) || hunt(a,id,clock,day)) return true;
     const sleep=id==='pancakeTortoise' ? day<.32 : id==='desertTortoise' ? day<.27 || day>.87 : day>.56;

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fZPJiaD0JVpvV/+9vigGKHr10OkZcIgh0DfSTurfz4s='; style-src 'sha256-kKfbJwU435G6qc9o5aibavqoH15s+gvKkuy+uSYOFe8='; base-uri 'none'; form-action 'none'">
+  <title>Lastra</title>
+  <style>body { margin:0; color:#f4f6fb; font:500 clamp(12px,11vh,20px)/1.2 system-ui; display:flex;
+  flex-direction:column; justify-content:space-evenly; height:100vh; gap:2px; user-select:none; }
+[hidden], :is(strong,section,footer):empty { display:none; }
+header, strong, section, footer { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+strong { font-size:clamp(18px,25vh,52px); }
+section { white-space:pre-line; }
+footer { color:#b6c8dd; font-size:.86em; }
+meter, svg { width:100%; min-height:0; flex:1; }
+path { stroke:#7ddcd0; stroke-width:2; fill:none; }
+nav { display:flex; gap:5px; }
+button { flex:1; background:#243345; border:1px solid #58718a; border-radius:8px;
+  min-height:min(45px,35vh); font-size:1.35em; color:inherit; touch-action:manipulation; }
+button:disabled { opacity:.45; }
+button:active { background:#416686; }</style>
+</head>
+<body>
+  <header></header>
+  <strong></strong>
+  <section></section>
+  <meter hidden></meter>
+  <svg hidden viewBox="0 0 150 42" preserveAspectRatio="none"><path></path></svg>
+  <footer></footer>
+  <nav hidden></nav>
+  <script>'use strict';
+
+// Opaque origin. One private port from the embedding Lastra window.
+{
+  const get = selector => document.querySelector(selector);
+  function connect(event) {
+    if (event.source !== window.parent || event.data !== 'lastra-widget-v1' || event.ports.length !== 1) return;
+    window.removeEventListener('message',connect);
+    const [port] = event.ports;
+    const nav = get('nav');
+    let revision;
+    for (const [index, icon] of ['‹','▶','›'].entries()) {
+      const button = document.createElement('button');
+      button.textContent = icon;
+      let pressed;
+      button.onpointerdown = () => { pressed = revision; };
+      button.onclick = e => {
+        if (e.isTrusted && !button.disabled && (!e.detail || pressed === revision)) {
+          port.postMessage({version:1,type:'media',revision,index});
+        }
+      };
+      nav.append(button);
+    }
+    port.onmessage = ({data}) => {
+      if (data?.version !== 1 || data.type !== 'display') return;
+      revision = data.revision;
+      get('header').textContent = data.heading;
+      get('strong').textContent = data.value;
+      get('section').textContent = data.lines;
+      get('footer').textContent = data.note;
+      const gauge = get('meter');
+      gauge.hidden = !data.gauge;
+      if (data.gauge) {
+        gauge.max = data.gauge.max;
+        gauge.value = data.gauge.value;
+      }
+      get('svg').toggleAttribute('hidden',!data.line);
+      if (data.line) get('path').setAttribute('d',data.line);
+      nav.hidden = !data.buttons;
+      data.buttons?.forEach(({label,disabled,icon},i) => {
+        const button = nav.children[i];
+        button.setAttribute('aria-label',label);
+        button.textContent = icon;
+        button.disabled = disabled;
+      });
+      port.postMessage({version:1,type:'shown',revision});
+    };
+    port.postMessage({version:1,type:'ready'});
+  }
+  window.addEventListener('message',connect);
+}</script>
+</body>
+</html>

@@ -86,6 +86,7 @@
       const text = element('span', 'app-view-card-copy');
       text.append(element('strong', '', caption(view, view.name)), element('span', '', caption(view, view.category)));
       card.append(text);
+      if (view.id === 'notifications') badges?.attach(card, 'notifications');
       if (view.id === 'alerts') badges?.attach(card, 'alerts');
       if (view.id === 'service-health') badges?.attach(card, 'services');
       if (state.pinned.includes(view.id)) {
@@ -145,6 +146,14 @@
     if (providerViewId === view.id) return;
     clearProvider();
     const providers = {
+      'call-teams':window.LastraMeeting, 'call-zoom':window.LastraMeeting, 'call-meet':window.LastraMeeting,
+      creative:window.LastraCreativeWorkspace,
+      'desk-lighting': window.LastraDeskLighting,
+      'remote-access':window.LastraRemoteAccess,
+      'peer-deck':window.LastraPeerDeck,bitfocus:window.LastraSatellite,
+      'control-surfaces':window.LastraSurfaces,
+      twitch:window.LastraLinkedAccounts, 'youtube-live':window.LastraLinkedAccounts,
+      slack: window.LastraLinkedAccounts, microsoft365: window.LastraLinkedAccounts, jellyfin: window.LastraLinkedAccounts,
       wsl: window.LastraWslView, docker: window.LastraDockerView,
       claude: window.LastraClaudeView,
       chatgpt: window.LastraChatGptView,
@@ -157,7 +166,20 @@
       notes: window.LastraNotesView,
       'clipboard-pins': window.LastraClipboardPins,
       snippets: window.LastraSnippetLibrary,
+      'game-captures': window.LastraCaptures,
+      submixes: window.LastraSubmixes,
+      discord: window.LastraDiscord,
+      voicemod: window.LastraVoicemod,
+      notifications: window.LastraNotifications,
+      'browser-tabs': window.LastraBrowserTabs,
+      'desktop-tools': window.LastraDesktop,
       workspaces: window.LastraWorkspaces,
+      connectors: window.LastraConnectors,
+      'home-assistant': window.LastraHomeAssistant,
+      'local-lights': window.LastraHomeAssistant,
+      flight: window.LastraFlight,
+      'virtual-controller': window.LastraVirtualController,
+      'local-ai': window.LastraLocalAI,
       'github-checks': window.LastraGitHubChecks,
       'service-health': window.LastraServiceHealth, alerts: window.LastraAlertInbox,
       syncthing: window.LastraSyncthing,
@@ -169,6 +191,7 @@
       power: window.LastraPowerView,
       watchlist: window.LastraWatchlist,
       'action-history': window.LastraActionHistory,
+      codex: window.LastraAgentActivity,
       'agent-activity': window.LastraAgentActivity,
       'web-embeds': window.LastraWebEmbeds,
     };

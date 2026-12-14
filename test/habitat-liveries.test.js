@@ -14,6 +14,64 @@ function signature(geometry) {
   return { values: [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z, ...bins], vertices: position.length / 3 };
 }
 
+test('coiled and articulated tails keep a continuous station from root to tip at every detail', async () => {
+  const { JOINT, makeHabitatAnimalGeometry } = await import('../src/renderer/habitat-animal-geometry.mjs');
+  const species = { ...SPECIES.vivarium, ...SPECIES.rainforest, ...SPECIES.terrarium };
+  for (const id of ['pantherChameleon','carpetChameleon','squirrelMonkey','tamarin','jerboa','emperor','barkScorpion']) {
+    for (const quality of ['eco','balanced','high']) {
+      const geometry = makeHabitatAnimalGeometry({keep:g=>g}, species[id], quality);
+      const { habitatDetail:detail, habitatJoint:joint, habitatPigment:pigment, habitatSurface:surface, normal } = geometry.attributes;
+      const stations = new Map();
+      for (let i=0;i<detail.count;i++) {
+        if (joint.getX(i)!==JOINT.tail || detail.getX(i)>-1) continue;
+        const arc = -1-detail.getX(i), value = pigment.getW(i)&1023;
+        assert.ok(Number.isFinite(arc) && Number.isFinite(normal.getX(i)),id);
+        if (stations.has(arc)) assert.equal(stations.get(arc),value,id);
+        stations.set(arc,value);
+        if (id==='pantherChameleon') assert.ok(surface.getY(i)>0);
+      }
+      const ordered=[...stations].sort(([a],[b])=>a-b);
+      assert.ok(ordered.length>=8,id);
+      assert.equal(ordered[0][0],0,id);
+      for (let j=1;j<ordered.length;j++) assert.ok(ordered[j][1]>ordered[j-1][1],id);
+      assert.equal(ordered.at(-1)[1],1023,id);
+      geometry.dispose();
+    }
+  }
+});
+
+test('bands follow both leg segments across the knee without changing phase or pigment bytes', async () => {
+  const { JOINT, makeHabitatAnimalGeometry } = await import('../src/renderer/habitat-animal-geometry.mjs');
+  for(const id of ['redKnee','desertLocust']) {
+    for(const quality of ['eco','balanced','high']) {
+      const geo=makeHabitatAnimalGeometry({keep:g=>g},SPECIES.terrarium[id],quality);
+      const {habitatDetail:detail,habitatJoint:joint,habitatPigment:pigment}=geo.attributes;
+      const legs=new Map();
+      for(let i=0;i<joint.count;i++) {
+        const word=(pigment.getX(i)>>>16)+256*(pigment.getY(i)>>>16);
+        if(!word) continue;
+        const key=[joint.getY(i),joint.getZ(i),joint.getW(i),detail.getX(i)].join(',');
+        const leg=legs.get(key) ?? {upper:new Set(),lower:new Set(),colors:new Set()};
+        const kind=joint.getX(i);
+        assert.ok(kind===JOINT.leg || kind===JOINT.shin);
+        (kind===JOINT.leg ? leg.upper : leg.lower).add(word-1);
+        leg.colors.add([pigment.getX(i)&65535,pigment.getY(i)&65535,pigment.getZ(i)].join(','));
+        legs.set(key,leg);
+      }
+      assert.equal(legs.size,id==='redKnee'?8:6);
+      for(const {upper,lower,colors} of legs.values()) {
+        assert.equal(colors.size,1);
+        assert.equal(Math.min(...upper),0);
+        const knee=Math.max(...upper);
+        assert.ok(knee>0);
+        assert.equal(Math.min(...lower),knee);
+        assert.ok(Math.max(...lower)>knee);
+      }
+      geo.dispose();
+    }
+  }
+});
+
 test('every land species has its own livery and a shape no other species of its habitat shares', async () => {
   const { HABITAT_LIVERIES } = await import('../src/renderer/habitat-liveries.mjs');
   const { makeHabitatAnimalGeometry } = await import('../src/renderer/habitat-animal-geometry.mjs');
@@ -24,6 +82,22 @@ test('every land species has its own livery and a shape no other species of its 
       const geometry = makeHabitatAnimalGeometry(keep, info, 'balanced');
       assert.ok([...geometry.attributes.position.array].every(Number.isFinite), `${info.id} is finite`);
       assert.equal(geometry.attributes.habitatSurface.itemSize, 4);
+      const pigment=geometry.attributes.habitatPigment;
+      assert.equal(pigment.itemSize,4);
+      assert.equal(pigment.count,geometry.attributes.position.count);
+      let min=1024, max=-1, dorsal=false, ventral=false;
+      for(let i=0;i<pigment.count;i++) {
+        const word=pigment.getW(i);
+        assert.ok(Number.isInteger(word) && word>=0 && word<12*1048576,info.id);
+        min=Math.min(min,word&1023);
+        max=Math.max(max,word&1023);
+        const turn=(word>>>10)&1023;
+        dorsal ||= turn<128 || turn>896;
+        ventral ||= turn>384 && turn<640;
+      }
+      assert.equal(min,0,info.id);
+      assert.equal(max,1023,info.id);
+      assert.ok(dorsal && ventral,info.id);
       if (!['orb'].includes(info.form)) assert.ok(geometry.boundingBox.min.y > -.08, `${info.id} stands on the ground`);
       return { id: info.id, ...signature(geometry) };
     });

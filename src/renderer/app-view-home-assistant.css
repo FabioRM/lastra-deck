@@ -1,0 +1,31 @@
+#app-view-detail:has(.ha-view) { overflow-y: auto; touch-action: pan-y; }
+.ha-view { display: grid; gap: 12px; }
+.ha-view .flight-panel { grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr)); }
+.flight-panel button.flight-key { min-height: 124px; height: auto; justify-content: center; align-items: center; white-space: normal; }
+.flight-key strong { font-variant-numeric: tabular-nums; color: var(--app); font-size: calc(26px * var(--text-scale)); }
+.connector-result { white-space: pre-wrap; overflow-wrap: anywhere; }
+.connector-result:empty { display: none; }
+.sports-content { display: grid; gap: 7px; max-height: 235px; overflow-y: auto; touch-action: pan-y; }
+.sports-line { display: flex; justify-content: space-between; gap: 10px; }
+.sports-line > :last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sports-card { align-content: start; }
+.connector-chart { width: 100%; height: 48px; color: var(--app); }
+.connector-chart polyline { stroke: currentColor; fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.ha-view p { margin: 0; }
+.ha-bar, .ha-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ha-heading { justify-content: space-between; }
+.ha-bar:empty { display: none; }
+.ha-view button { min-height: 48px; }
+.ha-view button[aria-pressed="true"] { border-color: var(--app); color: var(--app); }
+.ha-cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); }
+.ha-card, .ha-question {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--recessed-surface);
+  overflow-wrap: anywhere;
+}
+.ha-question { color: var(--warn); border-color: currentColor; }
+.ha-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ha-state { color: var(--app); font-variant-numeric: tabular-nums; }
+.ha-card[data-available="false"] .ha-state { color: var(--muted-text); }

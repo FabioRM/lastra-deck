@@ -71,7 +71,7 @@ function csvRow(line) {
   return fields;
 }
 
-function parseFrames(csv, pid) {
+function parseFrames(csv, pid, includeTimes = false) {
   let header;
   const chains = new Map();
   for (const line of csv.replace(/^\uFEFF/, '').split(/\r?\n/)) {
@@ -96,7 +96,7 @@ function parseFrames(csv, pid) {
   const ms = frames.reduce((sum, time) => sum + time, 0) / frames.length;
   const sorted = [...frames].sort((a, b) => a - b);
   const slow = sorted.slice(-Math.ceil(sorted.length * .01));
-  return { fps: 1000 / ms, ms, p95: sorted[Math.ceil(sorted.length * 0.95) - 1],
+  return { ...(includeTimes ? {times:frames} : {}), fps: 1000 / ms, ms, p95: sorted[Math.ceil(sorted.length * 0.95) - 1],
     p99: sorted[Math.ceil(sorted.length * .99) - 1], lowFps: 1000 * slow.length / slow.reduce((sum, time) => sum + time, 0),
     minFps: 1000 / sorted.at(-1) };
 }
@@ -119,7 +119,7 @@ function collectFrames(executable, pid, { signal } = {}) {
   // Allow a running session to end on its own when changing views so ETW can clean it up.
   if (signal?.aborted) return null;
   return run(executable, args, { timeout: 9_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024, cwd: os.tmpdir() })
-    .then(({ stdout }) => parseFrames(stdout, pid));
+    .then(({ stdout }) => parseFrames(stdout, pid, true));
 }
 
 module.exports = { collectWindows, collectStorageMapping, collectFrames, parseFrames, presentMonPath };

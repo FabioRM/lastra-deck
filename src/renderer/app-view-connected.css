@@ -1,0 +1,27 @@
+.satellite-link { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+.satellite-link input { width:13ch; min-height:46px; font:inherit; border:1px solid var(--border);
+  color:var(--text); border-radius:10px; background:var(--surface); padding:0 10px; }
+.satellite-link input:first-child { width:18ch; }
+.satellite-grid:not([hidden]) { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.satellite-tile { display:grid; grid-template-columns:1fr 1fr; gap:4px; min-width:0; }
+.satellite-tile .satellite-tap { display:flex; flex-direction:column; gap:3px; justify-content:center;
+  align-items:center; grid-column:1/-1; min-height:74px; overflow-wrap:anywhere; white-space:normal; }
+.satellite-caption { font-size:.75em; }
+.satellite-turn { min-height:42px; }
+@media(max-width:1100px) { .satellite-grid:not([hidden]) { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.linked-account { display:grid; gap:12px; overflow-wrap:anywhere; }
+.linked-preview { width:min(440px,100%); max-height:220px; object-fit:contain; border-radius:12px; }
+.creative-controls:not([hidden]) { display:grid; grid-template-columns:minmax(210px,1fr) 2fr; gap:18px; align-items:center; }
+.creative-timecode { font:600 13px ui-monospace,monospace; padding:2px; background:var(--surface); z-index:1; }
+.creative-controls .widget-dial-axis { min-height:170px; }
+.creative-controls .widget-dial { width:150px; height:150px; }
+.creative-controls input[type=range]:not(.widget-dial-control) { width:100%; min-height:58px; }
+.linked-account header, .linked-items article { display:flex; gap:10px; }
+.linked-account header { flex-wrap:wrap; }
+.linked-account button { min-height:54px; padding:10px 16px; border:1px solid var(--border); border-radius:14px; background:var(--card-surface); color:inherit; font:inherit; overflow-wrap:anywhere; }
+.linked-account button[aria-pressed=true] { border-color:currentColor; }
+.linked-items { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr)); gap:12px; }
+.linked-items article button:first-child { flex:1; text-align:left; font-weight:600; }
+.linked-items input[type=color] { width:60px; height:56px; padding:4px; background:var(--card-surface); border:1px solid var(--border); border-radius:12px; }
+.linked-items small { display:block; font-weight:400; margin-top:5px; }
+.linked-items article { min-width:0; }

@@ -99,12 +99,12 @@
 
   function createWidgetProviders(api) {
     let mediaInterval = 1_000;
-    let gameSaving = false;
-    api?.onDeckAppearance?.(settings => { gameSaving = settings.gamePowerActive === true; });
+    let saving = false;
+    api?.onDeckAppearance?.(settings => { saving = settings.powerSaver === true || settings.gamePowerActive === true; });
     api?.onMonitoringSettings?.(({ media }) => {
       if ([1_000, 2_000, 3_000].includes(media)) mediaInterval = media;
     });
-    const mediaDelay = () => gameSaving ? 3_000 : mediaInterval;
+    const mediaDelay = () => saving ? 3_000 : mediaInterval;
     const media = createMediaProvider(api, { pollMs: mediaDelay, ...(api?.fixtureTime ? { now: () => api.fixtureTime } : {}) });
     const spotify = createMediaProvider(api, { route: 'spotify', pollMs: () => Math.max(1_250, mediaDelay()) });
     const netflix = createMediaProvider(api, { route: 'netflix', pollMs: () => Math.max(1_450, mediaDelay()) });
@@ -119,7 +119,7 @@
       let paintedAt = -Infinity;
       const paint = () => {
         const now = performance.now();
-        if (gameSaving && now - paintedAt < 1_900) return;
+        if (saving && now - paintedAt < 1_900) return;
         paintedAt = now;
         publish(latest);
       };
@@ -227,11 +227,38 @@
         };
       },
     };
+    const zoom = window.LastraPowerPoint?.zoomProvider(api);
     const backlight = window.LastraBacklightWidgets?.createBacklightWidgets(api);
     if (backlight) {
       document.addEventListener('lastra:session-blocked', ({ detail }) => backlight.setBlocked(detail));
     }
-    return { media, spotify, netflix, telemetry, audio, obs, timers, sounds, sensorWidgets, backlight };
+    const topics = new Map();
+    function information(key, read, subscribe) {
+      if (!topics.has(key)) topics.set(key, sharedSubscription(publish => {
+        let active = true;
+        let pushed = false;
+        let timer;
+        const stop = subscribe?.(value => { pushed = true; if (active) publish(value); });
+        async function update() {
+          let value;
+          try { value = await read(); } catch { value = null; }
+          if (!active) return;
+          if (!pushed) publish(value);
+          if (key === 'simhub') timer = setTimeout(update, value?.status === 'ready' ? (saving ? 250 : 100) : 500);
+          else if (!subscribe) timer = setTimeout(update, 60000 - Date.now() % 60000);
+        }
+        update();
+        return () => {
+          active = false;
+          clearTimeout(timer);
+          stop?.();
+          if (key === 'simhub') void api?.readWidgetSource?.('simhub', 'stop')?.catch(() => {});
+          topics.delete(key);
+        };
+      }));
+      return topics.get(key);
+    }
+    return { media, spotify, netflix, telemetry, audio, obs, timers, sounds, sensorWidgets, backlight, zoom, information };
   }
 
   if (typeof module === 'object') module.exports = { sharedSubscription, createMediaProvider };

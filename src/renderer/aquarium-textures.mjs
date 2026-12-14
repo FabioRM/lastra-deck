@@ -29,7 +29,7 @@ export async function loadAquariumTextures(resources, quality) {
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
       texture.repeat.set(...repeat);
       texture.flipY = flipY;
-      texture.anisotropy = quality === 'high' ? 8 : 4;
+      texture.userData.habitatAnisotropy = quality === 'high' ? 8 : 4;
       return resources.keep(texture);
     } catch {
       return null;

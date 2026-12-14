@@ -2,6 +2,8 @@
 
 {
   const { element } = window.LastraDom;
+  const { t } = window.LastraI18n;
+  const rate = value => value >= 1048576 ? (value / 1048576).toFixed(1) + ' MiB/s' : (value / 1024).toFixed(1) + ' KiB/s';
   const LABELS = { waiting: 'Waiting', up: 'Available', retrying: 'Retrying', down: 'Down' };
   const KINDS = { http: 'HTTP', tcp: 'TCP', dns: 'DNS', ping: 'Ping', certificate: 'HTTPS certificate', heartbeat: 'Job heartbeat' };
   const time = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium' });
@@ -45,6 +47,13 @@
     }
 
     if (check.history.length) {
+      if (check.kind === 'ping') {
+        const sent = check.history.filter(point => typeof point.echo === 'boolean');
+        if (sent.length) {
+          const lost = sent.filter(point => !point.echo).length;
+          card.append(element('strong','',t('Packet loss') + ' ' + (lost * 100 / sent.length).toFixed(1) + '% · ' + lost + '/' + sent.length));
+        }
+      }
       const successes = check.history.filter(({ ok }) => ok).length;
       const percentage = Math.round(successes * 100 / check.history.length);
       const chart = element('div', 'service-check-history');
@@ -69,7 +78,8 @@
     const notice = element('p', 'service-health-notice');
     notice.setAttribute('role', 'status');
     const list = element('div', 'service-health-list');
-    toolbar.append(configure);
+    const traffic = element('strong','');
+    toolbar.append(configure,traffic);
     root.append(toolbar, notice, list);
     container.replaceChildren(root);
     let signature;
@@ -85,7 +95,9 @@
     });
 
     function render(state) {
-      const next = JSON.stringify(state);
+      const {traffic:rates,...checks} = state;
+      traffic.textContent = rates ? t('Network traffic') + '   ↓ ' + rate(rates.down) + '   ↑ ' + rate(rates.up) : '';
+      const next = JSON.stringify(checks);
       if (signature === next) return;
       signature = next;
       notice.textContent = state.error ?? (state.status === 'loading' ? 'Reading service checks…'

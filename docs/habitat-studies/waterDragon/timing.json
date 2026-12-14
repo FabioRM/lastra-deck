@@ -1,0 +1,100 @@
+{
+  "habitat": "paludarium",
+  "focus": "waterDragon",
+  "seed": 4211,
+  "quality": "balanced",
+  "zoom": 3,
+  "rate": "30",
+  "camera": "fixed",
+  "textures": false,
+  "scenery": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "touch": false,
+  "night": false,
+  "clearFloor": true,
+  "frames": [
+    {
+      "frame": 2,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.751954999258722,
+      "z": -8.247008563278433
+    },
+    {
+      "frame": 4,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.745361563881766,
+      "z": -8.24216960347202
+    },
+    {
+      "frame": 6,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.735211741708605,
+      "z": -8.234285488907698
+    },
+    {
+      "frame": 8,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.7216127718743905,
+      "z": -8.223230104527637
+    },
+    {
+      "frame": 10,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.70463950827373,
+      "z": -8.208921942382764
+    },
+    {
+      "frame": 12,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.684341638840805,
+      "z": -8.19131060528576
+    },
+    {
+      "frame": 14,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.6612281191259015,
+      "z": -8.170780924813426
+    },
+    {
+      "frame": 16,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.637910780910826,
+      "z": -8.149675428770458
+    },
+    {
+      "frame": 18,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.614752926007827,
+      "z": -8.12839502547999
+    },
+    {
+      "frame": 20,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.591728130030035,
+      "z": -8.10697070758657
+    },
+    {
+      "frame": 22,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.568811663963041,
+      "z": -8.085430537649485
+    },
+    {
+      "frame": 24,
+      "state": "walk",
+      "gesture": null,
+      "x": -7.545982069654742,
+      "z": -8.063798306733748
+    }
+  ]
+}

@@ -2,23 +2,31 @@
   "name": "lastra",
   "productName": "Lastra",
   "desktopName": "lastra.deck.desktop",
-  "version": "2.10.0",
+  "version": "3.0.0",
   "description": "Touch macro deck for CORSAIR XENEON EDGE (2560x720), built on Electron",
   "license": "MIT",
   "author": "Fabio Angeletti",
-  "homepage": "https://github.com/FabioRM/lastra",
+  "homepage": "https://github.com/FabioRM/lastra-deck",
   "repository": {
     "type": "git",
-    "url": "https://github.com/FabioRM/lastra.git"
+    "url": "https://github.com/FabioRM/lastra-deck.git"
   },
   "private": true,
   "main": "src/main/main.js",
   "scripts": {
     "start": "node scripts/start.js",
+    "widget": "node extensions/lastra-widgets/cli.js",
+    "build:mcpb": "node scripts/build-mcpb.js",
     "reload": "node scripts/start.js --reload",
     "edit": "node scripts/start.js --editor",
     "dev": "node scripts/start.js --windowed",
     "preview": "electron . --preview=preview.png",
+    "check:habitat-cameras": "node scripts/habitat-camera-study.mjs && electron scripts/check-habitat-cameras.cjs",
+    "check:step-studies": "electron scripts/check-step-studies.cjs",
+    "check:habitat-motion": "node scripts/habitat-motion-matrix.mjs 30 --check",
+    "check:cursor-panel": "electron scripts/check-cursor-panel.cjs",
+    "check:emoji-panel": "electron scripts/check-emoji-panel.cjs",
+    "check:mcp-panel": "electron scripts/benchmark-mcp-panel.cjs",
     "check:electron": "node scripts/electron-check.js",
     "check:shaders": "electron scripts/check-shaders.js",
     "preview:states": "electron . --preview=preview-states.png --preview-states",
@@ -27,6 +35,8 @@
     "typecheck": "tsc -p jsconfig.json",
     "check": "npm run lint && npm run typecheck && npm test",
     "dist": "electron-builder --win nsis --x64 --publish never",
+    "dist:signed": "electron-builder --win nsis --x64 --publish never -c.forceCodeSigning=true && node scripts/windows-release.js",
+    "release:windows": "node scripts/windows-release.js",
     "dist:dir": "electron-builder --win dir --x64 --publish never",
     "dist:linux": "electron-builder --linux deb AppImage --x64 --publish never"
   },
@@ -38,7 +48,10 @@
     "ical.js": "2.2.1",
     "koffi": "3.3.8",
     "lucide-static": "^1.74.0",
+    "sax": "1.6.1",
     "three": "0.187.0",
+    "ws": "8.23.1",
+    "yaml": "2.9.1",
     "yauzl": "3.4.0"
   },
   "devDependencies": {
@@ -48,7 +61,6 @@
     "electron-builder": "26.18.1",
     "eslint": "9.39.1",
     "globals": "16.5.0",
-    "typescript": "5.9.3",
-    "yaml": "2.9.1"
+    "typescript": "5.9.3"
   }
 }

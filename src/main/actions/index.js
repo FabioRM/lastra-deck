@@ -6,7 +6,7 @@
 const { parseCombo, layoutTokens, resolveCombo, mediaKey } = require('./keys');
 const { win32 } = require('node:path');
 const { WAIT_CONDITIONS, MAX_REPEAT_STEPS, CHOICE_LIMIT, RANDOM_LIMIT, conditionFields, waitFields, repeatFields, choiceFields, randomFields, delayMs,
-  stepPolicy } = require('../../shared/action-flow');
+  resultFields, choiceValue, stepPolicy } = require('../../shared/action-flow');
 const { timerFields } = require('../../shared/timers');
 const { soundFields } = require('../../shared/sounds');
 const { packFor } = require('../shortcut-packs');
@@ -108,7 +108,7 @@ function actionTrace(action, onStepResult) {
   };
 }
 
-function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectObsScene, readForeground, readState, focusApp, restoreWorkspace, chooseAction,
+function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectObsScene, readForeground, readState, focusApp, restoreWorkspace, chooseAction, openSteam = undefined,
   changeTimer, playSound,
   readShortcutSettings = () => ({}), env = process.env,
   sleep = defaultSleep, now = () => performance.now(), random = Math.random }) {
@@ -173,6 +173,8 @@ function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectO
 
   async function open(action) {
     const raw = requireString(action.target, '"target" in the open action').trim();
+    const steam = /^steam:\/\/run\/([1-9]\d{0,9})$/i.exec(raw);
+    if (steam && openSteam && process.platform === 'win32') return openSteam(steam[1]);
     if (isUrlLike(raw)) {
       const scheme = raw.slice(0, raw.indexOf(':') + 1).toLowerCase();
       if (BLOCKED_SCHEMES.has(scheme)) throw new Error(`Lastra does not open ${scheme} links. Use a file path or a launch action.`);
@@ -218,6 +220,9 @@ function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectO
 
   function hotkeyProblem(action, target) {
     if (action?.type !== 'hotkey') return;
+    if (action.targetApps?.length && !action.targetApps.some(app => app.trim().toLowerCase() === target?.executable?.toLowerCase())) {
+      return 'Switch to ' + action.targetApps.join(' or ') + ' before running this action';
+    }
     if (input?.checkChord) {
       try { input.checkChord(parseCombo(action.keys), target); }
       catch (error) { return error.message; }
@@ -240,7 +245,8 @@ function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectO
       verifyTarget();
       const remaining = deadline - now();
       if (remaining < 0) break;
-      if (conditionValue(key) === expected) return null;
+      const current = conditionValue(key);
+      if (current === expected) return String(current);
       if (remaining === 0) break;
       await sleep(Math.min(remaining, 150));
     }
@@ -287,6 +293,37 @@ function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectO
       }
       warnings.push(...stepWarnings.map((warning) => `${label}: ${warning}`));
     }
+  }
+
+  async function parallel(steps, context, warnings, path) {
+    const branches = steps.map(({ type }) => ({ type, status: 'pending', attempt: 0 }));
+    const report = () => context.onStepProgress?.({ type: 'sequence', path, ...context.iteration,
+      parallel: branches.map((branch) => ({ ...branch })) });
+    const results = await Promise.allSettled(steps.map(async (step, index) => {
+      const branch = branches[index];
+      const notes = [];
+      const onStepProgress = ({ attempt }) => {
+        Object.assign(branch, { attempt, status: 'running' });
+        report();
+      };
+      try {
+        await runSteps([step], { ...context, onStepProgress }, notes,
+          () => ['Step ' + (index + 1), [...path, index + 1]]);
+        branch.status = notes.length ? 'warning' : 'succeeded';
+        return notes;
+      } catch (error) {
+        branch.status = error instanceof ActionCancelled ? 'cancelled' : 'failed';
+        throw error;
+      } finally { report(); }
+    }));
+    const errors = [];
+    for (const result of results) {
+      if (result.status === 'fulfilled') warnings.push(...result.value);
+      else errors.push(result.reason);
+    }
+    if (errors.length) throw errors.find(interrupted) ?? errors[0];
+    context.checkCancellation?.();
+    context.verifyTarget();
   }
 
   async function repeat(action, context, warnings, path) {
@@ -400,6 +437,10 @@ function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectO
       }
 
       case 'audio':
+        if (action.fade !== undefined) {
+          resultFields(action);
+          return audio.fade(action, () => { checkCancellation?.(); verifyTarget(); }, context.pause ?? sleep);
+        }
         return audio.change(action.device);
 
       case 'spotify-playback':
@@ -431,7 +472,9 @@ function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectO
 
       case 'text': {
         verifyForeground(action, pageApps);
-        const text = requireString(action.text, '"text" in the text action');
+        resultFields(action);
+        const text = action.fromStep ? context.results.get(action.fromStep) : requireString(action.text, '"text" in the text action');
+        if (action.fromStep && !text) throw new FlowInterrupted('The requested step result is unavailable.');
         verifyTarget();
         input.sendText(text);
         return null;
@@ -443,8 +486,16 @@ function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectO
         return null;
       }
 
-      case 'wait-for':
-        return waitForState(action, () => { checkCancellation?.(); verifyTarget(); });
+      case 'wait-for': {
+        resultFields(action);
+        if (action.saveAs) context.results.delete(action.saveAs);
+        const value = await waitForState(action, () => { checkCancellation?.(); verifyTarget(); });
+        if (action.saveAs) {
+          if (!choiceValue('text', [], value)) throw new FlowInterrupted('The step result cannot be typed.');
+          context.results.set(action.saveAs, value);
+        }
+        return null;
+      }
 
       case 'if': {
         if (path.length >= MAX_DEPTH) throw new Error('Too many nested conditions');
@@ -463,6 +514,10 @@ function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectO
         checkCancellation?.();
         verifyTarget();
         if (response?.cancelled) throw new ActionCancelled(response.message ?? 'The choice was cancelled.');
+        const value = choiceValue(choice.mode, choice.options, response?.id);
+        if (!value) throw new FlowInterrupted(response?.message ?? 'No valid choice was selected.');
+        if (action.saveAs) context.results.set(action.saveAs, value);
+        if (choice.mode) return null;
         const index = choice.options.findIndex(({ id }) => id === response?.id);
         if (index < 0) throw new FlowInterrupted(response?.message ?? 'No valid choice was selected.');
         const { label, action: selected } = choice.options[index];
@@ -491,6 +546,11 @@ function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectO
           throw new Error(`A ${action.type} must contain 1 to ${MAX_STEPS} steps`);
         }
         if (action.type === 'repeat') return repeat(action, context, warnings, path);
+        resultFields(action);
+        if (action.parallel) {
+          await parallel(steps, context, warnings, path);
+          return null;
+        }
         await runSteps(steps, context, warnings, (step) => [`Step ${step}`, [...path, step]]);
         return null;
       }
@@ -537,7 +597,7 @@ function createActionRunner({ shell, spawn, input, audio, toggleSpotify, selectO
           shortcutTarget = readForeground?.context?.({ fresh: true });
         }
         const message = await run(action, { pageApps, verifyTarget, trace, shortcutTarget, onProgress, onStepProgress,
-          checkCancellation, pause }, warnings);
+          checkCancellation, pause, results: new Map() }, warnings);
         return { ok: true, message: warnings.length ? `Continued after ${warnings.join(' · ')}` : message, ...tracedSteps() };
       } catch (err) {
         return { ok: false, message: err.message, ...tracedSteps(),

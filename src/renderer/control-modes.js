@@ -61,6 +61,21 @@
         if (!result?.ok) throw new Error(result?.message ?? 'Could not confirm the OBS source level.');
       },
     };
+    if (providers.zoom) routes.zoom = {
+      label:'PowerPoint zoom', reset:40, resetLabel:'100%', resetTitle:'Reset zoom to 100%', valueLabel:'zoom',
+      defer:true, scopedVersions:true, subscribe:providers.zoom.subscribe,
+      read(sample) {
+        const endpoint = sample?.kind==='editor' && Number.isInteger(sample.zoom) && sample.id
+          ? {id:sample.id,level:Math.max(0,Math.min(100,(sample.zoom-20)/2)),title:'PowerPoint · 20–220%',actual:sample.zoom} : null;
+        return {endpoint,version:sample?.version};
+      },
+      format:(level,endpoint)=>(level===endpoint.level?endpoint.actual:20+2*level)+'%',
+      async write(endpoint,level) {
+        const sample = await providers.zoom.write(endpoint.id,20+2*level);
+        if (!sample || sample.id!==endpoint.id || sample.zoom!==20+2*level) throw Error('PowerPoint zoom unavailable.');
+        return this.read(sample);
+      },
+    };
     if (providers.backlight) {
       const owner = crypto.randomUUID();
       routes.backlight = {

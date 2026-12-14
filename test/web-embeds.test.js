@@ -14,6 +14,33 @@ const { tempDir } = require('./helpers/temp-dir');
 const id = '37i9dQZF1DXcBWIGoYBM5M';
 const playlist = { id: 'playlist', name: 'Saved playlist', kind: 'spotify', url: `https://open.spotify.com/playlist/${id}?si=example` };
 const config = (embeds) => ({ version: 1, embeds });
+const video = {id:'youtube-1',kind:'youtube',name:'Talk',url:'https://youtu.be/ABCDEFGHIJK?si=secret&autoplay=1'};
+test('YouTube handles video, live and playlist routes without forwarding extra parameters',()=>{
+  const entry=url=>normalizeEmbeds(config([{...video,url}]))[0];
+  const clean=entry(video.url);
+  assert.equal(clean.external,'https://www.youtube.com/watch?v=ABCDEFGHIJK');
+  assert.equal(clean.url,'https://www.youtube.com/embed/ABCDEFGHIJK?controls=1&autoplay=0&fs=0');
+  for (const route of ['watch?v=','live/','shorts/','embed/']) assert.deepEqual(entry('https://youtube.com/'+route+'ABCDEFGHIJK'),clean);
+  assert.equal(entry('https://youtube.com/playlist?list=PLabcdefghij').url,
+    'https://www.youtube.com/embed?controls=1&autoplay=0&fs=0&listType=playlist&list=PLabcdefghij');
+  for (const url of ['https://youtube.com.example.org/watch?v=ABCDEFGHIJK','https://youtube.com/watch?v=short',
+    'https://youtube.com:444/playlist?list=PLabcdefghij','https://youtu.be/ABCDEFGHIJK?list=../../x','https://youtube.com/channel/ABCDEFGHIJK'])
+    assert.throws(()=>entry(url),/supported/);
+});
+
+test('YouTube widgets bind only to matching local entries and retain no link in the profile',async t=>{
+  const {normalizeWidgetInstances}=require('../src/main/widgets');
+  const widget={type:'youtube',id:'player',settings:{slot:1}};
+  assert.deepEqual(normalizeWidgetInstances([widget])[0].settings,{slot:1});
+  assert.throws(()=>normalizeWidgetInstances([{...widget,settings:{slot:25}}]));
+  assert.throws(()=>normalizeWidgetInstances([{...widget,settings:{url:video.url}}]));
+  const file=path.join(tempDir(t,'lastra-youtube-'),'web-embeds.json');
+  fs.writeFileSync(file,JSON.stringify(config([video,playlist])));
+  const provider=new WebEmbeds(file,{host:{open:item=>item}});
+  const entry=await provider.change({action:'youtube',id:video.id,url:'https://example.test/'});
+  assert.equal(entry.external,'https://www.youtube.com/watch?v=ABCDEFGHIJK');
+  await assert.rejects(provider.change({action:'youtube',id:playlist.id}));
+});
 
 test('registered Spotify links use the official embed route and reject other origins', () => {
   const [entry] = normalizeEmbeds(config([playlist]));
@@ -77,11 +104,11 @@ test('an embed has a request budget, stays open during playback, and releases it
     getContentBounds: () => ({ x: 0, y: 0, width: 2560, height: 720 }) });
   class Contents extends EventEmitter {
     id = 30;
-    send() {}
+    send(channel,data) { this.message={channel,data}; }
     setWindowOpenHandler() {}
     isDestroyed() { return Boolean(this.destroyed); }
     close() { this.destroyed = true; }
-    async loadURL() {}
+    async loadURL(url,options) { this.loaded={url,options}; }
   }
   class View {
     webContents = new Contents();
@@ -147,6 +174,14 @@ test('an embed has a request budget, stays open during playback, and releases it
   assert.equal(host.current, null);
   await host.open(entry);
   assert.equal(host.usage().active, true);
+  await host.open(normalizeEmbeds(config([video]))[0]);
+  const player=host.current.view.webContents;
+  assert.equal(player.loaded.options.httpReferrer,'https://lastra.deck/');
+  player.emit('media-started-playing');
+  assert.equal(host.current.dialog.webContents.message.data.playing,true);
+  player.emit('media-paused');
+  assert.equal(host.current.dialog.webContents.message.data.playing,false);
+  assert.equal(host.current.dialog.webContents.message.data.youtube,true);
 });
 
 test('web embed commands accept registered IDs and preserve valid entries after a malformed save', async (t) => {

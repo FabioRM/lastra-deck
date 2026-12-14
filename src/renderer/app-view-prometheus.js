@@ -6,13 +6,27 @@
   const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
   const messages = {
     loading: 'Reading configured metrics…',
-    disabled: 'Configure a Prometheus connection to see metrics.',
-    unavailable: 'Prometheus is unavailable.',
-    authentication: 'Prometheus credentials are unavailable or rejected.',
+    disabled: 'Add a Prometheus, Grafana, Netdata or Loki source to see readings.',
+    unavailable: 'Monitoring is unavailable.',
+    authentication: 'Source credentials are unavailable or rejected.',
     'invalid-result': 'The query did not return a finite numeric sample.',
     'multiple-series': 'Choose a query that returns one time series.',
     empty: 'The query returned no series.',
   };
+
+  function valueText(metric) {
+    const { display, value, unit } = metric;
+    if (!Number.isFinite(value)) return 'Unavailable';
+    if (display === 'availability') return value === 1 ? 'Online' : value === 0 ? 'Offline' : 'Unknown';
+    if (display === 'backup') {
+      const ms = value * 1000;
+      if (value === 0) return 'No successful backup';
+      return value > 0 && ms < 8640000000000000 ? new Date(ms).toLocaleString() : 'Unknown';
+    }
+    if (display === 'free-space') return value >= 0 ? number.format(value / (1024 ** 3)) + ' GiB free' : 'Unknown';
+    if (display === 'ups') return value === 1 ? 'On mains' : value === 0 ? 'On battery' : 'Unknown';
+    return number.format(value) + (unit ? ' ' + unit : '');
+  }
 
   function mount(container, read, dispatch) {
     const root = element('section', 'prometheus-view');
@@ -34,13 +48,27 @@
 
     setup.addEventListener('click', () => { void change({ action: 'configure' }); });
 
-    function metricRow(metric) {
+    function metricRow(metric, source) {
       const row = element('div', 'prometheus-metric');
       row.dataset.status = metric.status;
       const label = element('dt', '', metric.name);
-      const value = Number.isFinite(metric.value) ? number.format(metric.value) + (metric.unit ? ' ' + metric.unit : '') : 'Unavailable';
+      const value = valueText(metric);
       const detail = element('dd', '');
-      detail.append(element('strong', '', value));
+      if (metric.events) {
+        row.classList.add('prometheus-events');
+        if (!metric.events.length) detail.append(element('strong', '', 'No recent errors'));
+        for (const event of metric.events) {
+          const label = new Date(event.at).toLocaleTimeString() + ' · ' + (event.text || 'Error · View details');
+          const open = element('button', '', label);
+          open.type = 'button';
+          open.addEventListener('click', () => void change({ action: 'open-event', id: source.id,
+            revision: source.dashboardRevision, metricId: metric.id, at: event.at }));
+          detail.append(open);
+        }
+      } else {
+        detail.append(element('strong', '', value));
+        if (metric.value === 0 && ['availability','ups','backup'].includes(metric.display)) row.dataset.warning = 'true';
+      }
       const freshness = metric.status === 'cached' ? ['Cached', lastReading(metric.updatedAt)].filter(Boolean).join(' · ')
         : metric.status === 'ready' ? lastReading(metric.updatedAt) : messages[metric.status];
       if (freshness) detail.append(element('small', '', freshness));
@@ -51,7 +79,8 @@
     function sourceCard(source) {
       const card = element('article', 'prometheus-source');
       const heading = element('header', 'prometheus-source-heading');
-      heading.append(element('h3', '', source.name));
+      heading.append(element('h3', '', source.name), element('small', 'app-view-secondary',
+        ({ prometheus: 'Prometheus', netdata: 'Netdata', grafana: 'Grafana', loki: 'Loki · 15 min' })[source.provider] ?? 'Prometheus'));
       if (source.dashboardRevision) {
         const open = element('button', '', 'Open dashboard');
         open.type = 'button';
@@ -77,7 +106,7 @@
         for (const [service, metrics] of services) {
           const serviceGroup = element('section', 'prometheus-service');
           const list = element('dl', '');
-          list.append(...metrics.map(metricRow));
+          list.append(...metrics.map(metric => metricRow(metric, source)));
           serviceGroup.append(element('h5', '', service), list);
           hostGroup.append(serviceGroup);
         }

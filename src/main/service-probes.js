@@ -10,7 +10,7 @@ const { heartbeatTarget, certificateProbe, heartbeatProbe } = require('./service
 const SERVICE_KINDS = Object.freeze(['http', 'tcp', 'dns', 'ping', 'certificate', 'heartbeat']);
 const PING_SCRIPT = '$ping = [System.Net.NetworkInformation.Ping]::new(); try { ' +
   '$result = $ping.Send($env:LASTRA_PING_HOST, [int]$env:LASTRA_PING_TIMEOUT); ' +
-  "if ($result.Status -ne [System.Net.NetworkInformation.IPStatus]::Success) { throw 'No echo reply' } " +
+  "if ($result.Status -eq [System.Net.NetworkInformation.IPStatus]::Success) { [int]$result.RoundtripTime } else { -1 } " +
   '} finally { $ping.Dispose() }';
 
 function integer(value, min, max, field, fallback) {
@@ -122,15 +122,18 @@ async function dnsProbe(check, signal) {
 
 async function pingProbe(check, signal) {
   if (process.platform !== 'win32') throw new Error('Ping unavailable');
-  await sharedPowerShell().run(PING_SCRIPT, {
+  const stdout = await sharedPowerShell().run(PING_SCRIPT, {
     env: { LASTRA_PING_HOST: check.target, LASTRA_PING_TIMEOUT: String(check.timeoutMs) },
     signal, timeout: check.timeoutMs + 2_000, maxBuffer: 8_192,
   });
-  return 'Echo reply';
+  if (!/^-?\d+$/.test(stdout.trim())) throw Error('Ping unavailable');
+  const latencyMs = Number(stdout);
+  return latencyMs >= 0 ? {ok:true,detail:'Echo reply',echo:true,latencyMs}
+    : {ok:false,detail:'No echo reply',echo:false};
 }
 
 async function probe(check, cancellation, fetchImpl = globalThis.fetch) {
-  const deadline = AbortSignal.timeout(check.timeoutMs);
+  const deadline = AbortSignal.timeout(check.timeoutMs + (check.kind === 'ping' ? 2000 : 0));
   const signal = AbortSignal.any([cancellation, deadline]);
   const start = performance.now();
   try {
@@ -143,7 +146,7 @@ async function probe(check, cancellation, fetchImpl = globalThis.fetch) {
       }
       case 'tcp': return { ok: true, detail: await tcpProbe(check, signal), latencyMs: Math.round(performance.now() - start) };
       case 'dns': return { ok: true, detail: await dnsProbe(check, signal), latencyMs: Math.round(performance.now() - start) };
-      case 'ping': return { ok: true, detail: await pingProbe(check, signal), latencyMs: Math.round(performance.now() - start) };
+      case 'ping': return await pingProbe(check, signal);
       case 'certificate': return { ...await certificateProbe(check, signal), latencyMs: Math.round(performance.now() - start) };
       case 'heartbeat': return { ...await heartbeatProbe(check, signal), latencyMs: Math.round(performance.now() - start) };
       default: return { ok: false, detail: 'Unsupported check' };

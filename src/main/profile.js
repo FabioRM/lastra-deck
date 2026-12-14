@@ -23,9 +23,10 @@ const { writeAtomic } = require('./write-atomic');
 const { retireStockPages, compactStockHome, retireHomeAppMicrophones, retireHomeVolumeKeys } = require('./retired-stock-pages');
 const { normalizeWidgetInstances, BAR_GRID } = require('./widgets');
 const { embeddedImageDataUrl } = require('./icons');
+const keyStyles = require('../shared/key-styles');
 const { normalizeCompositionPresets } = require('../shared/widget-composition');
 const { toView, confirmationMode } = require('../shared/deck-view');
-const { conditionFields, waitFields, repeatFields, choiceFields, randomFields, delayMs, stepPolicy } = require('../shared/action-flow');
+const { resultFields, conditionFields, waitFields, repeatFields, choiceFields, randomFields, delayMs, stepPolicy } = require('../shared/action-flow');
 const { keyLayout, occupiedCells, canPlace, cells } = require('../shared/widget-layout');
 const { normalizeWebApp, chromiumWebAppId } = require('./shortcut-packs-web');
 const { isExecutableName } = require('./executable-name');
@@ -87,7 +88,11 @@ function checkAction(action, where, depth = 0, step = false, expanded = false, i
     if (action.type === 'wait-for') waitFields(action);
     if (action.type === 'if') conditionFields(action);
     if (action.type === 'repeat') repeatFields(action);
-    if (action.type === 'choose') options = choiceFields(action).options;
+    resultFields(action);
+    if (action.type === 'choose') {
+      const choice = choiceFields(action);
+      options = choice.mode ? [] : choice.options;
+    }
     if (action.type === 'random') pool = randomFields(action).pool;
     if (action.type === 'obs-scene') sceneTarget(action);
     if (action.type === 'timer') timerFields(action);
@@ -95,7 +100,7 @@ function checkAction(action, where, depth = 0, step = false, expanded = false, i
     if (expanded && action.type === 'delay') delayMs(action);
     if (expanded && action.type === 'hotkey') parseCombo(action.keys);
     if (expanded && action.type === 'media') mediaKey(action.key);
-    if (expanded && ['launch', 'open', 'text', 'workspace'].includes(action.type)) {
+    if (expanded && !action.fromStep && ['launch', 'open', 'text', 'workspace'].includes(action.type)) {
       const field = ['text', 'workspace'].includes(action.type) ? action.type : 'target';
       if (typeof action[field] !== 'string' || !action[field].trim()) throw new Error(`Enter a nonempty ${field}.`);
     }
@@ -194,6 +199,15 @@ function valueValidation(operation, where = '') {
 }
 
 function validateKeyBehavior(raw, where, key) {
+  const face = raw.scriptFace;
+  if (face !== undefined && (!face || typeof face !== 'object' || Object.keys(face).length !== 5 ||
+      typeof face.name !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(face.name) ||
+      typeof face.label !== 'string' || !face.label.trim() || !/^\P{Cc}{1,40}$/u.test(face.label) ||
+      typeof face.icon !== 'string' || !/^[a-z0-9-]{1,60}$/.test(face.icon) ||
+      typeof face.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(face.color) ||
+      !Number.isInteger(face.staleSeconds) || face.staleSeconds < 5 || face.staleSeconds > 3600)) {
+    fail(where + ': invalid script face (state name, label, icon, colour and 5–3600 seconds required)');
+  }
   checkAction(key.action, where, 0, false, key.action !== raw.action);
   if (key.hold !== undefined) checkAction(key.hold, `${where} (long press)`, 0, false, key.hold !== raw.hold);
   if (key.double !== undefined) checkAction(key.double, `${where} (double tap)`, 0, false, key.double !== raw.double);
@@ -248,6 +262,7 @@ function validateKeys(keys, grid, prefix, controlIds, resolver, page) {
     seen.add(k.id);
     if (k.label !== undefined && typeof k.label !== 'string') fail(`${where}: "label" must be a string`);
     if (k.icon !== undefined && !/^[a-z0-9-]{1,60}$/.test(k.icon)) fail(`${where}: invalid icon name`);
+    if (k.surfaceStyle !== undefined) valueValidation(() => keyStyles.validate(k.surfaceStyle,embeddedImageDataUrl),where + ': ');
     if (k.color !== undefined && (typeof k.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(k.color))) {
       fail(`${where}: "color" must be a hex color such as #5b9df9`);
     }
@@ -361,6 +376,10 @@ function validateProfile(raw) {
         || !part.trim() || part.trim().length > 32 || /[/\\\u0000-\u001f\u007f]/.test(part))) {
       fail(`page ${page.id}: use up to four folder names of 1 to 32 characters separated by /`);
     }
+    const origin = page.templateOrigin;
+    if (origin !== undefined && (!origin || typeof origin.pack !== 'string' || !VALID_ID.test(origin.pack)
+        || typeof origin.source !== 'string' || !VALID_ID.test(origin.source)
+        || !Number.isSafeInteger(origin.version) || origin.version < 1)) fail('Invalid page template version');
     const pageGrid = page.grid === undefined ? grid : validateGrid(page.grid, `page ${page.id} grid`, grid);
     const variables = valueValidation(() => {
       const scope = resolver.pageScope(page);
@@ -370,6 +389,7 @@ function validateProfile(raw) {
     const keys = validateKeys(page.keys, pageGrid, paged ? `page ${page.id}, ` : '', controlIds, resolver, page);
     return {
       id: page.id,
+      ...(origin ? {templateOrigin:{pack:origin.pack,source:origin.source,version:origin.version}} : {}),
       name: (typeof page.name === 'string' && page.name.trim() ? page.name.trim() : page.id).slice(0, 40),
       apps: rules,
       ...(folder.length ? { folder: folder.map((part) => part.trim()) } : {}),
@@ -401,6 +421,7 @@ function validateProfile(raw) {
   const shortcutLayouts = validateShortcutLayouts(raw.shortcutLayouts);
   const shortcutPins = validateShortcutPins(raw.shortcutPins);
   const widgetPresets = normalizeCompositionPresets(raw.widgetPresets);
+  const styles = valueValidation(() => keyStyles.presets(raw.keyStyles,embeddedImageDataUrl));
   return {
     version: paged ? 2 : 1,
     name: typeof raw.name === 'string' && raw.name ? raw.name : 'Profile',
@@ -411,6 +432,7 @@ function validateProfile(raw) {
     ...(Object.keys(shortcutLayouts).length ? { shortcutLayouts } : {}),
     ...(Object.keys(shortcutPins).length ? { shortcutPins } : {}),
     ...(widgetPresets.length ? { widgetPresets } : {}),
+    ...(styles.length ? {keyStyles:styles} : {}),
     ...(controlBindings.length ? { controlBindings } : {}),
     ...(macros.definitions.length ? { macros: macros.definitions } : {}),
     ...(profileScope.definitions.length ? { variables: profileScope.definitions } : {}),

@@ -1,7 +1,7 @@
 'use strict';
 
 {
-  const CONTROL_FIELDS = ['action', 'hold', 'double', 'confirm', 'onBusy', 'repeatOnHold'];
+  const CONTROL_FIELDS = ['action', 'hold', 'double', 'confirm', 'onBusy', 'repeatOnHold', 'scriptFace'];
   const MAX_CONTROLS = 128;
 
   function controlFields(source) {

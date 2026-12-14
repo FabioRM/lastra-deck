@@ -3,6 +3,7 @@ import { makeHabitatAnimalGeometry } from './habitat-animal-geometry.mjs';
 import { MARK_LAYERS, shadeAnimalSurface } from './habitat-animal-surface.mjs';
 import { bodyFootprint, habitatBack, habitatLocomotion, HOVER_TILT, TRAIL_BODIES } from './habitat-locomotion.mjs';
 import { furnitureSupports, habitatSupports } from './habitat-supports.mjs';
+import { plantFeet } from './habitat-footing.mjs';
 import { makeContactShadows } from './habitat-contact-shadows.mjs';
 import { fannedFold, GESTURE_GLSL, GESTURE_KINDS, stepGesture } from './habitat-gestures.mjs';
 import { makeHabitatTraces } from './habitat-traces.mjs';
@@ -90,7 +91,7 @@ const TRAIL_NODE=.62, TRAIL_STEP=.04, TRAIL_MOST=1.8;
 // Night rim colour: a faint biofluorescence that lets every resident read in the dark.
 const NIGHT_RIM={terrarium:'#9fd7a8',vivarium:'#8ff0c0',paludarium:'#86e3e6',alien:'#c49bff',rainforest:'#93f2ae'};
 
-function animalMaterial(resources, habitat, quality) {
+function animalMaterial(resources, habitat, quality, feet) {
   const night={value:0}, clock={value:0}, textured={value:1}, rim={value:new THREE.Color(NIGHT_RIM[habitat] ?? '#9fe3d0')};
   // 1 with vivid glow: a neon outline and glowing pale markings at night. 0 with realistic light.
   const neon={value:1};
@@ -98,9 +99,10 @@ function animalMaterial(resources, habitat, quality) {
     roughness:.74,metalness:.035}));
   material.userData.habitatFinish='animal';
   material.userData.habitatNeon=neon;
-  material.defines = {HABITAT_VARIANT: 1, ...(habitat === 'alien' ? {ALIEN_PIGMENT: 1, ALIEN_CARRIAGE: 1} : {}),
+  material.defines = {HABITAT_VARIANT: 1, HABITAT_SOLES:feet.length/3, ...(habitat === 'alien' ? {ALIEN_PIGMENT: 1, ALIEN_CARRIAGE: 1} : {}),
     ...(MARK_LAYERS[quality] === 1 ? {HABITAT_SINGLE_MARK: 1} : {})};
   material.onBeforeCompile=(shader)=>{
+    shader.uniforms.habitatFeet={value:feet};
     shader.uniforms.habitatGlow=night;
     shader.uniforms.habitatClock=clock;
     shader.uniforms.habitatNightRim=rim;
@@ -112,6 +114,7 @@ function animalMaterial(resources, habitat, quality) {
       attribute vec2 habitatDetail;
       attribute vec4 habitatBeat;
       attribute vec4 habitatAction;
+      uniform vec3 habitatFeet[HABITAT_SOLES];
       varying float animalGlowMask;
       varying float peacockWing;
       mat2 habitatTurn(float a) { return mat2(cos(a),sin(a),-sin(a),cos(a)); }
@@ -121,6 +124,7 @@ function animalMaterial(resources, habitat, quality) {
       vec2 walkerSteps() {
         float packed=-habitatAction.w-1.;
         if(packed<0.) return vec2(0.,1.);
+        packed=mod(packed,65536.);
         float share=floor(packed/2048.+.0001);
         return vec2((packed-share*2048.)/800.-1.2,share/31.);
       }
@@ -258,7 +262,12 @@ function animalMaterial(resources, habitat, quality) {
           // Through a turn a planted foot stays where it was put down: the body's turn since the foot
           // touched the ground is undone at the foot, and it swings back into place in the air.
           vec2 steps=walkerSteps();
-          float plantedTurn=steps.x*(cycle<stance ? cycle : stance*(1.-smoothstep(0.,1.,swing)));
+          // Alternating diagonal pairs alone use the two touchdown anchors.
+          float pair=cos(phase);
+          int slot=int(floor((-habitatAction.w-1.)/65536.))-1;
+          vec3 plant=vec3(0.);
+          if(slot>=0 && abs(pair)>.9999) plant=habitatFeet[2*slot+(pair>0. ? 0 : 1)];
+          float plantedTurn=steps.x*(cycle<stance ? cycle : stance*(1.-smoothstep(0.,1.,swing)))+plant.z;
           float weight=1.-smoothstep(.055,max(.09,hip),position.y);
           if (reach<0.) {
             float flight=fract(beat/6.2831853);
@@ -336,6 +345,7 @@ function animalMaterial(resources, habitat, quality) {
             vec2 travel=habitatAction.x==1. ? vec2(0.,contact) : vec2(contact*(1.-immersed),0.);
             vec2 around=q.xz+origin.xz-travel;
             q.xz=habitatTurn(plantedTurn*weight*(1.-immersed))*around-origin.xz+travel;
+            q.xz+=plant.xy*weight*(1.-immersed);
           } else {
             q.y+=q.x*reach*steps.y*stepX/max(.10,hip)*sin(3.14159*weight);
             q.xz=habitatTurn(plantedTurn*weight)*q.xz;
@@ -433,7 +443,7 @@ function animalMaterial(resources, habitat, quality) {
           // stroke tilts forward and drives it.
           if(habitatAction.x==8.) q.xy=habitatTurn(-${HOVER_TILT.toFixed(2)})*q.xy;
         } else if(kind==3.) {
-          float distal=smoothstep(.01,.63,abs(position.x-habitatJoint.y));
+          float distal=smoothstep(.01,.63,phase<=-1. ? -1.-phase : abs(position.x-habitatJoint.y));
           float trail=-habitatBeat.w*.23*distal+(habitatAction.x==13. ? 0. : .16*sin(beat-distal*1.7)*gait);
           // Braking, a bird spreads its tail, each half out to its own side, and presses it down.
           // A petal flier's second channel carries its turn instead (petal), the comet moth's its tails' lag.
@@ -636,6 +646,13 @@ function animalMaterial(resources, habitat, quality) {
           if(kind==3.) q.xy=habitatTurn(-.31*rear)*q.xy;
         }
         if(kind==10. && !normalOnly) q*=phase==8. ? habitatAction.y : habitatAction.x==37. ? 1. : habitatAction.x==36. ? 0. : clamp(habitatAction.z,0.,1.);
+        if(habitatAction.x==16. && !normalOnly && (kind==5. || kind==8. || (kind==0. && phase==2.))) {
+          // The head and feelers withdraw through the lip. The foot contracts
+          // along the ground without moving the shell off its support.
+          float pull=clamp(habitatAction.z,0.,1.);
+          vec3 target=kind==8. ? vec3(-.12,.075,0.) : vec3(-.09,.24,0.);
+          q=mix(q,target-origin,pull*(kind==8. ? .71 : .93));
+        }
         return q+origin;
       }
       ${GESTURE_GLSL}
@@ -702,14 +719,17 @@ function animalMaterial(resources, habitat, quality) {
 export function makeHabitatFauna({scene,resources,habitat,species=globalThis.LastraHabitatFauna?.SPECIES[habitat],
   stock,width,visibleWidth=(z)=>width*THREE.MathUtils.clamp((17.5-z)/17.5,.57,1.65),floorAt,random,
   quality='balanced',channelZ,waterLevel=.38,decorations=[],staticObstacles=[],smart,onContact,foodRandom,ecology}) {
-  const {material,night,clock,textured}=animalMaterial(resources,habitat,quality);
+  const total=Object.values(stock).reduce((sum,n)=>sum+(Number.isInteger(n) && n>0?n:0),0);
+  // All sixteen WebGL attribute slots can be occupied. Share a uniform table
+  // across batches, indexed by the spare high byte of the walker step code.
+  const footOffsets=new Float32Array(6*Math.max(1,total));
+  const {material,night,clock,textured}=animalMaterial(resources,habitat,quality,footOffsets);
   const trailing=TRAILING_TAILS[habitat], trailBody=TRAIL_BODIES[habitat];
   const actors=[],batches=[],pose=new THREE.Object3D();
   // Rocks and wood of the scenery and of the furniture the user adds become perches, ledges and branches.
   const supports=habitatSupports(staticObstacles,visibleWidth,floorAt);
   for(const path of furnitureSupports(decorations,visibleWidth,floorAt)) supports.push(path);
   const movement=habitatLocomotion({actors,random,width,visibleWidth,habitat,channelZ,waterLevel,floorAt,decorations,staticObstacles,onContact,foodRandom,supports,smart,ecology});
-  const total=Object.values(stock).reduce((sum,n)=>sum+(Number.isInteger(n) && n>0?n:0),0);
   // Stratify the initial population across the panorama; species still share the full territory.
   const territories=Array.from({length:total},(_,i)=>(i+.12+random()*.76)/total);
   for(let i=territories.length-1;i>0;i--) {
@@ -746,7 +766,7 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       const x=(territories[actors.length]*2-1)*visibleWidth(z)*.89;
       const bank=random()<.51?1:-1, heading=random()*Math.PI*2, scale=info.size*(.90+.18*random());
       const style=speciesStyles[info.id] ?? animationStyles[info.form] ?? 0;
-      movement.start({mesh,beats,actions,idle,carriages:carriage,style,index:i,info,movement:info.movement,x,z,bank,heading,scale},shape);
+      movement.start({mesh,beats,actions,idle,footOffsets,footIndex:actors.length,carriages:carriage,style,index:i,info,movement:info.movement,x,z,bank,heading,scale},shape);
     }
   }
   // Each individual differs a little in tint and in where its markings fall.
@@ -1059,6 +1079,7 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       if(a.info.id==='regalJumping') fourth=a.gaze ?? 0;
       if(a.info.id==='strawberryDart') fold=a.rider ?? 0;
       if(a.info.id==='redEye') fold=a.tuck ?? 0;
+      if(a.style===16) fold=a.withdrawal ?? 0;
       if(a.info.id==='blueTongue') fold=gesture===GESTURE_KINDS.gape ? amount : 0;
       if(a.info.id==='whiptail') fold=clamp(a.velocity*3,0,1)*Math.pow(Math.max(0,Math.sin(time*7+a.phase)),5);
       if(a.info.id==='desertLocust') fold=Math.sin(Math.PI*(a.jumpPhase ?? 1));
@@ -1090,7 +1111,9 @@ export function makeHabitatFauna({scene,resources,habitat,species=globalThis.Las
       // its planted feet in place with them.
       if(!a.flies && !a.hops && a.info.movement!=='slither') {
         fourth=-1-walkerSteps(a,delta);
-        a.shownYaw=yaw; a.shownBeat=lerp(a.oldBeat,a.beat,blend);
+        a.shownYaw=yaw; a.shownBeat=shownBeat;
+        plantFeet(a);
+        if(a.soles) fourth-=(a.footIndex+1)*65536;
       }
       // A millipede (MILLIPEDE) lies along the way it came: its tail channel carries the curvature of its path
       // at its middle and half a body and a whole body behind, as a trailing serpent body's does, and all

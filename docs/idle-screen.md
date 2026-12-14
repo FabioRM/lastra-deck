@@ -14,6 +14,10 @@ The local deck shows a full-screen cover while Windows is locked or suspended. L
 
 Use **Night dimming** under **Lastra → Settings → Display** to set the deck interface to 80%, 55%, or 35% brightness. **Off** is the default. The setting uses software dimming and preserves the monitor’s hardware brightness setting.
 
+For an automatic schedule choose **Settings → Deck behavior → Set night hours**. Start and end are local hours, including intervals across midnight. Lastra uses the lower of the scheduled level and the existing software level on the deck and [paired screens](companion.md). Locking Windows clears their controls and invalidates pending presses. They reconnect after unlock.
+
+The optional hardware checkbox can also lower the verified XENEON EDGE backlight. Lastra reads the panel before changing it, verifies the result, and remembers the previous level across restarts. At the end of the interval or when disabled, it restores that level only if the display identity and nighttime brightness still match. Changes wait for an available, unlocked session. If Lastra is closed at the end of the interval, restoration waits until it next runs. For a manual adjustment see [Hardware backlight](#hardware-backlight).
+
 ## Reduce CPU and GPU usage
 
 Turn on **Settings → Display → Clock and idle → Reduce CPU and GPU usage** to cap the six habitats and the Deck pet at 20 fps and about 600,000 rendered pixels. The deck uses fixed scenery shadows in place of dynamic habitat shadows, disables pet shadows and ambient occlusion, and pauses the weather animation in Feeds. Weather readings continue to update. The first change of shadow mode can take a few seconds while the graphics driver prepares shaders.

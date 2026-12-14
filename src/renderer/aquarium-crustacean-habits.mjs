@@ -502,6 +502,13 @@ export function crustaceanHabits(world = {}) {
         torso.attach(group);
         state.phase = 'move';
         state.t = 0;
+        // Pull the body toward the larger shell while the old one rolls away.
+        // Capture the route once, before the new shell follows the torso.
+        state.start = position.clone();
+        const step = Math.min(.16 * animal.size, .3 * entry.group.getWorldPosition(candidate).distanceTo(position));
+        heading.subVectors(candidate, position).setY(0).normalize();
+        fit(candidate, animal, position.x + heading.x * step, position.z + heading.z * step, 0);
+        if (path(animal, position, candidate) && room(animal, candidate, others)) state.end = candidate.clone();
         state.old = old;
         state.fromNew = { position: group.position.clone(), quaternion: group.quaternion.clone(), scale: group.scale.clone() };
         state.toNew = { position: old.userData.carried.clone(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3().setScalar(entry.size) };
@@ -520,8 +527,16 @@ export function crustaceanHabits(world = {}) {
       if (state.phase === 'move') {
         state.t = Math.min(1, state.t + delta / 1.4);
         const k = smooth(state.t);
-        animal.mode = 'retreat';
+        animal.mode = 'shell-change';
         animal.pace = 0;
+        if (state.end) {
+          candidate.lerpVectors(state.start, state.end, k);
+          fit(candidate, animal, candidate.x, candidate.z, 0);
+          if (api.clear(animal, position, candidate) && room(animal, candidate, others)) {
+            animal.pace = delta > 0 ? position.distanceTo(candidate) / delta : 0;
+            position.copy(candidate);
+          } else state.end = null;
+        }
         group.position.lerpVectors(state.fromNew.position, state.toNew.position, k);
         group.quaternion.slerpQuaternions(state.fromNew.quaternion, state.toNew.quaternion, k);
         group.scale.lerpVectors(state.fromNew.scale, state.toNew.scale, k);

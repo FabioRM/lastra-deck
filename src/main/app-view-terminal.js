@@ -7,7 +7,7 @@ const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { expandEnv } = require('./actions');
 const { writeAtomic } = require('./write-atomic');
-const { RUN_ID, TerminalRunLogs } = require('./terminal-run-logs');
+const { RUN_ID, MAX_LOG_BYTES, TerminalRunLogs } = require('./terminal-run-logs');
 const { TerminalProcess } = require('./terminal-process');
 const { localProjectDirectory } = require('../../extensions/lastra-vscode/project-location');
 
@@ -274,6 +274,17 @@ class TerminalView {
       return { ok: true };
     }
     throw new Error('Unknown Windows Terminal command.');
+  }
+
+  readExcerpt({id,revision,run}) {
+    const candidate=this.settings().commands.find(entry=>entry.id===id && entry.fingerprint===revision);
+    if (!RUN_ID.test(run) || this.message || !candidate?.captureOutput) throw Error('Command log unavailable.');
+    const active=this.running.get(id);
+    if (active?.id===run && active.entry.fingerprint===revision && active.output) return active.output.bytes().toString('utf8');
+    const saved=this.history().get(id);
+    const file=!active && saved?.logRun===run && saved.fingerprint===revision && this.logs.file(run);
+    if (!file || fs.lstatSync(file).size>MAX_LOG_BYTES) throw Error('Command log unavailable.');
+    return fs.readFileSync(file,'utf8');
   }
 
   async showLog(command) {

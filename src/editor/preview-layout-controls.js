@@ -11,6 +11,12 @@
     tile.style.height = (placement.rows - 1) * geometry.stepY + geometry.cell + 'px';
   }
 
+  function placementText(layout) {
+    const { t } = window.LastraI18n;
+    return t('Column') + ' ' + (layout.column+1) + ' · ' + t('Row') + ' ' + (layout.row+1)
+      + ' · ' + layout.cols + ' × ' + layout.rows;
+  }
+
   function createPreviewLayoutControls(overlay, status, apply) {
     const marker = document.createElement('div');
     marker.className = 'preview-layout-marker';
@@ -25,7 +31,7 @@
       drag = undefined;
       marker.hidden = true;
       if (overlay.hasPointerCapture(pointer)) overlay.releasePointerCapture(pointer);
-      if (message) status.textContent = message;
+      if (message) status.textContent = window.LastraI18n.t(message);
     }
 
     function propose(target, resize, dx, dy) {
@@ -37,10 +43,11 @@
         status.textContent = window.LastraI18n.t('Choose cells that fit without overlapping a key or widget.');
         return;
       }
-      if (!proposal.changed) return;
+      if (!proposal.changed) { status.textContent = placementText(proposal.layout); return; }
       if (keepFocus) restoreFocus = { id: target.id, kind: target.kind, resize };
       apply(model.page, proposal);
-      status.textContent = resize ? window.LastraI18n.t('Draft item resized.') : window.LastraI18n.t('Draft item moved.');
+      status.textContent = (resize ? window.LastraI18n.t('Draft item resized.') : window.LastraI18n.t('Draft item moved.'))
+        + ' ' + placementText(proposal.layout);
     }
 
     function pointerProposal(event) {
@@ -54,7 +61,9 @@
       control.type = 'button';
       control.className = resize ? 'preview-layout-resize' : 'preview-layout-move';
       const label = target.kind === 'widget' ? catalog[target.label]?.name ?? target.label : target.label;
-      control.setAttribute('aria-label', `${resize ? 'Resize' : 'Move'} ${label}`);
+      const verb = resize ? window.LastraI18n.t('Resize') : window.LastraI18n.t('Move');
+      control.setAttribute('aria-label', verb + ' ' + label + ' · ' + placementText(target.layout));
+      control.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown ArrowLeft ArrowRight');
       control.title = control.getAttribute('aria-label');
       if (resize) control.textContent = '↘';
       control.addEventListener('pointerdown', (event) => {
@@ -80,6 +89,8 @@
       if (drag?.pointer !== event.pointerId) return;
       const proposal = pointerProposal(event);
       const { layout, valid } = proposal ?? {};
+      const message = valid ? placementText(layout) : window.LastraI18n.t('Choose cells that fit without overlapping a key or widget.');
+      if (status.textContent !== message) status.textContent = message;
       marker.hidden = !layout || layout.cols < 1 || layout.rows < 1;
       if (!marker.hidden) {
         positionTile(marker, layout, model.geometry);
@@ -124,6 +135,10 @@
         const cells = draftLayoutItems(page, grid).map((target) => {
           const tile = document.createElement('div');
           tile.className = 'preview-layout-tile';
+          tile.dataset.column = String(target.layout.column);
+          tile.dataset.row = String(target.layout.row);
+          tile.dataset.cols = String(target.layout.cols);
+          tile.dataset.rows = String(target.layout.rows);
           positionTile(tile, target.layout, geometry);
           tile.append(handle(target, false), handle(target, true));
           return tile;

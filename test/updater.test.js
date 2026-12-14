@@ -158,6 +158,13 @@ test('an available update stays pending until the user accepts that version', as
   assert.equal(item.label, 'Restart to update to 0.3.0');
   item.click();
   assert.deepEqual(fake.installs, [[true, true]]);
+  assert.equal(updater.status().failure,undefined);
+  fake.emit('error',new Error('ENOSPC C:/private/location'));
+  assert.equal(updater.status().failure,'disk');
+  assert.ok(!JSON.stringify(updater.status()).includes('private'));
+  fake.quitAndInstall = ()=>{ throw Error('EACCES'); };
+  assert.equal(updater.restartToUpdate(),false);
+  assert.equal(updater.status().failure,'access');
 });
 
 test('a postponed version stays available in settings and a newer version offers a fresh prompt', async () => {

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { SPECIES } = require('../src/shared/habitat-fauna');
 const { normalizeAquarium, activeHabitat } = require('../src/shared/aquarium');
 
-async function habitat(t, environment, stock, smart, layout = {}, quality) {
+async function habitat(t, environment, stock, smart, layout = {}, quality, inspect) {
   const THREE = await import('../node_modules/three/build/three.module.js');
   const { aquariumResources, seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
   const { makeHabitatScenery, habitatChannelZ, HABITAT_WATER_LEVEL } = await import('../src/renderer/habitat-scenery.mjs');
@@ -17,6 +17,7 @@ async function habitat(t, environment, stock, smart, layout = {}, quality) {
   const scene = new THREE.Scene(), resources = aquariumResources();
   t.after(() => { scene.traverse((node) => { if (node.isInstancedMesh) node.dispose(); }); resources.dispose(); });
   const scenery = makeHabitatScenery(scene, resources, { ...settings, plantDensity: settings.plants, rockDensity: settings.rocks }, visibleWidth);
+  inspect?.(scenery.nodes);
   return makeHabitatFauna({ scene, resources, habitat: environment, stock: settings.stock, species: SPECIES[environment],
     width: visibleWidth(0), floorAt: scenery.floorAt, visibleWidth, decorations: scenery.nodes,
     staticObstacles: scenery.staticObstacles, smart: () => smart, ecology: scenery.ecology, onContact: scenery.contact,
@@ -418,7 +419,12 @@ for (const [id, type] of [['fireSkink', 'seedCapsules'], ['fireSkink', 'leafLitt
   test(`vivarium herps — ${id} explores ${type} and emerges`, async t => {
     const { until } = await vivariumGroup(t, id, 'mixed', type, {}, 100);
     const actor = until(a => a.refuge?.name === type && a.restFor === 'den', 0);
-    until(a => a === actor && !a.refuge && a.intent === 'emerge', 0, 16);
+    if (id === 'fireSkink') {
+      // The diurnal skink now sleeps here until dawn. Corn snakes still
+      // emerge in the dark.
+      until(a => a === actor && a.restFor === 'den' && a.rest <= 1.6, 0, 16);
+      until(a => a === actor && !a.refuge && a.intent === 'emerge', 1, 3);
+    } else until(a => a === actor && !a.refuge && a.intent === 'emerge', 0, 16);
   });
 }
 
@@ -585,6 +591,36 @@ for (const [id, type] of [['bumbleMillipede', 'twistRoot'], ['forestSnail', 'lim
       const { traceStyle } = await import('../src/renderer/habitat-traces.mjs');
       assert.equal(traceStyle({ ...actor, onSupport: false }), 'slime');
     }
+  });
+}
+
+for (const id of ['forestSnail', 'cubanSnail']) {
+  test(`vivarium insects — ${id} withdraws on touch and comes out on the same spot`, async t => {
+    const { scene, until, advance } = await vivariumGroup(t, id, 'pothos');
+    const actor = until(a => a.visible);
+    const { x, z } = actor;
+    scene.attract(x, z);
+    advance(.5);
+    assert.equal(actor.withdrawal, 1);
+    assert.equal(actor.actions.getZ(actor.index), 1);
+    assert.equal(actor.x, x);
+    assert.equal(actor.z, z);
+    advance(2);
+    assert.equal(actor.withdrawal, 0);
+    assert.equal(actor.actions.getZ(actor.index), 0);
+  });
+}
+
+test('vivarium insects — a forest snail reaches and grazes a shelf fungus', async t => {
+  const { until } = await vivariumGroup(t, 'forestSnail', 'mixed', 'shelfFungi');
+  until(a => a.visit?.piece?.name === 'shelfFungi' && a.intent === 'fungus');
+  until(a => a.restFor === 'fungus' && a.rest > 0 && !a.hungry, 1, 150);
+});
+
+for (const [plant, type] of [['jewel', null], ['pothos', 'springBowl']]) {
+  test(`vivarium insects — paper kite lands on ${type || plant}`, async t => {
+    const { until } = await vivariumGroup(t, 'paperKite', plant, type);
+    until(a => a.onSupport && (type ? a.support.piece === type : a.support.host?.species === plant));
   });
 }
 
@@ -1038,6 +1074,29 @@ test('canopy birds — the pitta reaches the leaf bed on foot and stirs the litt
   const { until } = await birdScene(t, 'pitta', { type: 'riverCache' });
   until(a => !a.flies && a.hops && a.restFor === 'litter' && a.gesture?.name === 'dig' && Math.abs(a.x) < .5);
 });
+
+for (const [environment,id] of [['paludarium','fiddlerCrab'],['vivarium','fireSkink'],['terrarium','beardedDragon']]) {
+  test('dry night shelter without furniture and dawn wakeup for '+id, async t => {
+    const fauna = await habitat(t, environment, { [id]: 4 }, false, {plants:0,rocks:0,decorations:[]}, 'eco');
+    let sleeper, frame = 0;
+    for (; frame < 3600 && !sleeper; frame++) {
+      fauna.update(frame/30,1/30,0,0);
+      sleeper=fauna.actors.find(a=>a.asleepInCover);
+    }
+    assert.ok(sleeper, id+' never reached cover');
+    const {x,z}=sleeper;
+    if (environment==='paludarium') {
+      const { HABITAT_WATER_LEVEL } = await import('../src/renderer/habitat-scenery.mjs');
+      assert.ok(sleeper.floor>HABITAT_WATER_LEVEL);
+    }
+    for (let i=0;i<600;i++,frame++) fauna.update(frame/30,1/30,0,0);
+    assert.ok(sleeper.asleepInCover);
+    assert.ok(Math.hypot(sleeper.x-x,sleeper.z-z)<.1);
+    for (let i=0;i<180;i++,frame++) fauna.update(frame/30,1/30,1,0);
+    assert.ok(!sleeper.asleepInCover);
+    assert.ok(Math.hypot(sleeper.x-x,sleeper.z-z)>.1);
+  });
+}
 
 async function bankScene(t, id, type, depth, extra = {}, plant = 'mixed') {
   return habitat(t, 'paludarium', { [id]: 5, ...extra }, false, {
@@ -2009,11 +2068,15 @@ test('a golden silk spider lives on its web and pumps it at a touch', async (t) 
   const spider = fauna.actors[0];
   assert.ok(spider.web, 'a web is hung');
   const { site } = spider.web;
-  let time = 0, farthest = 0, travelled = 0;
+  let time = 0, farthest = 0, travelled = 0, stalled = 0;
   for (let i = 0; i < 90 * 30; i++) {
     time += 1 / 30; fauna.update(time, 1 / 30, 1, 0);
     farthest = Math.max(farthest, Math.hypot(spider.x - site.x, spider.base - site.y));
     travelled += Math.hypot(spider.x - spider.oldX, spider.y - spider.oldY);
+    const end = spider.web.stage === 'out' ? spider.web.out : spider.web.stage === 'back' ? site : null;
+    const arriving = end && Math.hypot(spider.x - end.x, spider.base - end.y) < .02;
+    stalled = arriving && spider.velocity < .03 ? stalled + 1 : 0;
+    assert.ok(stalled <= 3, 'it reaches the spoke end without stalling before the wrap or hub');
     assert.ok(Math.abs(spider.z - site.z) < .2, 'it stays in the plane of the web');
   }
   assert.ok(farthest <= site.radius * 1.1, `it stays on the web (${farthest.toFixed(2)} m from the hub)`);
@@ -2202,6 +2265,71 @@ test('every piece of furniture named in the offers exists', async () => {
     for (const name of pieces) assert.ok(names.has(name), `${kind}: ${name}`);
   }
   assert.deepEqual(offersOf('spring').sort(), ['current', 'water']);
+});
+
+test('water and shelter contacts use visible triangles and follow edits', async t => {
+  const { furnitureContact, offersOf, aquariumHosts } = await import('../src/renderer/habitat-offers.mjs');
+  const THREE = await import('../node_modules/three/build/three.module.js');
+  const scene = new THREE.Scene(), host = new THREE.Group();
+  host.name = 'anemone';
+  scene.add(host);
+  assert.deepEqual(aquariumHosts(scene), [host]);
+  assert.ok(offersOf('cleaner').includes('cleaningStation'));
+  assert.ok(offersOf('anemone').includes('host'));
+  let nodes;
+  await habitat(t, 'vivarium', { blueDart: 2 }, false, { decorations: [
+    { type: 'springBowl', x: -30, depth: 55, size: 130 },
+    { type: 'limestoneCave', x: 30, depth: 55, size: 120 },
+  ] }, 'eco', values => { nodes = values; });
+  const [bowl, den] = nodes;
+  const left = furnitureContact(bowl, 'water', -30, bowl.position.z);
+  const right = furnitureContact(bowl, 'water', 30, bowl.position.z);
+  assert.ok(left.x < bowl.position.x && right.x > bowl.position.x && left.y > bowl.position.y);
+  const front = furnitureContact(den, 'den', 0, 0);
+  assert.ok(front.z > den.position.z);
+  den.rotation.y = Math.PI / 2;
+  den.position.x += 3;
+  den.scale.multiplyScalar(1.5);
+  const turned = furnitureContact(den, 'den', 0, 0);
+  assert.ok(turned.x > den.position.x && Math.abs(turned.z - den.position.z) < .001);
+  assert.ok(Math.abs((front.z - den.position.z) * 1.5 - (turned.x - den.position.x)) < .01);
+});
+
+for (const plant of ['fanPalm', 'elephantEar', 'banana']) {
+  test(`rainforest residents — ${plant} offers a reachable visit to the tapir`, async t => {
+    const scene = await habitat(t, 'rainforest', { lowlandTapir: 4 }, false,
+      { plant, plants: 90, rocks: 0, decorations: [] }, 'eco');
+    const shower = plant !== 'banana';
+    scene.setWeather(shower ? 1 : 0);
+    const intent = shower ? 'shelter' : 'fallen fruit';
+    const visitors = new Set();
+    for (let frame = 1; frame <= 1800; frame++) {
+      scene.update(frame / 30, 1 / 30, 1, 0);
+      for (const a of scene.actors) {
+        if (a.visit?.host?.species === plant && a.intent === intent) visitors.add(a);
+        if (visitors.has(a) && a.restFor === intent && a.rest > 0) return;
+      }
+    }
+    assert.fail(`${visitors.size} visitors but no arrival at ${plant}`);
+  });
+}
+
+test('a diurnal animal keeps its shelter past the initial rest and wakes at dawn', async t => {
+  const scene = await habitat(t, 'terrarium', { beardedDragon: 3 }, false,
+    { decorations: [{ type: 'burrow', x: 0, depth: 55, size: 165 }] }, 'eco');
+  let frame = 0;
+  const step = day => scene.update(++frame / 30, 1 / 30, day, 1 - day);
+  while (frame < 45) step(1);
+  let sleeper;
+  while (!sleeper && frame < 3000) {
+    step(.05);
+    sleeper = scene.actors.find(a => a.visible && !a.nightActive && a.refuge?.name === 'burrow' && a.rest > 0);
+  }
+  assert.ok(sleeper, 'reached the den');
+  for (let i = 0; i < 420; i++) step(.05);
+  assert.ok(sleeper.rest > 0 && sleeper.restFor === 'den' && sleeper.refuge);
+  for (let i = 0; i < 60; i++) step(1);
+  assert.ok(!sleeper.refuge);
 });
 
 // At dawn the day animals come out of their dens at once and the night animals go to theirs, even when

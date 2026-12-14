@@ -99,6 +99,9 @@ test('Dashboard agenda persists only a confirmed local source and dispatches a f
   const selectedView = await agenda.request({ type: 'pick' }, allowed);
   assert.equal(selectedView.ok, true);
   assert.equal(selectedView.state.event.title, 'Calendar fixture');
+  assert.equal(await agenda.forMeeting('teams'),null);
+  assert.equal(await agenda.forMeeting('zoom'),null);
+  assert.deepEqual(await agenda.forMeeting('meet'),{join:selectedView.state.event.join,startAt:selectedView.state.event.startAt});
   assert.doesNotMatch(JSON.stringify(selectedView), /private-calendar-name|private-agenda-id|meet.google.com|organizer|attendee/i);
   assert.deepEqual(opened, []);
   const saved = JSON.parse(fs.readFileSync(settings, 'utf8'));

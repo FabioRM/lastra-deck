@@ -1,6 +1,6 @@
 import * as THREE from '../../node_modules/three/build/three.module.js';
 import { easeInOut, pulse } from './deck-pet-animals.mjs';
-import { stepsFor } from './motion-contract.mjs';
+import { stepsFor, limitedTurn, easedSpeed, declaredRest } from './motion-contract.mjs';
 import { chooseActivity, clipLength, FEATURE_CLIPS, shuffleClips, SPECIES_CLIP_SWAPS, SPECIES_FEATURE_CLIPS } from './deck-pet-behavior.mjs';
 import { buildCareStation, careStations } from './deck-pet-stations.mjs';
 
@@ -530,7 +530,7 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
       : chooseActivity(needs, lastChoice, random, { ...context, critter: Boolean(prey), flier: Boolean(flier) && species !== 'rover',
         scenery: Boolean(spot), slide: species === 'penguin' && habitat === 'aurora', swim: species === 'axolotl' && Boolean(pool) }));
     lastChoice = choice;
-    nextAutonomous = time + 4.65 + random() * 3.20;
+    nextAutonomous = time + declaredRest(4.65 + random() * 3.20, 4.65, 7.85);
     if (critter) {
       arrive(time, { clip: chooseClip('wildlife'), action: 'wildlife', critter, care: 'observe' });
     } else if (choice === 'visit') {
@@ -671,7 +671,7 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
         const remaining = total - trip.travelled;
         const target = Math.min(trip.cruise * THREE.MathUtils.clamp(.25 + .75 * Math.cos(misaligned), .22, 1),
           Math.sqrt(2 * decel * Math.max(0, remaining)) + .05);
-        speed += THREE.MathUtils.clamp(target - speed, -decel * 1.6 * step, accel * step);
+        speed = easedSpeed(speed, target, { accel, brake: decel * 1.6 }, step);
         const before = { x, z };
         trip.travelled = Math.min(total, trip.travelled + Math.max(0, speed) * step);
         const place = along(route, lengths, trip.travelled);
@@ -692,7 +692,7 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
         }
       } else if (trip && (!sleeping || trip.toBed)) finishTrip(now);
       else if (coast && motion && !sleeping) {
-        speed = Math.max(0, speed - 7.5 * step);
+        speed = easedSpeed(speed, 0, { accel: 0, brake: 7.5 }, step);
         const nx = x + coast.dx * speed * step, nz = z + coast.dz * speed * step;
         if (speed > 0 && !blocked(nx, nz, undefined, .5)) {
           stride += Math.hypot(nx - x, nz - z);
@@ -702,7 +702,7 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
         heading = facing;
         if (speed === 0) coast = undefined;
       }
-      if (!trip && !coast) speed = Math.max(0, speed - 9 * step);
+      if (!trip && !coast) speed = easedSpeed(speed, 0, { accel: 0, brake: 9 }, step);
       // The body turns with a limited rate and settles back to its resting angle without snapping.
       if (!motion) {
         facing = REST_FACING;
@@ -711,8 +711,8 @@ export function makeWorldInteraction(model, scene, habitat, theme, layout, rando
         let error = wrap(heading - facing);
         // Right behind: keep turning the way it already turns instead of hesitating between the two.
         if (Math.abs(error) > 2.7 && Math.abs(yawRate) > .2 && Math.sign(error) !== Math.sign(yawRate)) error += Math.sign(yawRate) * Math.PI * 2;
-        const wanted = THREE.MathUtils.clamp(error * 7.5, -5.4, 5.4) * (sleeping && !trip ? .4 : 1);
-        yawRate += THREE.MathUtils.clamp(wanted - yawRate, -30 * step, 30 * step);
+        const response = sleeping && !trip ? .4 : 1;
+        yawRate = limitedTurn(yawRate, error, { response: 7.5 * response, maxRate: 5.4 * response, maxAccel: 30 }, step);
         facing = wrap(facing + yawRate * step);
       }
     }

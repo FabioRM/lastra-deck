@@ -11,12 +11,12 @@ const DRAFT_ID = /^[a-f0-9]{24}$/;
 const MAX_DRAFTS = 24;
 const MAX_CLIENT_DRAFTS = 6;
 const MAX_EDITS = 32;
-const PROFILE_SETTINGS = new Set(['name', 'locale', 'shortcutLanguage', 'shortcutLayouts', 'gestures', 'webApps', 'macros', 'variables']);
+const PROFILE_SETTINGS = new Set(['name', 'locale', 'shortcutLanguage', 'shortcutLayouts', 'gestures', 'webApps', 'macros', 'variables', 'keyStyles']);
 const PAGE_SETTINGS = new Set(['name', 'apps', 'appIds', 'windowTitle', 'priority', 'variables', 'folder']);
 const EMPTY = { version: 2, pages: [{ id: 'home', name: 'Home', keys: [] }] };
 const COMMANDS = ['create', 'inspect', 'edit', 'preview', 'discard'];
 const EDITS = ['profile-settings', 'page-settings', 'resize-grid', 'add-page', 'reorder-pages', 'remove-page',
-  'set-key', 'move-key', 'duplicate-key', 'resize-key', 'remove-key', 'set-widget', 'move-widget', 'duplicate-widget', 'resize-widget', 'remove-widget'];
+  'set-key', 'style-key', 'move-key', 'duplicate-key', 'resize-key', 'remove-key', 'set-widget', 'move-widget', 'duplicate-widget', 'resize-widget', 'remove-widget'];
 const TEXT = { type: 'string' };
 const FOLDER = { type: 'array', maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 32 } };
 const SLOT = { type: 'integer', minimum: 0, maximum: 71 };
@@ -110,6 +110,25 @@ function editKey(profile, edit) {
   }
   const key = from.layout.keys[at];
   if (!key) throw new DraftRequestError('The draft slot has no key.');
+  if (edit.op === 'style-key') {
+    const patch=edit.settings;
+    const allowed=['label','color','icon','image','surfaceStyle','preset'];
+    if (!patch || typeof patch!=='object' || Array.isArray(patch) || !Object.keys(patch).length ||
+        Object.keys(patch).some(field=>!allowed.includes(field)) ||
+        (patch.image!=null && (typeof patch.image!=='string' || !patch.image.startsWith('data:image/png;base64,'))) ||
+        (patch.preset!==undefined && patch.surfaceStyle!==undefined)) throw new DraftRequestError('Choose supported presentation fields.');
+    if (patch.preset!==undefined) {
+      const match=profile.keyStyles?.find(item=>item.name===patch.preset);
+      if (!match) throw new DraftRequestError('Choose an existing key style.');
+      key.surfaceStyle=structuredClone(match.style);
+    }
+    for (const [field,value] of Object.entries(patch)) {
+      if (field==='preset') continue;
+      if (value===null) delete key[field];
+      else key[field]=structuredClone(value);
+    }
+    return;
+  }
   if (edit.op === 'remove-key') {
     from.layout.keys[at] = null;
     return;
@@ -174,6 +193,7 @@ function applyEdit(profile, edit) {
       return;
     }
     case 'set-key':
+    case 'style-key':
     case 'move-key':
     case 'duplicate-key':
     case 'resize-key':
@@ -274,11 +294,15 @@ class AgentDrafts {
       throw new DraftRequestError('Choose a draft revision and a batch of 1 to 32 edits.');
     }
     const draft = this.resolve(owner, activity, id, revision);
-    const copy = structuredClone(draft.profile);
-    for (const edit of edits) applyEdit(copy, edit);
-    draft.profile = validate(copy);
+    draft.profile = this.edited(draft, edits);
     draft.revision++;
     return summarize(draft);
+  }
+
+  edited(draft, edits) {
+    const copy = structuredClone(draft.profile);
+    for (const edit of edits) applyEdit(copy, edit);
+    return validate(copy);
   }
 
   snapshot(owner, activity, id) {

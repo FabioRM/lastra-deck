@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Lastra Tabs</title>
+<link rel="stylesheet" href="pair.css">
+<main>
+<h1>Lastra Tabs</h1>
+<p>Choose sites to share from this browser profile. During this session the deck can see their tab titles, site names and playback status, switch to them, change tab mute or open their home pages.</p>
+<p>No incognito tabs, page contents, full URLs or browsing history are sent. Close this tab to disconnect.</p>
+<form>
+<fieldset id="sites"><legend>Open HTTPS sites</legend></fieldset>
+<label>Code from Lastra → Apps → Browser tabs<input id="code" type="text" autocomplete="off" required maxlength="32" spellcheck="false"></label>
+<button>Connect</button>
+</form>
+<p role="status" id="status"></p>
+<button id="stop" hidden>Disconnect</button>
+</main>
+<script src="tabs.js"></script>
+<script src="pair.js"></script>
+</html>

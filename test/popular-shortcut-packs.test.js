@@ -83,11 +83,12 @@ test('all new app identities open usable, guarded shortcut pages and appear in t
     assert.ok(toView(currentProfile, { page }).slots.some((slot) => slot?.id === page.keys[0].id));
   };
   for (const pack of addedDesktop) {
+    const mode = pack.id === 'phone-link' ? 'Phone Link with Apps and Photos' : pack.windowMode;
     for (const executable of pack.executables) {
-      check(pack, { executable: executable.toUpperCase(), keyboardLayout: US_LAYOUT, windowId: 17n, mode: pack.windowMode });
+      check(pack, { executable: executable.toUpperCase(), keyboardLayout: US_LAYOUT, windowId: 17n, mode });
     }
     for (const appId of pack.appIds ?? []) {
-      check(pack, { executable: 'ApplicationFrameHost.exe', appId: appId.toUpperCase(), keyboardLayout: US_LAYOUT, windowId: 18n });
+      check(pack, { executable: 'ApplicationFrameHost.exe', appId: appId.toUpperCase(), keyboardLayout: US_LAYOUT, windowId: 18n, mode });
     }
   }
   for (const pack of addedWeb) {

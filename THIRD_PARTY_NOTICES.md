@@ -6,6 +6,8 @@ The [MIT License](LICENSE) grants rights in the original Lastra material. The co
 
 | Material | License and attribution |
 | --- | --- |
+| ws 8.23.1 for the local browser tab connection | MIT. [License and copyright](licenses/ws-MIT.txt) |
+| yaml 2.9.1 for PowerToys manifest review | ISC. [License and copyright](licenses/yaml-ISC.txt) |
 | Barlow fonts shipped in `src/renderer/fonts/` | SIL Open Font License 1.1. [Font license and copyright](src/renderer/fonts/OFL.txt) |
 | Noto Color Emoji shipped as WOFF2 in `src/renderer/fonts/` | SIL Open Font License 1.1. Lastra compressed the upstream COLRv1 font in WOFF2 format. [Font license and copyright](licenses/Noto-Emoji-OFL.txt) · [Upstream font](https://github.com/googlefonts/noto-emoji/blob/99701e07d3d1fe1bdbcdb14964547f0fd592966f/2D/fonts/Noto-COLRv1.ttf) |
 | Unicode Emoji 18.0 test data used for the emoji picker | Unicode License v3. [License and copyright](licenses/Unicode-Data.txt) · [Data source](https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt) |

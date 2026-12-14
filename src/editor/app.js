@@ -764,6 +764,36 @@ exportConfiguration?.addEventListener('click', () => {
   void api.exportConfiguration().catch((error) => notice(error.message, 'error'));
 });
 
+const showPageBuilder = window.createLastraPageBuilder(document.getElementById('page-builder'), api, (owner, plan) => {
+  if (busy || draft !== owner || draftText !== builderRevision) return false;
+  edit(() => {
+    draft.pages = window.LastraPageBuilder.candidate(draft, plan).pages;
+    pageSearch.value = '';
+    switchPage(plan.pages[0].id);
+    if (plan.index !== undefined) {
+      selected = plan.index;
+      renderSlots();
+      renderInspector();
+    }
+  });
+  return true;
+});
+let builderRevision;
+document.getElementById('page-builder-open').addEventListener('click', () => {
+  if (!draft || busy) return;
+  editHistory.endGroup();
+  builderRevision = draftText;
+  showPageBuilder(draft, currentPage());
+});
+
+const showCommunity = window.createCommunityCatalog(api);
+document.getElementById('community-open').addEventListener('click', () => {
+  if (busy || !draft) return;
+  editHistory.endGroup();
+  const owner=draft, revision=draftText;
+  void showCommunity(owner,plan=>revision===draftText && addTemplatePages(owner,plan));
+});
+
 templateButton.addEventListener('click', () => {
   if (!draft || busy) return;
   editHistory.endGroup();
@@ -952,8 +982,25 @@ function selectShortcutRow(row, control) {
   heading.focus();
 }
 
+const compareShortcuts = document.getElementById('compare-shortcuts');
+compareShortcuts.addEventListener('click', () => {
+  const pack = availablePacks.find(row => row.id === packChoice.value);
+  if (!pack) return;
+  window.LastraKeymapDialog(pack, position => {
+    const row = catalogRows.find(item => item.pack === pack && item.index === position);
+    if (!row || !packDialog.open) return;
+    packChoice.value = pack.id;
+    shortcutPlatform.value = shortcutContext.value = shortcutSearch.value = '';
+    selectedShortcut = shortcutIdentity(row);
+    renderShortcutPack();
+    const heading = shortcutDetail.querySelector('h3');
+    if (heading) { heading.tabIndex = -1; heading.focus(); }
+  });
+});
+
 function renderShortcutPack() {
   const pack = availablePacks.find(({ id }) => id === packChoice.value);
+  compareShortcuts.disabled = !pack;
   shortcutPageEditor.render(pack);
   const visible = filterShortcutRows(catalogRows, {
     app: packChoice.value, platform: shortcutPlatform.value, context: shortcutContext.value,
@@ -1012,6 +1059,7 @@ function renderShortcutPack() {
 async function showShortcutPacks() {
   if (busy || packDialog.open) return;
   editHistory.endGroup();
+  compareShortcuts.disabled = true;
   packCopy.disabled = packChoice.disabled = shortcutPlatform.disabled = shortcutContext.disabled = true;
   packCopy.hidden = packWebApp.hidden = true;
   shortcutSearch.value = '';
@@ -1046,6 +1094,33 @@ packChoice.addEventListener('change', () => {
   renderShortcutPack();
 });
 shortcutSearch.addEventListener('input', renderShortcutPack);
+
+{
+  const area = document.getElementById('shortcut-observations');
+  const file = area.querySelector('input');
+  const clear = area.querySelector('button');
+  const status = area.querySelector('[role=status]');
+  let request = 0;
+  async function observe(selected) {
+    const ticket = ++request;
+    try {
+      let text = selected;
+      if (selected) {
+        if (selected.size > 262144) throw Error('Invalid shortcut CSV.');
+        const bytes = new Uint8Array(await selected.arrayBuffer());
+        if (request !== ticket) return;
+        const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' : 'utf-8';
+        text = new TextDecoder(encoding).decode(bytes);
+      }
+      const result = await api.shortcutObservations(text);
+      if (request === ticket) status.textContent = t('Session only') + ' · ' + result.count + ' · '
+        + t('Skipped rows') + ' ' + result.skipped + (result.at ? ' · ' + new Date(result.at).toLocaleString() : '');
+    } catch { if (request === ticket) status.textContent = t('Could not read the shortcut CSV.'); }
+  }
+  file.onchange = () => { if (file.files.length) observe(file.files[0]); file.value = ''; };
+  clear.onclick = () => observe(null);
+  area.ontoggle = () => { if (area.open) { clear.textContent = t('Clear'); observe(undefined); } };
+}
 shortcutPlatform.addEventListener('change', renderShortcutPack);
 shortcutContext.addEventListener('change', renderShortcutPack);
 packWebApp.addEventListener('submit', async (event) => {
@@ -1511,6 +1586,7 @@ function renderSlots() {
     const el = button('', () => activateSlot(index), { className: key ? 'slot' : 'slot empty' });
     el.append(node('span', 'slot-label', label ?? '+'));
     if (key?.icon) addSlotIcon(el, key.icon);
+    window.LastraKeyStyles.paint(el,key?.surfaceStyle);
     el.dataset.category = key?.category ?? '';
     if (key?.color) {
       el.dataset.keyColor = '';
@@ -1701,13 +1777,27 @@ function actionForm(title, action, replace, depth = 0, sequenceStep = false, ins
         useValue('bus', t('Scene bus'), () => select({ program: 'Program (Studio Mode off)', preview: 'Preview (Studio Mode on)' },
           action.bus ?? 'program', (value) => update('bus', value))));
       break;
-    case 'text': body.append(actionField('text', 'Text', { multiline: true })); break;
+    case 'text': {
+      const result = action.fromStep !== undefined;
+      body.append(field(t('Text source'), select({ fixed: t('Fixed text'), result: t('Step result') }, result ? 'result' : 'fixed', (mode) => {
+        if (mode === 'result') { delete action.text; action.fromStep = 'answer'; }
+        else { delete action.fromStep; action.text = ''; }
+        renderInspector();
+      })));
+      body.append(result ? field(t('Result name'), input(action.fromStep, (value) => update('fromStep', value), { maxLength: 32 }))
+        : actionField('text', 'Text', { multiline: true }));
+      break;
+    }
     case 'delay':
       body.append(useValue('ms', t('Delay in milliseconds'), () => input(action.ms,
         (value) => update('ms', value === '' ? '' : Number(value)), { type: 'number', min: 0, max: 10000 })));
       break;
     case 'wait-for': {
       addConditionFields();
+      body.append(field(t('Result name (optional)'), input(action.saveAs, (name) => {
+        if (name) update('saveAs', name);
+        else delete action.saveAs;
+      }, { maxLength: 32 })));
       const { min, max, value } = WAIT_TIMEOUT;
       body.append(useValue('timeoutMs', t('Timeout in milliseconds'), () => input(action.timeoutMs ?? value,
         (next) => update('timeoutMs', Number(next)), { type: 'number', min, max })));
@@ -1728,6 +1818,30 @@ function actionForm(title, action, replace, depth = 0, sequenceStep = false, ins
       body.append(field('Prompt', input(action.prompt, (value) => update('prompt', value), { maxLength: 140 })));
       body.append(useValue('timeoutMs', t('Choice timeout in milliseconds'), () => input(action.timeoutMs ?? CHOICE_TIMEOUT.value,
         (value) => update('timeoutMs', Number(value)), { type: 'number', min: CHOICE_TIMEOUT.min, max: CHOICE_TIMEOUT.max })));
+      const mode = action.mode ?? 'branch';
+      body.append(field(t('Prompt mode'), select({ branch: t('Choose an action'), single: t('Single choice'), multiple: t('Multiple choices'), text: t('Touch keyboard') },
+        mode, (next) => {
+          action.mode = next;
+          if (next === 'branch') {
+            action.choices = newAction('choose').choices;
+          } else {
+            if (next !== 'text') action.items ??= action.choices?.map(({ label }) => label);
+            if (next !== 'text' && !action.items?.length) action.items = [t('Option 1'), t('Option 2')];
+            action.choices = [];
+            action.saveAs ||= 'answer';
+          }
+          if (next === 'branch' || next === 'text') delete action.items;
+          renderInspector();
+        })));
+      body.append(field(t(mode === 'branch' ? 'Result name (optional)' : 'Result name'), input(action.saveAs, (name) => {
+        if (name) update('saveAs', name);
+        else delete action.saveAs;
+      }, { maxLength: 32, placeholder: 'answer' })));
+      if (mode !== 'branch') {
+        if (mode !== 'text') body.append(field(t('Options, one per line'), input(action.items.join('\n'),
+          (value) => update('items', value.split('\n')), { multiline: true })));
+        break;
+      }
       const choices = node('div', 'steps');
       action.choices.forEach((choice, index) => {
         const item = node('fieldset');
@@ -1838,10 +1952,43 @@ function actionForm(title, action, replace, depth = 0, sequenceStep = false, ins
       })));
       break;
     }
-    case 'audio':
-      body.append(useValue('device', t('Device'), () => select({ output: t('Speakers'), microphone: t('Microphone') },
-        action.device, (value) => update('device', value))));
+    case 'audio': {
+      const fade = action.fade;
+      const mode = fade ? fade.appId !== undefined ? 'app' : 'fade' : 'mute';
+      body.append(field(t('Audio command'), select({mute:t('Toggle mute'),fade:t('Fade endpoint'),app:t('Fade app')},mode,(value) => {
+        if (value === 'mute') delete action.fade;
+        else {
+          action.fade = {level:fade?.level ?? 30,durationMs:fade?.durationMs ?? 1500};
+          if (value === 'app') { action.device = 'output'; action.fade.appId = ''; }
+        }
+        renderInspector();
+      })));
+      if (mode === 'app') {
+        const choices = { '':t('Choose a running app') };
+        if (fade.appId) choices[fade.appId] = t('Unavailable') + ' · ' + fade.appId.slice(0,8);
+        const picker = select(choices,fade.appId,(value) => { fade.appId = value; });
+        body.append(field(t('Audio app'),picker));
+        void window.lastraEditor.audioFadeApps().then((items) => {
+          if (!picker.isConnected) return;
+          for (const {id,name} of items) {
+            const option = [...picker.options].find(item => item.value === id) ?? node('option');
+            option.value = id;
+            option.textContent = name;
+            picker.append(option);
+          }
+          picker.value = fade.appId;
+        }).catch(() => { picker.disabled = true; });
+      } else {
+        body.append(useValue('device', t('Device'), () => select({ output: t('Speakers'), microphone: t('Microphone') },
+          action.device, (value) => update('device', value))));
+      }
+      if (fade) {
+        body.append(field(t('Target volume (%)'),input(fade.level,(value) => { fade.level = value === '' ? '' : Number(value); },
+          {type:'number',min:0,max:100})),field(t('Fade duration (ms)'),input(fade.durationMs,(value) => { fade.durationMs = Number(value); },
+          {type:'number',min:100,max:30000})));
+      }
       break;
+    }
     case 'macro': {
       const library = draft.macros ?? [];
       const selectedMacro = library.find(({ id }) => id === action.macro);
@@ -1882,6 +2029,14 @@ function actionForm(title, action, replace, depth = 0, sequenceStep = false, ins
     }
     case 'repeat':
     case 'sequence': {
+      if (action.type === 'sequence') {
+        body.append(field(t('Run steps'), select({ serial: t('In order'), parallel: t('In parallel') }, action.parallel ? 'parallel' : 'serial', (mode) => {
+          if (mode === 'parallel') action.parallel = true;
+          else delete action.parallel;
+          renderInspector();
+        })));
+        if (action.parallel) body.append(node('p', 'hint', t('Use waits, delays, distinct timers, one sound and one OBS scene in parallel')));
+      }
       if (action.type === 'repeat') {
         body.append(useValue('count', t('Maximum iterations'), () => input(action.count,
           (next) => update('count', Number(next)), { type: 'number', min: REPEAT_COUNT.min, max: REPEAT_COUNT.max })));
@@ -2003,6 +2158,83 @@ function linkedKeyTools(key) {
     box.append(create);
   }
   return box.childElementCount > 1 ? box : null;
+}
+
+let copiedKeyStyle;
+
+function keyStyleEditor(key,sample) {
+  const styles = window.LastraKeyStyles;
+  const panel = node('details','inspector-advanced');
+  panel.open = Boolean(key.surfaceStyle);
+  panel.append(node('summary','',t('Key style and presets')));
+  const redraw = () => { renderSlots(); renderInspector(); };
+  const presets = draft.keyStyles ?? [];
+  const applyStyle = value => { styles.copy([key],value); redraw(); };
+  const options = { theme:t('Use theme'), custom:t('Custom style') };
+  presets.forEach(({name},index) => { options['preset-'+index] = name; });
+  const choose = select(options,key.surfaceStyle ? 'custom' : 'theme',value => {
+    if (value === 'theme') applyStyle(null);
+    else if (value === 'custom') applyStyle({start:'#18385a',position:'bottom',size:'normal',attention:'none'});
+    else applyStyle(presets[Number(value.slice(7))].style);
+  });
+  choose.id = 'key-style-select';
+  panel.append(field(t('Key style'),choose));
+  if (copiedKeyStyle) panel.append(button(t('Paste key style'),()=>edit(()=>applyStyle(copiedKeyStyle))));
+  const style = key.surfaceStyle;
+  if (style) {
+    const report = node('p','muted');
+    function preview() {
+      const result = styles.contrast(style);
+      report.textContent = t('Label contrast') + ' ' + result.ratio.toFixed(1) + '∶1' +
+        (result.plate ? ' · ' + t('Solid backing for readability') : '');
+      sample.querySelector('.key-style-backdrop')?.remove();
+      styles.paint(sample,style);
+    }
+    const color = key => input(style[key],value=>{ style[key]=value; preview(); renderSlots(); },{type:'color'});
+    const choice = (label,key,values) => field(t(label),select(localizedOptions(values),style[key],value=>{
+      style[key]=value;
+      preview();
+      renderSlots();
+    }));
+    panel.append(field(t('Background colour'),color('start')),
+      field(t('Background fill'),select({solid:t('Solid'),gradient:t('Gradient')},style.end ? 'gradient' : 'solid',value=>{
+        if (value === 'solid') delete style.end;
+        else style.end = '#342048';
+        redraw();
+      })));
+    if (style.end) panel.append(field(t('Second colour'),color('end')));
+    panel.append(choice('Label position','position',{top:'Top',bottom:'Bottom'}),
+      choice('Label size','size',{small:'Small',normal:'Normal',large:'Large'}),
+      choice('Pending and error feedback','attention',{none:'None',pulse:'Pulse',blink:'Blink'}),report);
+    preview();
+    const tools = node('div','clipboard-tools');
+    tools.append(button(t('Image behind icon'),()=>openImageLibrary(key,({kind,value})=>{
+      if (currentPage().keys[selected] !== key || key.surfaceStyle !== style) return false;
+      if (kind !== 'image') throw Error('Choose a cropped image.');
+      edit(()=>{style.backdrop=value;redraw();});
+      return true;
+    })));
+    if (style.backdrop) tools.append(button(t('Remove background image'),()=>edit(()=>{delete style.backdrop;redraw();})));
+    tools.append(button(t('Copy key style'),()=>{copiedKeyStyle={...style};notice(t('Key style copied'));}),
+      button(t('Apply style to page'),()=>edit(()=>{styles.copy(currentPage().keys,style);redraw();})));
+    panel.append(tools);
+    const name = node('input');
+    name.maxLength=32;
+    const save = button(t('Save key style'),()=>{
+      let result;
+      try { result=styles.presets([...presets,{name:name.value,style:{...style}}],()=>true); }
+      catch (error) { notice(t(error.message),'error'); return; }
+      edit(()=>{draft.keyStyles=result;redraw();});
+    });
+    save.id='key-style-save';
+    name.id='key-style-name';
+    panel.append(field(t('Preset name'),name),save);
+  }
+  for (const preset of presets) panel.append(button(t('Remove preset') + ' · ' + preset.name,()=>edit(()=>{
+    draft.keyStyles=presets.filter(item=>item!==preset);
+    redraw();
+  }),{className:'quiet'}));
+  return panel;
 }
 
 function renderInspector() {
@@ -2159,6 +2391,7 @@ function renderInspector() {
     visualField('label', 'Label', { maxLength: 40 }),
     field(t('Category'), select(localizedOptions(categories), key.category, (value) => { key.category = value; renderSlots(); renderInspector(); })),
     colorField,
+    keyStyleEditor(key,styleSample),
     field(t('Key value'), select(localizedOptions(window.LastraKeyReadouts.READOUTS), key.readout ?? 'auto', (value) => {
       if (value === 'auto') delete key.readout;
       else key.readout = value;
@@ -2215,6 +2448,21 @@ function renderInspector() {
   tapForm.addEventListener('change', () => syncRepeat(true));
   syncRepeat();
   advanced.append(repeatField);
+  advanced.append(field(t('Script face'), select({ off: t('Off'), on: t('On') }, behavior.scriptFace ? 'on' : 'off', value => {
+    if (value === 'on') behavior.scriptFace = { name: 'build', label: t('Ready'), icon: 'check', color: '#18a768', staleSeconds: 60 };
+    else delete behavior.scriptFace;
+    renderInspector();
+  })));
+  const face = behavior.scriptFace;
+  if (face) {
+    advanced.append(
+      field(t('State name (a-z, 0-9, _ or -, start with a letter)'), input(face.name, value => { face.name = value; }, { maxLength: 32 })),
+      field(t('Active label'), input(face.label, value => { face.label = value; }, { maxLength: 40 })),
+      field(t('Active icon (Lucide)'), input(face.icon, value => { face.icon = value; }, { maxLength: 60 })),
+      field(t('Active colour'), input(face.color, value => { face.color = value; }, { type: 'color' })),
+      field(t('Stale after (seconds)'), input(face.staleSeconds, value => { face.staleSeconds = Number(value); },
+        { type: 'number', min: 5, max: 3600 })));
+  }
   actions.append(tapForm);
 
   for (const [property, title, addLabel] of [['hold', 'Long press', 'Add long press'], ['double', 'Double tap', 'Add double tap'],
@@ -2284,6 +2532,7 @@ function makeDraft(profile) {
   const { name, locale, shortcutLanguage, grid, gestures, pages, bar, webApps, shortcutOverrides, shortcutLayouts, widgetPresets } = profile;
   return { name, locale, shortcutLanguage, grid, gestures, pages, bar: { keys: [], widgets: [], ...bar },
     controlBindings: profile.controlBindings ?? [],
+    ...(profile.keyStyles ? {keyStyles:profile.keyStyles} : {}),
     macros: profile.macros ?? [],
     ...(profile.variables?.length ? { variables: profile.variables } : {}),
     webApps: webApps ?? [], shortcutOverrides: shortcutOverrides ?? {}, shortcutLayouts: shortcutLayouts ?? {},
@@ -2448,10 +2697,13 @@ async function acceptAgentDraft(explicit = false) {
 }
 
 function actionProblem(action) {
+  try { window.LastraActionFlow.resultFields(action); }
+  catch (error) { return error.message; }
+  if (action.fromStep) return null;
   if (action.type === 'choose') {
     try { window.LastraActionFlow.choiceFields(action); }
     catch (error) { return error.message; }
-    return action.choices.map((choice) => actionProblem(choice.action)).find(Boolean) ?? null;
+    return (action.choices ?? []).map((choice) => actionProblem(choice.action)).find(Boolean) ?? null;
   }
   if (action.type === 'random') {
     try { window.LastraActionFlow.randomFields(action); }
@@ -2655,4 +2907,9 @@ api.onSafeReload(() => {
   if (!dirty && !busy && !document.querySelector('dialog[open]')) location.reload();
 });
 
-load();
+window.reviewStarterTemplate = id => {
+  if (!draft || busy) throw Error('Profile unavailable');
+  editHistory.endGroup();
+  return openTemplates(draft,id);
+};
+load().then(()=>window.startLastraWelcome());

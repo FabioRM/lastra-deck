@@ -1,5 +1,17 @@
 # Windows shortcut packs
 
+## Windows and Phone Link
+
+**Apps → Windows shortcuts** exposes [Windows Settings, Run, Task View and window snapping](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows). Windows 11 adds snap layouts and build 22621 or later adds [live captions](https://support.microsoft.com/en-us/accessibility/windows/use-live-captions-to-better-understand-audio). The Office, Teams and Phone Link buttons launch the corresponding registered Start entries. They require those apps to be installed. No Office key is needed.
+
+The [Phone Link shortcuts](https://support.microsoft.com/en-us/windows/apps/phonelink/keyboard-shortcuts-for-phone-link) refer to features by position because available tabs vary with the paired phone. The Android controls require the ordered Messages, Calls, Apps and Photos tabs in English or Italian. A device may still lack screen sharing. Hold **Clear all notifications** to confirm. The shortcut targets Phone Link and can also affect the phone. Changing the foreground app invalidates the action.
+
+## Window checks
+
+New Outlook requires both a supported Microsoft mailbox route and a unique visible new-message button for Mail. The YouTube installed web app requires a watch URL and visible player controls. Ordinary browser tabs keep the browser pack. Teams checks the same visible microphone and leave buttons used by the meeting view. For these modes and Phone Link, Lastra rejects ambiguous focus, native text fields, menus, hidden controls and dialogs. Detection is conservative when a client exposes incomplete accessibility information. The helper rechecks before dispatch. Tests use synthetic foreground changes and URL checks, with the remaining interactive checks tracked in C14.
+
+## App selection
+
 In Deck Keys, Lastra uses the focused app's built-in pack when no custom page matches. The Main activity uses the VS Code pack or the actual browser's pack when the corresponding app takes focus. Custom pages keep their matching rules and priority. Each browser pack uses that browser's native tab bindings.
 
 The built-in library covers 452 Windows and installed web apps, with nine additional packs for editions and window variants. The lists include examples and sources for each pack. [First 200 apps](200-applications.md) · [Next 80 apps](additional-applications.md) · [Next 50 apps](catalog-expansion.md) · [Next 12 apps](authoring-shortcuts.md) · [Next 40 apps](workspace-shortcuts.md) · [Next 30 apps](studio-and-service-shortcuts.md) · [Engineering apps and editors](engineering-shortcuts.md) · [Next 26 apps](specialist-shortcuts.md)

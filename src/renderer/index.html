@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self';">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src blob:; font-src 'self'; frame-src 'self';">
   <title>Lastra</title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="activity-profile.css">
@@ -29,6 +29,8 @@
   <link rel="stylesheet" href="app-view-chatgpt.css">
   <link rel="stylesheet" href="app-view-vscode.css">
   <link rel="stylesheet" href="app-view-projects.css">
+  <link rel="stylesheet" href="app-view-home-assistant.css">
+  <link rel="stylesheet" href="app-view-local-ai.css">
   <link rel="stylesheet" href="app-view-github.css">
   <link rel="stylesheet" href="widgets.css">
   <link rel="stylesheet" href="control-modes.css">
@@ -51,6 +53,7 @@
   <link rel="stylesheet" href="app-view-clipboard-pins.css">
   <link rel="stylesheet" href="app-view-resources.css">
   <link rel="stylesheet" href="app-view-power.css">
+  <link rel="stylesheet" href="app-view-connected.css">
   <link rel="stylesheet" href="app-view-watchlist.css">
   <link rel="stylesheet" href="view-only.css">
   <link rel="stylesheet" href="quick-tools.css">
@@ -62,6 +65,7 @@
     <button id="panel-preview-close" type="button">Close preview</button>
   </aside>
   <main id="stage">
+    <p id="break-reminder" hidden role="status"></p>
     <span id="game-power-badge" role="status">Game saver</span>
     <section id="aquarium-panel" aria-label="Habitats" hidden>
       <canvas id="aquarium-canvas" role="button" aria-label="Feed the aquarium" tabindex="-1"></canvas>
@@ -574,6 +578,10 @@
                     <path d="M21 4v16M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"/>
                   </svg>
                 </button>
+                <button id="dashboard-wave" type="button" aria-pressed="false" aria-label="Playing app waveform" hidden>
+                  <span>Waveform</span>
+                  <canvas id="dashboard-wave-chart" width="192" height="60" aria-hidden="true" hidden></canvas>
+                </button>
               </div>
               <p id="dashboard-media-feedback" role="status" hidden></p>
             </div>
@@ -641,6 +649,33 @@
       <dialog id="stats-session" aria-labelledby="stats-session-title">
         <header><h2 id="stats-session-title">Diagnostic session</h2><button class="stats-group" type="button" data-session-close>Close</button></header>
         <p data-session-summary></p>
+        <details id="game-recaps" hidden>
+          <summary>Game sessions</summary>
+          <p data-game-state></p>
+          <button type="button" class="stats-group" data-game-record hidden>Record frame times</button>
+          <button type="button" class="stats-group" data-game-action="frames-folder">Open CSV folder</button>
+          <button type="button" class="stats-group" data-game-action="games-clear">Clear game history</button>
+          <div data-game-cards></div>
+        </details>
+        <details id="stats-usage" hidden>
+          <summary>App time and break reminders</summary>
+          <label><input type="checkbox" data-usage-track>Keep 30 days of app time on this PC</label>
+          <p>Only app names and daily totals are kept. Games use the list in Display → Clock and idle. Locked time is excluded.</p>
+          <div class="usage-actions">
+            <button type="button" class="stats-group" data-period="1">Today</button>
+            <button type="button" class="stats-group" data-period="7">7 days</button>
+            <button type="button" class="stats-group" data-period="30">30 days</button>
+            <button type="button" class="stats-group" data-usage-clear>Clear app time</button>
+          </div>
+          <p data-usage-note role="status"></p>
+          <div data-usage-rows></div>
+          <p>Remind me after active time at the PC</p>
+          <div class="usage-actions">
+            <label><input type="checkbox" data-remind="eyes">Rest eyes · 20 min</label>
+            <label><input type="checkbox" data-remind="water">Water · 45 min</label>
+            <label><input type="checkbox" data-remind="stand">Stand up · 60 min</label>
+          </div>
+        </details>
         <details id="stats-energy" hidden>
           <summary>Energy history</summary>
           <label>Price per kWh (optional)<input type="number" inputmode="decimal" min="0" max="1000000" step="any"></label>
@@ -757,6 +792,7 @@
           <button id="app-views-tab" data-tool-dismiss type="button" aria-controls="app-views-panel" aria-expanded="false">Apps</button>
           <div id="quick-tools-running-flows"></div>
           <button type="button" id="quick-tools-output" data-quick-tool="output">Audio output<small hidden></small></button>
+          <button type="button" id="quick-tools-presentation" data-quick-tool="presentation">PowerPoint<small hidden></small></button>
           <button type="button" id="quick-tools-backlight" data-quick-tool="backlight">Display backlight<small hidden></small></button>
           <button type="button" id="quick-tools-desktop" data-quick-tool="desktop">Reveal desktop<small hidden></small></button>
         </section>
@@ -837,6 +873,21 @@
       <p id="pomodoro-screen-feedback" role="status"></p>
     </div>
   </dialog>
+  <dialog id="ppt-show" aria-labelledby="ppt-title" closedby="any">
+    <header>
+      <h2 id="ppt-title">PowerPoint</h2>
+      <button type="button" id="ppt-close" autofocus>Close</button>
+    </header>
+    <p id="ppt-status" role="status"></p>
+    <section><strong id="ppt-position"></strong><time id="ppt-clock"></time></section>
+    <footer>
+      <button type="button" id="ppt-previous" disabled>Previous</button>
+      <button type="button" id="ppt-black" disabled>Black screen</button>
+      <button type="button" id="ppt-next" disabled>Next</button>
+    </footer>
+    <label><input id="ppt-notes" type="checkbox"> Show speaker notes</label>
+    <div id="ppt-text" hidden></div>
+  </dialog>
   <dialog id="deck-backlight" aria-labelledby="deck-backlight-title" closedby="any">
     <header>
       <h2 id="deck-backlight-title">Display backlight</h2>
@@ -891,6 +942,7 @@
   <script src="../shared/sounds.js"></script>
   <script src="../shared/sensor-binding.js"></script>
   <script src="../shared/widget-composition.js"></script>
+  <script src="powerpoint.js"></script>
   <script src="display-backlight-widgets.js"></script>
   <script src="widget-providers.js"></script>
   <script src="../shared/stats-chart.js"></script>
@@ -900,6 +952,14 @@
   <script src="control-modes.js"></script>
   <script src="virtual-dial.js"></script>
   <script src="now-playing.js"></script>
+  <script src="player-wave.js"></script>
+  <script src="widget-info.js"></script>
+  <script src="media-frames.js"></script>
+  <script src="touch-tools.js"></script>
+  <script src="widget-focus.js"></script>
+  <script src="../shared/widget-packages.js"></script>
+  <script src="package-widget.js"></script>
+  <script src="voice-widget.js"></script>
   <script src="widgets.js"></script>
   <script src="telemetry.js"></script>
   <script src="app-mixer.js"></script>
@@ -909,6 +969,7 @@
   <script src="panel-measurement.js"></script>
   <script src="../shared/editing-keys.js"></script>
   <script src="../shared/key-readouts.js"></script>
+  <script src="../shared/key-styles.js"></script>
   <script src="../shared/linked-controls.js"></script>
   <script src="key-live-state.js"></script>
   <script src="view-only.js"></script>
@@ -936,7 +997,18 @@
   <script src="app-view-terminal.js"></script>
   <script src="app-view-notes.js"></script>
   <script src="app-view-clipboard-pins.js"></script>
+  <script src="app-view-captures.js"></script>
+  <script src="app-view-submixes.js"></script>
+  <script src="app-view-voice-tools.js"></script>
+  <script src="app-view-notifications.js"></script>
+  <script src="app-view-browser-tabs.js"></script>
+  <script src="app-view-desktop.js"></script>
   <script src="app-view-workspaces.js"></script>
+  <script src="app-view-home-assistant.js"></script>
+  <script src="app-view-flight.js"></script>
+  <script src="app-view-virtual-controller.js"></script>
+  <script src="app-view-connectors.js"></script>
+  <script src="app-view-local-ai.js"></script>
   <script src="app-view-github.js"></script>
   <script src="app-view-windows.js"></script>
   <script src="visible-feed.js"></script>
@@ -960,6 +1032,14 @@
   <script src="app-view-chatgpt.js"></script>
   <script src="app-view-vscode.js"></script>
   <script src="app-view-projects.js"></script>
+  <script src="app-view-meeting.js"></script>
+  <script src="app-view-creative.js"></script>
+  <script src="app-view-lighting.js"></script>
+  <script src="app-view-peer.js"></script>
+  <script src="app-view-remote.js"></script>
+  <script src="app-view-satellite.js"></script>
+  <script src="app-view-surfaces.js"></script>
+  <script src="app-view-connected.js"></script>
   <script src="app-views.js"></script>
   <script src="dashboard-calendar.js"></script>
   <script src="speaker-press.js"></script>

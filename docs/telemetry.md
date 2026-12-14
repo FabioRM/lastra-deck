@@ -4,6 +4,15 @@ The Deck side panel shows current CPU load, RAM usage, and GPU load as percentag
 
 In **Lastra → Settings → Display → Telemetry**, choose **Number** or **Gauge** for each reading and, for CPU and GPU, the **Main reading**. **Load** keeps the percentage in the gauge and the temperature beside the label; **Temperature** swaps them, so the gauge fills from 0 to 100 °C and the load sits beside the label. Add a **System metric** graph widget for load, memory, or temperature history. [Widget guide](widgets.md)
 
+## App time and break reminders
+
+Open **Stats → Session → App time and break reminders**. Both features start off and are independent. In view-only mode the controls are unavailable.
+
+- Enable app time to count foreground time while the panel is connected. Only executable names and daily totals are kept locally in `usage-history.json`. Games are the names in Display → Clock and idle, excluding entries prefixed with !. This works even when automatic power saving is off. Locked and suspended time, the desktop shell and gaps over five seconds are excluded. Time with an idle PC and an app in front still counts toward app time.
+- Tap Today, 7 days or 30 days to read the latest totals. Times use hours, minutes and seconds. A minute of unsaved time can be lost if Lastra stops unexpectedly. Disabling collection preserves previous totals. Tap Clear app time twice to remove all periods.
+- Enable the 20-minute eye break, 45-minute water reminder or hourly standing reminder separately. Only active time counts. After one minute without input the counter pauses. Reminders use a quiet eight-second message on the panel, reset at local midnight and start fresh when Lastra starts. These reminders do not require app history.
+- Prompts are skipped during gaming activity, detected fullscreen use, listed games, focus or view-only mode and recognized calls. Meeting detection is approximate. It checks foreground client names and, only when a reminder is due, active meeting or browser audio sessions. It can miss a silent call in a background app and suppress a prompt during ordinary browser playback.
+
 ## Retained Stats history
 
 Choose **Lastra → Settings → Stats → History and refresh options → Local Stats history** and select **1 hour** or **24 hours**. The feature starts off. Open **Stats → Overview** and use **History** to change the chart window. The long charts show averages of CPU, RAM, GPU load, and available temperatures. The headline readings show the latest provider values. Per-device charts cover the latest minute.
@@ -76,6 +85,27 @@ In the widget editor, select **System metric** and choose a built-in reading or 
 Each window ends on an observation, with the shared boundary counted in the earlier window. A change from 40% to 55% displays as 15 percentage points (pp). Temperatures stay in °C and device sensors keep their own units. Missing samples, stale inputs and gaps that exceed the sensor freshness window produce `N/A`. The widget needs enough history for the entire calculation. It subscribes to the same readings as a live tile.
 
 On 14 December 2026 a controlled XENEON EDGE run with four CPU widgets and a seeded history delivered ten test samples in 10.064 seconds. The [panel diagnostic](panel-measurement.md) counted ten dashboard frames with DOM changes. All four values cleared when the final sample was deliberately stale. These counts describe the test feed and renderer. Actual sampling intervals depend on the provider.
+
+## Optional Windows sensor sources
+
+In **Settings → Stats → Optional sensor sources**, choose one preferred source and select **Apply**. Both the shared-memory reader and peripheral monitoring are off initially. **Refresh status** reports missing, inaccessible, invalid or stale data separately. Reader processes stop on session lock, suspend or deck disconnection. Lastra never starts the vendor application.
+
+- In [AIDA64 external applications](https://www.aida64.com/user-manual/hardware-monitoring/external-applications), enable shared memory. Lastra uses CPU package temperature (or the CPU reading) and the first GPU temperature. The source supplies Celsius. This interface has no per-reading timestamp, so Lastra reports when it read the mapping.
+- In HWiNFO enable shared memory for the sensors. The [SM2 layout](https://github.com/AanFadhil/qt-PC-stats-monitor/blob/master/hwisenssm2.h) exposes sensor and reading strides. Lastra checks them, reads supported CPU and GPU temperatures and GPU core load, and discards a snapshot when the poll timestamp stops advancing for 15 seconds. HWiNFO limits [non-Pro shared-memory sessions](https://www.hwinfo.com/licenses/) to 12 hours. Lastra does not extend or restart a vendor session.
+
+Existing CPU temperature, GPU temperature and GPU load metric widgets keep their settings. Each matching metric shows its provider, while missing values use the normal hardware pipeline. Explicit device-specific sensor IDs remain tied to their device. A source change resets pending threshold comparisons.
+
+The monitoring workspace combines Stats and the watchlist with [service health and the alert inbox](service-health.md#alert-inbox). Use the Docker view for Compose and individual container readings. PresentMon supplies frame rates and frame times when supported. Readings unavailable on this machine remain marked as such.
+
+## Peripheral batteries
+
+Enable **Peripheral batteries** in the same section and open **Apps → Power**. Every two minutes Lastra reads Windows properties for connected device containers, including [battery life](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-devices-batterylife), [charging state](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-devices-chargingstate) and [Bluetooth battery percentages](https://stackoverflow.com/questions/71736070/how-can-i-get-the-bluetooth-device-battery-percentage-using-powershell-on-windows). Accessory, headset and earbud case readings depend on the driver publishing them. Identically named devices can share a row. Lastra does not pair devices or initiate a radio scan. Missing devices fade to a timestamped cached reading for up to 24 hours within the current monitoring session.
+
+To alert on the lowest fresh peripheral charge, include a rule such as the following in the threshold list. The next fresh sample must confirm the low reading. Cached devices are excluded.
+
+```json
+{ "id": "accessories", "name": "Low accessory battery", "metric": "peripheralBattery", "direction": "below", "limit": 20, "holdSeconds": 60 }
+```
 
 ## Hardware thresholds
 

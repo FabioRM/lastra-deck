@@ -1,0 +1,872 @@
+[
+  {
+    "habitat": "terrarium",
+    "rate": "30",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 900,
+    "residents": 68,
+    "samples": 61200,
+    "peakPixels": 42.68394,
+    "roundTrip": 3.1188658059337377e-12,
+    "starts": 375,
+    "landings": 379,
+    "rests": 587,
+    "nearPasses": 24,
+    "peakYaw": 0.14883,
+    "touches": [
+      {
+        "id": "leopardGecko",
+        "time": 8.4,
+        "responses": 13
+      },
+      {
+        "id": "leopardGecko",
+        "time": 21.6,
+        "responses": 15
+      }
+    ],
+    "stances": 4310,
+    "worst": {
+      "id": "fennec",
+      "p95": 0.07252
+    },
+    "witness": {
+      "turn": {
+        "id": "jackrabbit",
+        "time": 8.76667
+      },
+      "takeoff": {
+        "id": "desertLocust",
+        "time": 0.23333
+      },
+      "landing": {
+        "id": "kangarooRat",
+        "time": 0.33333
+      },
+      "pause": {
+        "id": "kangarooRat",
+        "time": 0.36667
+      },
+      "near": {
+        "ids": [
+          "blueBeetle",
+          "wheatear"
+        ],
+        "time": 0.8
+      }
+    }
+  },
+  {
+    "habitat": "terrarium",
+    "rate": "60",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 1800,
+    "residents": 68,
+    "samples": 122400,
+    "peakPixels": 42.68396,
+    "roundTrip": 3.289920080474474e-12,
+    "starts": 383,
+    "landings": 379,
+    "rests": 588,
+    "nearPasses": 24,
+    "peakYaw": 0.14883,
+    "touches": [
+      {
+        "id": "leopardGecko",
+        "time": 8.4,
+        "responses": 13
+      },
+      {
+        "id": "leopardGecko",
+        "time": 21.6,
+        "responses": 15
+      }
+    ],
+    "stances": 4593,
+    "worst": {
+      "id": "desertMillipede",
+      "p95": 0.0735
+    },
+    "witness": {
+      "turn": {
+        "id": "jackrabbit",
+        "time": 8.76667
+      },
+      "takeoff": {
+        "id": "jerboa",
+        "time": 0.03333
+      },
+      "landing": {
+        "id": "kangarooRat",
+        "time": 0.33333
+      },
+      "pause": {
+        "id": "kangarooRat",
+        "time": 0.36667
+      },
+      "near": {
+        "ids": [
+          "blueBeetle",
+          "wheatear"
+        ],
+        "time": 0.8
+      }
+    }
+  },
+  {
+    "habitat": "terrarium",
+    "rate": "irregular",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 913,
+    "residents": 68,
+    "samples": 62084,
+    "peakPixels": 42.68395,
+    "roundTrip": 3.0704040215347645e-12,
+    "starts": 375,
+    "landings": 379,
+    "rests": 586,
+    "nearPasses": 24,
+    "peakYaw": 0.29767,
+    "touches": [
+      {
+        "id": "leopardGecko",
+        "time": 8.43056,
+        "responses": 13
+      },
+      {
+        "id": "leopardGecko",
+        "time": 21.61111,
+        "responses": 15
+      }
+    ],
+    "stances": 4275,
+    "worst": {
+      "id": "fennec",
+      "p95": 0.05292
+    },
+    "witness": {
+      "turn": {
+        "id": "jackrabbit",
+        "time": 8.76944
+      },
+      "takeoff": {
+        "id": "desertLocust",
+        "time": 0.24722
+      },
+      "landing": {
+        "id": "kangarooRat",
+        "time": 0.34444
+      },
+      "pause": {
+        "id": "kangarooRat",
+        "time": 0.39444
+      },
+      "near": {
+        "ids": [
+          "blueBeetle",
+          "wheatear"
+        ],
+        "time": 0.82222
+      }
+    }
+  },
+  {
+    "habitat": "vivarium",
+    "rate": "30",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 900,
+    "residents": 68,
+    "samples": 61154,
+    "peakPixels": 29.6323,
+    "roundTrip": 2.0152288822718807e-12,
+    "starts": 388,
+    "landings": 392,
+    "rests": 481,
+    "nearPasses": 45,
+    "peakYaw": 0.14883,
+    "touches": [
+      {
+        "id": "blueDart",
+        "time": 8.4,
+        "responses": 14
+      },
+      {
+        "id": "blueDart",
+        "time": 21.6,
+        "responses": 15
+      }
+    ],
+    "stances": 3696,
+    "worst": {
+      "id": "leafInsect",
+      "p95": 0.04212
+    },
+    "witness": {
+      "near": {
+        "ids": [
+          "redEye",
+          "milkFrog"
+        ],
+        "time": 0.03333
+      },
+      "turn": {
+        "id": "blueDart",
+        "time": 9.4
+      },
+      "pause": {
+        "id": "emeraldSwift",
+        "time": 0.13333
+      },
+      "landing": {
+        "id": "regalJumping",
+        "time": 0.3
+      },
+      "takeoff": {
+        "id": "goldDart",
+        "time": 0.56667
+      }
+    }
+  },
+  {
+    "habitat": "vivarium",
+    "rate": "60",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 1800,
+    "residents": 68,
+    "samples": 122310,
+    "peakPixels": 29.6323,
+    "roundTrip": 1.9373788147542135e-12,
+    "starts": 394,
+    "landings": 392,
+    "rests": 481,
+    "nearPasses": 45,
+    "peakYaw": 0.14883,
+    "touches": [
+      {
+        "id": "blueDart",
+        "time": 8.4,
+        "responses": 14
+      },
+      {
+        "id": "blueDart",
+        "time": 21.6,
+        "responses": 15
+      }
+    ],
+    "stances": 3710,
+    "worst": {
+      "id": "leafInsect",
+      "p95": 0.04212
+    },
+    "witness": {
+      "near": {
+        "ids": [
+          "redEye",
+          "milkFrog"
+        ],
+        "time": 0.01667
+      },
+      "takeoff": {
+        "id": "blueDart",
+        "time": 0.03333
+      },
+      "turn": {
+        "id": "blueDart",
+        "time": 9.4
+      },
+      "pause": {
+        "id": "emeraldSwift",
+        "time": 0.13333
+      },
+      "landing": {
+        "id": "regalJumping",
+        "time": 0.3
+      }
+    }
+  },
+  {
+    "habitat": "vivarium",
+    "rate": "irregular",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 913,
+    "residents": 68,
+    "samples": 62038,
+    "peakPixels": 29.63208,
+    "roundTrip": 1.9104312244290328e-12,
+    "starts": 388,
+    "landings": 392,
+    "rests": 480,
+    "nearPasses": 44,
+    "peakYaw": 0.29767,
+    "touches": [
+      {
+        "id": "blueDart",
+        "time": 8.43056,
+        "responses": 14
+      },
+      {
+        "id": "blueDart",
+        "time": 21.61111,
+        "responses": 15
+      }
+    ],
+    "stances": 3668,
+    "worst": {
+      "id": "leafInsect",
+      "p95": 0.04339
+    },
+    "witness": {
+      "near": {
+        "ids": [
+          "redEye",
+          "milkFrog"
+        ],
+        "time": 0.03333
+      },
+      "turn": {
+        "id": "blueDart",
+        "time": 9.46667
+      },
+      "pause": {
+        "id": "emeraldSwift",
+        "time": 0.14722
+      },
+      "landing": {
+        "id": "regalJumping",
+        "time": 0.31111
+      },
+      "takeoff": {
+        "id": "goldDart",
+        "time": 0.59167
+      }
+    }
+  },
+  {
+    "habitat": "paludarium",
+    "rate": "30",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 900,
+    "residents": 68,
+    "samples": 61198,
+    "peakPixels": 30.17769,
+    "roundTrip": 1.8764437661194978e-12,
+    "starts": 275,
+    "landings": 272,
+    "rests": 130,
+    "nearPasses": 44,
+    "peakYaw": 0.16,
+    "touches": [
+      {
+        "id": "waterSkink",
+        "time": 8.4,
+        "responses": 16
+      },
+      {
+        "id": "waterSkink",
+        "time": 21.6,
+        "responses": 18
+      }
+    ],
+    "stances": 1022,
+    "worst": {
+      "id": "redClawCrab",
+      "p95": 0.29638
+    },
+    "witness": {
+      "near": {
+        "ids": [
+          "stoneLoach",
+          "rainbowfish"
+        ],
+        "time": 0.03333
+      },
+      "turn": {
+        "id": "reedFrog",
+        "time": 2.03333
+      },
+      "pause": {
+        "id": "paddletail",
+        "time": 0.06667
+      },
+      "landing": {
+        "id": "yellowWagtail",
+        "time": 0.16667
+      },
+      "takeoff": {
+        "id": "yellowWagtail",
+        "time": 0.56667
+      }
+    }
+  },
+  {
+    "habitat": "paludarium",
+    "rate": "60",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 1800,
+    "residents": 68,
+    "samples": 122395,
+    "peakPixels": 30.17769,
+    "roundTrip": 1.8764437661194978e-12,
+    "starts": 276,
+    "landings": 272,
+    "rests": 130,
+    "nearPasses": 44,
+    "peakYaw": 0.16,
+    "touches": [
+      {
+        "id": "waterSkink",
+        "time": 8.4,
+        "responses": 16
+      },
+      {
+        "id": "waterSkink",
+        "time": 21.6,
+        "responses": 18
+      }
+    ],
+    "stances": 1028,
+    "worst": {
+      "id": "redClawCrab",
+      "p95": 0.30156
+    },
+    "witness": {
+      "near": {
+        "ids": [
+          "stoneLoach",
+          "rainbowfish"
+        ],
+        "time": 0.01667
+      },
+      "turn": {
+        "id": "reedFrog",
+        "time": 2.03333
+      },
+      "takeoff": {
+        "id": "yellowWagtail",
+        "time": 0.03333
+      },
+      "pause": {
+        "id": "paddletail",
+        "time": 0.06667
+      },
+      "landing": {
+        "id": "yellowWagtail",
+        "time": 0.16667
+      }
+    }
+  },
+  {
+    "habitat": "paludarium",
+    "rate": "irregular",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 913,
+    "residents": 68,
+    "samples": 62082,
+    "peakPixels": 30.17591,
+    "roundTrip": 1.640760592336688e-12,
+    "starts": 269,
+    "landings": 266,
+    "rests": 129,
+    "nearPasses": 44,
+    "peakYaw": 0.32,
+    "touches": [
+      {
+        "id": "waterSkink",
+        "time": 8.43056,
+        "responses": 16
+      },
+      {
+        "id": "waterSkink",
+        "time": 21.61111,
+        "responses": 18
+      }
+    ],
+    "stances": 1020,
+    "worst": {
+      "id": "redClawCrab",
+      "p95": 0.26195
+    },
+    "witness": {
+      "near": {
+        "ids": [
+          "stoneLoach",
+          "rainbowfish"
+        ],
+        "time": 0.03333
+      },
+      "turn": {
+        "id": "reedFrog",
+        "time": 2.16944
+      },
+      "pause": {
+        "id": "paddletail",
+        "time": 0.09167
+      },
+      "landing": {
+        "id": "yellowWagtail",
+        "time": 0.19722
+      },
+      "takeoff": {
+        "id": "yellowWagtail",
+        "time": 0.59167
+      }
+    }
+  },
+  {
+    "habitat": "alien",
+    "rate": "30",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 900,
+    "residents": 68,
+    "samples": 61200,
+    "peakPixels": 31.55128,
+    "roundTrip": 2.356187360055358e-12,
+    "starts": 343,
+    "landings": 347,
+    "rests": 423,
+    "nearPasses": 23,
+    "peakYaw": 0.11974,
+    "touches": [
+      {
+        "id": "prismStrider",
+        "time": 8.4,
+        "responses": 15
+      },
+      {
+        "id": "prismStrider",
+        "time": 21.6,
+        "responses": 19
+      }
+    ],
+    "stances": 1803,
+    "worst": {
+      "id": "iceStilt",
+      "p95": 0.24249
+    },
+    "witness": {
+      "turn": {
+        "id": "copperBloom",
+        "time": 8.7
+      },
+      "landing": {
+        "id": "pulseHopper",
+        "time": 0.4
+      },
+      "pause": {
+        "id": "pulseHopper",
+        "time": 0.43333
+      },
+      "near": {
+        "ids": [
+          "amethystOrb",
+          "violetKite"
+        ],
+        "time": 0.56667
+      },
+      "takeoff": {
+        "id": "pulseHopper",
+        "time": 0.66667
+      }
+    }
+  },
+  {
+    "habitat": "alien",
+    "rate": "60",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 1800,
+    "residents": 68,
+    "samples": 122400,
+    "peakPixels": 31.5513,
+    "roundTrip": 2.5063848935069764e-12,
+    "starts": 351,
+    "landings": 347,
+    "rests": 423,
+    "nearPasses": 23,
+    "peakYaw": 0.11974,
+    "touches": [
+      {
+        "id": "prismStrider",
+        "time": 8.4,
+        "responses": 15
+      },
+      {
+        "id": "prismStrider",
+        "time": 21.6,
+        "responses": 19
+      }
+    ],
+    "stances": 1805,
+    "worst": {
+      "id": "iceStilt",
+      "p95": 0.24525
+    },
+    "witness": {
+      "takeoff": {
+        "id": "pulseHopper",
+        "time": 0.03333
+      },
+      "turn": {
+        "id": "copperBloom",
+        "time": 8.7
+      },
+      "landing": {
+        "id": "pulseHopper",
+        "time": 0.4
+      },
+      "pause": {
+        "id": "pulseHopper",
+        "time": 0.43333
+      },
+      "near": {
+        "ids": [
+          "amethystOrb",
+          "violetKite"
+        ],
+        "time": 0.55
+      }
+    }
+  },
+  {
+    "habitat": "alien",
+    "rate": "irregular",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 913,
+    "residents": 68,
+    "samples": 62084,
+    "peakPixels": 31.5513,
+    "roundTrip": 2.5821069797640313e-12,
+    "starts": 343,
+    "landings": 347,
+    "rests": 423,
+    "nearPasses": 23,
+    "peakYaw": 0.20314,
+    "touches": [
+      {
+        "id": "prismStrider",
+        "time": 8.43056,
+        "responses": 15
+      },
+      {
+        "id": "prismStrider",
+        "time": 21.61111,
+        "responses": 19
+      }
+    ],
+    "stances": 1803,
+    "worst": {
+      "id": "iceStilt",
+      "p95": 0.2388
+    },
+    "witness": {
+      "turn": {
+        "id": "copperBloom",
+        "time": 8.67778
+      },
+      "landing": {
+        "id": "pulseHopper",
+        "time": 0.42778
+      },
+      "pause": {
+        "id": "pulseHopper",
+        "time": 0.44444
+      },
+      "near": {
+        "ids": [
+          "amethystOrb",
+          "violetKite"
+        ],
+        "time": 0.54167
+      },
+      "takeoff": {
+        "id": "pulseHopper",
+        "time": 0.68333
+      }
+    }
+  },
+  {
+    "habitat": "rainforest",
+    "rate": "30",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 900,
+    "residents": 68,
+    "samples": 61200,
+    "peakPixels": 33.6247,
+    "roundTrip": 1.9565296534616238e-12,
+    "starts": 175,
+    "landings": 176,
+    "rests": 264,
+    "nearPasses": 56,
+    "peakYaw": 0.16667,
+    "touches": [
+      {
+        "id": "pitta",
+        "time": 8.4,
+        "responses": 24
+      },
+      {
+        "id": "pitta",
+        "time": 21.6,
+        "responses": 28
+      }
+    ],
+    "stances": 2185,
+    "worst": {
+      "id": "lowlandTapir",
+      "p95": 0.15401
+    },
+    "witness": {
+      "near": {
+        "ids": [
+          "aracari",
+          "scarletMacaw"
+        ],
+        "time": 0.03333
+      },
+      "turn": {
+        "id": "sunConure",
+        "time": 5.66667
+      },
+      "pause": {
+        "id": "pitta",
+        "time": 0.06667
+      },
+      "landing": {
+        "id": "amazonDart",
+        "time": 0.33333
+      },
+      "takeoff": {
+        "id": "amazonDart",
+        "time": 0.6
+      }
+    }
+  },
+  {
+    "habitat": "rainforest",
+    "rate": "60",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 1800,
+    "residents": 68,
+    "samples": 122400,
+    "peakPixels": 33.6247,
+    "roundTrip": 1.9172528557071433e-12,
+    "starts": 178,
+    "landings": 176,
+    "rests": 264,
+    "nearPasses": 56,
+    "peakYaw": 0.16667,
+    "touches": [
+      {
+        "id": "pitta",
+        "time": 8.4,
+        "responses": 24
+      },
+      {
+        "id": "pitta",
+        "time": 21.6,
+        "responses": 28
+      }
+    ],
+    "stances": 2219,
+    "worst": {
+      "id": "lowlandTapir",
+      "p95": 0.15296
+    },
+    "witness": {
+      "near": {
+        "ids": [
+          "aracari",
+          "scarletMacaw"
+        ],
+        "time": 0.01667
+      },
+      "turn": {
+        "id": "sunConure",
+        "time": 5.66667
+      },
+      "takeoff": {
+        "id": "pitta",
+        "time": 0.03333
+      },
+      "pause": {
+        "id": "pitta",
+        "time": 0.06667
+      },
+      "landing": {
+        "id": "amazonDart",
+        "time": 0.33333
+      }
+    }
+  },
+  {
+    "habitat": "rainforest",
+    "rate": "irregular",
+    "seed": 32356,
+    "seconds": 30,
+    "frames": 913,
+    "residents": 68,
+    "samples": 62084,
+    "peakPixels": 33.62473,
+    "roundTrip": 1.966820574450045e-12,
+    "starts": 175,
+    "landings": 176,
+    "rests": 263,
+    "nearPasses": 56,
+    "peakYaw": 0.29767,
+    "touches": [
+      {
+        "id": "pitta",
+        "time": 8.43056,
+        "responses": 24
+      },
+      {
+        "id": "pitta",
+        "time": 21.61111,
+        "responses": 28
+      }
+    ],
+    "stances": 2169,
+    "worst": {
+      "id": "lowlandTapir",
+      "p95": 0.1529
+    },
+    "witness": {
+      "near": {
+        "ids": [
+          "aracari",
+          "scarletMacaw"
+        ],
+        "time": 0.03333
+      },
+      "turn": {
+        "id": "pitta",
+        "time": 9.46667
+      },
+      "pause": {
+        "id": "pitta",
+        "time": 0.09167
+      },
+      "landing": {
+        "id": "amazonDart",
+        "time": 0.34444
+      },
+      "takeoff": {
+        "id": "amazonDart",
+        "time": 0.625
+      }
+    }
+  }
+]

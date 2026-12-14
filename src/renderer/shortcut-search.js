@@ -34,6 +34,32 @@ window.mountShortcutSearch = function ({api, current, capacity, makeKey, firstSh
       if (valid(view)) { status.textContent = t(error.message); button.disabled = false; }
     }
   }
+  async function diagnose(view, key, button, details) {
+    if (!valid(view)) return;
+    if (!details.hidden) { details.hidden = true; button.setAttribute('aria-expanded','false'); return; }
+    button.disabled = true;
+    try {
+      const info = await api.diagnoseShortcut(view.revision,key.id);
+      if (!valid(view) || !button.isConnected) return;
+      if (!info.target) throw Error(info.message || 'Invalid shortcut.');
+      const lines = [
+        [info.target, info.mode, info.layout, info.language].filter(Boolean).join(' · '),
+        [t(info.expected), info.scope, info.keys].filter(Boolean).join(' · '),
+        [info.local ? t('Local override') : t('Catalog default'), info.catalog, t('App keymap unverified')].filter(Boolean).join(' · '),
+        info.reason && t(info.reason),
+        info.global && t('Global Lastra shortcut'),
+        info.observed && t('Global shortcut observed in CSV'),
+        info.altGr && t('May overlap with AltGr'),
+        info.conflicts.length && t('Possible conflicts') + ' · ' + info.conflicts.map(label => t(label)).join(', '),
+        info.imported && 'CSV · ' + new Date(info.imported).toLocaleString() + ' · ' + info.os,
+      ];
+      details.textContent = lines.filter(Boolean).join('\n');
+      details.hidden = false;
+      button.setAttribute('aria-expanded','true');
+      details.scrollIntoView({block:'nearest'});
+    } catch (error) { if (valid(view)) status.textContent = t(error.message); }
+    finally { button.disabled = false; }
+  }
   function draw() {
     clearResults();
     const view = owner;
@@ -50,7 +76,17 @@ window.mountShortcutSearch = function ({api, current, capacity, makeKey, firstSh
         button.addEventListener('click', () => pin(view,key,button));
         row.append(button);
       }
-      results.append(row);
+      const inspect = document.createElement('button');
+      inspect.type = 'button';
+      inspect.textContent = t('Details');
+      inspect.setAttribute('aria-label', inspect.textContent + ' · ' + t(key.label));
+      inspect.setAttribute('aria-expanded','false');
+      const details = document.createElement('div');
+      details.className = 'shortcut-observation';
+      details.hidden = true;
+      inspect.onclick = () => diagnose(view,key,inspect,details);
+      row.append(inspect);
+      results.append(row,details);
     }
     if (visible.length > limit) {
       const more = document.createElement('button');

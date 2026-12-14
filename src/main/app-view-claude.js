@@ -67,7 +67,7 @@ function sessionInfo(session, records, now) {
   return {
     session, directory, project: projectName(directory), state, updatedAt,
     terminal: event?.terminal ?? freshStatus?.terminal ?? null,
-    context: freshStatus?.context ?? null, cost: freshStatus?.cost ?? null,
+    usage:freshStatus?.usage ?? [], context: freshStatus?.context ?? null, cost: freshStatus?.cost ?? null,
   };
 }
 

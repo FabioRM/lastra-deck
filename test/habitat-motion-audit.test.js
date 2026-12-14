@@ -19,6 +19,15 @@ test('residents of every land habitat keep moving outside their declared rests, 
   }
 });
 
+test('a fiddler crab completes its bank turn instead of pushing into the lane boundary', async () => {
+  const { auditHabitat } = await import('../scripts/fauna-motion-audit.mjs');
+  const { stock } = require('../scripts/habitat-load.cjs').populations().find(row => row.id === 'paludarium');
+  const rows = auditHabitat('paludarium', 48194, true, { stock, seconds: 30, rate: '30' });
+  const crab = rows.find(row => row.id === 'fiddlerCrab');
+  assert.ok(crab.stall < .4, 'bank turn stalled for ' + crab.stall + 's');
+  assert.ok(crab.turn < .25 && crab.step < .2);
+});
+
 // The foot audit follows each walker's planted feet in the world with the shader's own formula. Through
 // turns, and when the steps only carry the animal round a pivot, a planted foot stays near where it was
 // put down: before the turn was undone at the feet, the worst walkers slid 0.6–0.8 of a stride.

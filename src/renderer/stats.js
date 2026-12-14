@@ -37,6 +37,85 @@
   const numberFormat = (maximumFractionDigits = 1) => new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits });
   const sessionButton = document.getElementById('stats-session-open');
   const sessionDialog = document.getElementById('stats-session');
+  const usage = document.getElementById('stats-usage');
+  if (api.statsUsage && usage) {
+    const track = usage.querySelector('[data-usage-track]');
+    const note = usage.querySelector('[data-usage-note]');
+    const rows = usage.querySelector('[data-usage-rows]');
+    const clear = usage.querySelector('[data-usage-clear]');
+    const controls = [...usage.querySelectorAll('input,button')];
+    let period = 1, confirm = false, pending = false, timer;
+    usage.hidden = false;
+    function resetClear() {
+      confirm = false;
+      clearTimeout(timer);
+      text(clear,t('Clear app time'));
+    }
+    function duration(ms) {
+      const seconds = Math.floor(ms / 1000);
+      return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+        .map(n => String(n).padStart(2,'0')).join(':');
+    }
+    async function update(type = 'read', data = {}) {
+      if (pending || !sessionDialog.open || !usage.open) return;
+      pending = true;
+      resetClear();
+      controls.forEach(control => { control.disabled = true; });
+      try {
+        const state = await api.statsUsage({ type, period, ...data });
+        if (!Array.isArray(state?.rows)) throw new Error();
+        track.checked = state.enabled;
+        for (const input of usage.querySelectorAll('[data-remind]')) {
+          input.checked = state.reminders.includes(input.dataset.remind);
+        }
+        for (const button of usage.querySelectorAll('[data-period]')) {
+          button.setAttribute('aria-pressed',String(Number(button.dataset.period) === period));
+        }
+        text(note,state.failed ? t('Check local storage for app time.') : state.rows.length ? '' : t('No app time in this period.'));
+        rows.replaceChildren();
+        for (const game of [false,true]) {
+          const group = state.rows.filter(item => item.game === game);
+          if (!group.length) continue;
+          const total = group.reduce((sum,item) => sum + item.ms,0);
+          rows.append(element('h3','',t(game ? 'Games' : 'Apps') + ' · ' + duration(total)));
+          for (const item of group) {
+            const row = element('div');
+            row.append(element('span','',item.name),element('strong','',duration(item.ms)));
+            rows.append(row);
+          }
+        }
+      } catch {
+        rows.replaceChildren();
+        text(note,t('App time unavailable'));
+      } finally {
+        controls.forEach(control => { control.disabled = false; });
+        pending = false;
+      }
+    }
+    usage.addEventListener('toggle', () => { if (usage.open) void update(); else resetClear(); });
+    sessionDialog.addEventListener('close', () => {
+      usage.open = false;
+      rows.replaceChildren();
+      resetClear();
+    });
+    usage.addEventListener('change', ({target}) => {
+      if (target === track) void update('track',{enabled:track.checked});
+      else if (target.dataset.remind) void update('remind',{key:target.dataset.remind,enabled:target.checked});
+    });
+    usage.addEventListener('click', ({target}) => {
+      if (target.dataset.period) {
+        period = Number(target.dataset.period);
+        void update();
+      } else if (target === clear) {
+        if (confirm) void update('clear');
+        else {
+          confirm = true;
+          text(clear,t('Confirm clearing all days'));
+          timer = setTimeout(resetClear,5000);
+        }
+      }
+    });
+  }
   const energy = document.getElementById('stats-energy');
   const tariff = energy.querySelector('input');
   function showEnergy() {
@@ -63,15 +142,57 @@
     gpuTemp: 'GPU temperature', cpuPower: 'CPU package power', gpuPower: 'GPU measured power', fps: 'Present rate',
     fpsMin: 'Slowest frame rate', fpsLow: '1% low frame rate', frameMs: 'Mean frame time',
     frame95: '95th percentile frame time', frame99: '99th percentile frame time' };
+  let gameSignature, clearGamesUntil = 0;
+  function showGames(games) {
+    const section = document.getElementById('game-recaps');
+    section.hidden = !games;
+    if (!games) return;
+    const clearGames = section.querySelector('[data-game-action=games-clear]');
+    clearGames.hidden = !games.rows.length;
+    section.querySelector('[data-game-action=frames-folder]').hidden = !games.hasCsv;
+    text(clearGames,t(clearGamesUntil > Date.now() ? 'Confirm clear' : 'Clear game history'));
+    const record = section.querySelector('[data-game-record]');
+    record.hidden = !games.running || !games.configured;
+    record.dataset.gameAction = games.recording ? 'frames-stop' : 'frames-start';
+    text(record,t(games.recording ? 'Stop frame CSV' : 'Record frame times'));
+    const status = [games.running || t('No tracked game running')];
+    if (!games.configured) status.push(t('Set up PresentMon to capture frame times.'));
+    if (games.unavailable) status.push(t('No current frame sample'));
+    if (games.error) status.push(t('Could not save game data.'));
+    if (games.recording) status.push(t('Recording') + ' · CSV');
+    text(section.querySelector('[data-game-state]'),status.join(' · '));
+    const signature = JSON.stringify(games.rows);
+    if (signature === gameSignature) return;
+    gameSignature = signature;
+    const cards = games.rows.map((row,index) => {
+      const previous = games.rows.slice(index+1).find(item => item.app === row.app);
+      const card = element('article');
+      const value = (key,unit) => {
+        if (!Number.isFinite(row[key])) return '—';
+        const delta = Number.isFinite(previous?.[key]) ? row[key] - previous[key] : null;
+        return formatter.format(row[key]) + ' ' + unit + (delta === null ? '' :
+          ' (' + (delta > 0 ? '+' : '') + formatter.format(delta) + ')');
+      };
+      card.append(element('strong','',row.app + ' · ' + new Date(row.end).toLocaleString()),
+        element('p','',Math.floor(row.seconds/60) + ' min ' + row.seconds%60 + ' s · ' +
+          t('Average') + ' ' + value('fps','FPS') + ' · ' + t('1% low') + ' ' + value('low','FPS')),
+        element('p','',t('Peak') + ' CPU ' + value('cpu','°C') + ' · GPU ' + value('gpu','°C')));
+      if (previous) card.append(element('small','',t('Changes in brackets compare with the previous session.')));
+      return card;
+    });
+    section.querySelector('[data-game-cards]').replaceChildren(...cards);
+  }
+
   let busy = false, clearing = false, recording;
   function showRecording(data) {
     if (!api.statsRecording || !data || busy) return;
     recording = data;
     sessionButton.hidden = false;
-    sessionButton.dataset.recording = String(data.active);
-    text(sessionButton, data.active ? '● ' + t('Session') : t('Session'));
+    sessionButton.dataset.recording = String(data.active || Boolean(data.games?.recording));
+    text(sessionButton, data.active || data.games?.recording ? '● ' + t('Session') : t('Session'));
     if (!sessionDialog.open) return;
     showEnergy();
+    showGames(data.games);
     text(sessionDialog.querySelector('[data-session-summary]'), data.active || data.count
       ? [t(data.active ? 'Recording' : 'Stopped'), data.seconds + ' s', data.count + ' ' + t('Samples')].join(' · ')
       : t('Record up to one hour. Leaving Stats stops the session.'));
@@ -91,13 +212,20 @@
     if (!recording || document.querySelector('dialog[open]')) return;
     clearing = false;
     text(sessionDialog.querySelector('[data-session-note]'), '');
+    clearGamesUntil = 0;
     sessionDialog.showModal();
     showRecording(recording);
   });
   sessionDialog.querySelector('[data-session-close]').addEventListener('click', () => sessionDialog.close());
   sessionDialog.addEventListener('click', async event => {
-    const action = event.target.dataset.sessionAction;
+    const action = event.target.dataset.sessionAction ?? event.target.dataset.gameAction;
     if (!action || busy) return;
+    if (action === 'games-clear' && clearGamesUntil <= Date.now()) {
+      clearGamesUntil = Date.now()+5000;
+      showRecording(recording);
+      return;
+    }
+    clearGamesUntil = 0;
     if (action === 'clear' && !clearing) { clearing = true; showRecording(recording); return; }
     clearing = false;
     const note = sessionDialog.querySelector('[data-session-note]');

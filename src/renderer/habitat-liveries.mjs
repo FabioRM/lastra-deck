@@ -137,7 +137,7 @@ const LIVERIES = {
     shape:{length:1.2, legs:.75, snout:1.1, tail:1.0, height:.7} },
   emeraldSwift: { base:'#2a9a4a', belly:'#3a7ab8', marks:[['reticulate','#123a1e',0,'body head tail']], parts:'tubercles collar2',
     shape:{girth:1.15, head:1.15, tail:1.0} },
-  pantherChameleon: { base:'#2aa89a', belly:'#e8e8c0', regions:{head:'#3ab0a0'}, marks:[['bars','#d8402a',2,'body'],['lateral','#f2f2e0',1,'body']],
+  pantherChameleon: { base:'#2aa89a', belly:'#e8e8c0', regions:{head:'#3ab0a0'}, marks:[['bars','#d8402a',2,'body tail'],['lateral','#f2f2e0',1,'body']],
     parts:'crest', shape:{casque:.55, crest:.4, girth:1.0} },
   carpetChameleon: { base:'#8ac04a', belly:'#e8e0b8', marks:[['ocelli','#f0f0d8',1,'body'],['lateral','#f2f2e0',0,'body']],
     parts:'noCasque', shape:{girth:.82, height:.85, head:.9, tail:.9} },

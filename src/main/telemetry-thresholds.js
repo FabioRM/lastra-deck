@@ -5,6 +5,7 @@ const { readMonitorConfig, watchMonitorConfig, openMonitorConfig } = require('./
 const { readingClock } = require('../renderer/reading-time');
 
 const METRICS = {
+  peripheralBattery: { name: 'Lowest peripheral charge', unit: '%', max: 100, factor: 1, time: 'hardwareAt', gap: 270_000 },
   cpu: { name: 'CPU load', unit: '%', max: 100, factor: 100, time: 'sampledAt', gap: 3_000 },
   ram: { name: 'RAM usage', unit: '%', max: 100, factor: 100, time: 'sampledAt', gap: 3_000 },
   gpu: { name: 'GPU load', unit: '%', max: 100, factor: 100, time: 'hardwareAt', gap: 6_000 },
@@ -22,7 +23,7 @@ function normalizeRules(config) {
     if (typeof rule?.id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,39}$/.test(rule.id) || ids.has(rule.id)) {
       fail('Choose a unique lowercase rule ID');
     }
-    if (typeof rule.metric !== 'string' || !Object.hasOwn(METRICS, rule.metric)) fail('Choose cpu, ram, gpu, cpuTemp, or gpuTemp');
+    if (typeof rule.metric !== 'string' || !Object.hasOwn(METRICS, rule.metric)) fail('Choose cpu, ram, gpu, cpuTemp, gpuTemp or peripheralBattery');
     if (typeof rule.name !== 'string' || !rule.name.trim() || rule.name.length > 80 || /[\u0000-\u001f\u007f]/.test(rule.name)) {
       fail('Enter a name of 1 to 80 characters');
     }

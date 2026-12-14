@@ -5,7 +5,7 @@ import * as THREE from '../../node_modules/three/build/three.module.js';
 // It tells a declared rest from a stall, and shows where animals pass through scenery and why.
 export const DIAGNOSTIC_COLOURS = {
   walk: '#5ad17a', rest: '#e8c04a', support: '#4aa8e8', pass: '#ff4a3a', escape: '#c45ae8',
-  flee: '#ff9a3a', climb: '#4ae8d0', hidden: '#777777',
+  flee: '#ff9a3a', climb: '#4ae8d0', crouch: '#f4cc52', hidden: '#777777',
 };
 const TRAIL = 24, SAMPLE = .2;
 

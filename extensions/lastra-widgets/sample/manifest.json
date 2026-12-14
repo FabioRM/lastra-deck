@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "id": "example.desk",
+  "name": "Desk companion",
+  "version": "1.0.0",
+  "capabilities": [
+    "clock",
+    "telemetry",
+    "media"
+  ],
+  "settings": [
+    {
+      "id": "format",
+      "label": "Clock",
+      "choices": [
+        "12",
+        "24"
+      ],
+      "default": "24"
+    },
+    {
+      "id": "reading",
+      "label": "Reading",
+      "choices": [
+        "cpu",
+        "gpu",
+        "ram"
+      ],
+      "default": "cpu"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "time",
+      "type": "world-clock",
+      "feedback": "clock",
+      "settings": {
+        "format": {
+          "setting": "format"
+        }
+      }
+    },
+    {
+      "id": "load",
+      "type": "system-metric",
+      "feedback": "telemetry",
+      "settings": {
+        "metric": {
+          "setting": "reading"
+        },
+        "shape": "graph"
+      }
+    },
+    {
+      "id": "player",
+      "type": "now-playing",
+      "feedback": "media",
+      "settings": {}
+    }
+  ],
+  "actions": [
+    {
+      "id": "toggle",
+      "label": "Play / pause",
+      "media": "playpause"
+    }
+  ]
+}

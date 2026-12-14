@@ -16,6 +16,10 @@ Open **Apps → Service health** and select **Edit checks**. Lastra opens `servi
 
 HTTP uses `HEAD` and reports the status of the configured endpoint. Without `expectedStatus`, responses below 400 succeed. TCP tests whether the configured port accepts a connection. DNS supports `A` and `AAAA` using the system DNS configuration. Ping uses the Windows ICMP echo API through PowerShell.
 
+While this view is open, the toolbar shows combined receive and send rates across active Windows network adapters, excluding loopback. The first reading establishes a baseline. Virtual adapters can count the same traffic twice. The rates cover the PC as a whole. Each destination has its own latency and loss measurements.
+
+For a ping destination, the latest latency measures the ICMP round trip. Packet loss counts missing replies over the last 120 checks that returned a ping result. Local worker failures are excluded from that fraction but still count toward service availability. Hosts that filter ICMP can appear unreachable.
+
 Each check can set `intervalSeconds` from 10 to 3,600 (default 30), `timeoutMs` from 250 to 8,000 (default 3,000), and `failureThreshold` from 2 to 10 (default 2). A failure below the threshold shows **Retrying**. A successful check clears the failure streak and shows **Available**. Each card shows its last result and the success rate across up to 120 checks during the current Lastra run.
 
 Lastra runs configured checks while the app is open, including when you leave the Service health view. An empty configuration runs no checks. Up to three probes can run at once. Closing Lastra cancels pending checks. Use endpoints you administer or are authorised to monitor.

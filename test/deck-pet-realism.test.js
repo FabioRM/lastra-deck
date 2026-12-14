@@ -322,7 +322,44 @@ test('each pet has features and markings of its own', async () => {
   assert.match(surfaces, /float tabby/);
   assert.match(surfaces, /float speck/);
   assert.match(surfaces, /float rivet/);
-  assert.match(scenery, /petFrames\.push\(\{ material: surface, frame: parent \}\)/, 'markings follow the part they belong to');
+});
+
+test('the coat has a common rest space across joints, even when the first rendered pose is moving', async () => {
+  const THREE = await import('three');
+  const { sculpt } = await import('../src/renderer/deck-pet-scene.mjs');
+  const { petSurfaces } = await import('../src/renderer/deck-pet-surfaces.mjs');
+  for (const species of ['cat', 'rabbit', 'panda', 'fox', 'axolotl', 'penguin', 'robodog', 'drone', 'rover']) {
+    const scene = new THREE.Scene();
+    const model = sculpt(scene);
+    // The drone's glow is an unlit canvas sprite, outside the body material.
+    model.radial = () => model.track(new THREE.MeshBasicMaterial());
+    try {
+      const pet = model.companion(species);
+      const surfaces = petSurfaces(scene);
+      const point = new THREE.Vector3(.13, .72, .11);
+      const world = point.clone().applyMatrix4(pet.root.matrixWorld);
+      const probes = [];
+      for (const { material, frame } of model.petFrames) {
+        if (material.userData.habitatFinish === 'eye') continue;
+        const shader = { uniforms: {}, fragmentShader: '#include <common>', vertexShader: '#include <common>' };
+        material.onBeforeCompile(shader, {});
+        probes.push({ matrix: shader.uniforms.petFrame.value, frame, local: frame.worldToLocal(world.clone()) });
+      }
+      assert.ok(new Set(probes.map(p => p.frame)).size >= 2, species);
+      for (const turn of [.6, -.2, 0]) {
+        pet.root.position.x += .3;
+        pet.root.rotation.y = turn;
+        pet.head.rotation.z = turn * .5;
+        if (pet.feet?.[0]?.rig) pet.feet[0].rig.rotation.x = -turn;
+        pet.root.updateMatrixWorld(true);
+        surfaces.setPet(model.petFrames, 1);
+        for (const { frame, matrix, local } of probes) {
+          const rest = local.clone().applyMatrix4(frame.matrixWorld).applyMatrix4(matrix);
+          assert.ok(point.distanceTo(rest) < 1e-6, species + ' markings moved with respect to the joint');
+        }
+      }
+    } finally { model.dispose(); }
+  }
 });
 
 test('pets use the scenery and their own habits: claws on wood, a belly slide, a swim, a charger, a shake and a thump', async () => {

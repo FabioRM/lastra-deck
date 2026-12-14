@@ -55,6 +55,24 @@ Grant **Windows audio readings and Request Windows speaker or microphone mute ch
 
 Lastra confirms the mute state on the exact current speaker or selected capture endpoint. An active push-to-talk lease or microphone group change blocks a microphone request. Endpoint levels, other microphones and playback routing stay independent. Use the returned request ID with `status` or `cancel` in `audio_mute`.
 
+## Pin a Windows mixer fader
+
+Grant **Windows audio readings** and **Request persistent Windows mixer pins** together. Use `audio_read` with `section` set to `mixer`. Supply the app alias as `target`, its current pin as `before`, a boolean `pinned`, `command` set to `request` and an `idempotencyKey` to `audio_pin`. Each change requires local approval. A live, pinnable app is required for a new pin. Existing offline pins can be removed. Use the request ID for status or cancellation.
+
+## Control an active meeting
+
+Open the Teams, Zoom or Meet controls on Lastra and keep the matching meeting window in the foreground. Grant **Read current deck meeting control state** for `meeting_context`. The available result contains an app identifier, current mute and camera state when known, available controls and client-specific aliases. It excludes window titles, join links, calendar entries and participant names.
+
+The separate **Request meeting mute or camera off** grant enables `meeting_action`. Pass `command` set to `request`, the current `target` and `before` aliases, a `control` from the returned list and a new `idempotencyKey`. Approval on the deck precedes a fresh check of the window and visible controls. The tool can mute meeting audio or stop the camera. Joining, leaving, unmuting and starting the camera remain local. Windows endpoint mute and meeting mute are separate.
+
+## Temporary push-to-talk
+
+Grant **Windows audio readings** and **Request temporary Windows push-to-talk** together. The `audio_talk` tool works with a muted capture endpoint. It never returns audio. Only use it with a client that can track a physical hold and send heartbeats.
+
+1. On press, request the input alias from `audio_read` with `command` set to `request`, `target` and a unique `idempotencyKey`. Retain the returned `request` ID.
+2. While held, send `renew` with that ID every 300 ms. Local **Approve once** is required for each hold. The microphone opens only on the next renewal within one second of approval. A status query does not renew access.
+3. On release or cancellation, immediately send `release` with the ID. Loss of connection, a locked deck or an expired grant also ends the hold. The microphone guard requests mute after a second without renewal and enforces a 30-second ceiling. Check `status` for the mute result. If unconfirmed, check the device directly.
+
 ## Request a playback device switch
 
 Grant **Windows audio readings and Request Windows playback routing** to enable `audio_route`. Read `audio_read` with `section:"playback"`. Pass `command:"request"`, the current `defaultOutput` alias as `before`, an active playback alias as `target`, and an `idempotencyKey`.

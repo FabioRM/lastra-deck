@@ -14,7 +14,7 @@ const UPDATE_CONFIG = 'app-update.yml';
 /**
  * @typedef {'disabled' | 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'up-to-date' | 'error'} UpdateState
  * @typedef {{ state: UpdateState, reason?: string, version?: string, percent?: number,
- *   message?: string, checkedAt?: number, deferred?: boolean, downloadFailed?: boolean }} UpdateStatus
+ *   message?: string, checkedAt?: number, deferred?: boolean, downloadFailed?: boolean, failure?: string }} UpdateStatus
  * @typedef {{ label: string, enabled: boolean, click?: () => void }} UpdateMenuItem
  */
 
@@ -29,6 +29,16 @@ function messageOf(error) {
   const text = error instanceof Error ? error.message : String(error ?? 'Unknown error');
   // electron-updater errors can include long HTTP bodies; keep the first line for the tray and log.
   return text.split(/\r?\n/, 1)[0].slice(0, 200);
+}
+
+/** Only expose fixed guidance to the renderer. Provider errors can contain private URLs. */
+function updateFailure(error, stage) {
+  const text = messageOf(error);
+  if (/ENOSPC|not enough (?:disk )?space/i.test(text)) return 'disk';
+  if (/EPERM|EACCES|access denied/i.test(text)) return 'access';
+  if (/sha512|signature|checksum|certificate/i.test(text)) return 'verification';
+  if (/ENOTFOUND|ETIMEDOUT|ECONN|ERR_NETWORK|ERR_INTERNET|EAI_AGAIN/i.test(text)) return 'network';
+  return stage;
 }
 
 /** The installer writes app-update.yml next to app.asar / app; an unpacked `dist:dir` build has none. */
@@ -79,6 +89,7 @@ function createUpdater({
   let updater = null;
   /** @type {Promise<UpdateStatus> | null} */
   let pending = null;
+  let installing = false;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let startupTimer = null;
   /** @type {ReturnType<typeof setInterval> | null} */
@@ -122,7 +133,11 @@ function createUpdater({
     });
     instance.on('error', (/** @type {unknown} */ error) => {
       // The request promises handle check and download errors. Installation can emit independently.
-      if (status.state === 'downloaded') log('[updater] install failed:', messageOf(error));
+      if (status.state === 'downloaded' && installing) {
+        installing = false;
+        log('[updater] install failed:', messageOf(error));
+        set({ ...status, failure:updateFailure(error,'install') });
+      }
     });
     updater = instance;
     return instance;
@@ -149,7 +164,8 @@ function createUpdater({
         }
       } catch (error) {
         log('[updater] check failed:', messageOf(error));
-        set(previous.state === 'available' ? previous : { state: 'error', message: messageOf(error), checkedAt: now() });
+        const failure = updateFailure(error,'check');
+        set(previous.state === 'available' ? {...previous,failure} : { state: 'error', message: messageOf(error), checkedAt: now(), failure });
       }
       return { ...status };
     }).finally(() => { pending = null; });
@@ -165,7 +181,7 @@ function createUpdater({
     void Promise.resolve().then(() => updater.downloadUpdate()).catch((error) => {
       if (status.state !== 'downloading') return;
       log('[updater] download failed:', messageOf(error));
-      set({ state: 'available', version, deferred: false, downloadFailed: true });
+      set({ state: 'available', version, deferred: false, downloadFailed: true, failure:updateFailure(error,'download') });
     });
     return true;
   }
@@ -210,8 +226,14 @@ function createUpdater({
     if (status.state !== 'downloaded' || !updater) return false;
     log('[updater] restarting to install', status.version ?? 'the downloaded update');
     stop();
-    updater.quitAndInstall(true, true);
-    return true;
+    installing = true;
+    try { updater.quitAndInstall(true, true); return installing; }
+    catch (error) {
+      installing = false;
+      log('[updater] install failed:',messageOf(error));
+      set({...status,failure:updateFailure(error,'install')});
+      return false;
+    }
   }
 
   /**

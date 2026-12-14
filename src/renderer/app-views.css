@@ -136,5 +136,16 @@
 .portrait #app-views-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .portrait #app-views-panel .app-view-card { min-height: 105px; }
 .portrait #app-view-detail { gap: 18px; }
+
+.desktop-tools, .desktop-cards { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.desktop-actions, .app-view-capability.desktop-card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.desktop-card > div { flex: 1 1 300px; min-width: 0; overflow-wrap: anywhere; }
+.desktop-pin { display: flex; gap: 2px; }
+.desktop-actions input { max-width: 230px; }
+.desktop-actions input[name=extension] { max-width: 160px; }
+.desktop-actions select { min-height: 52px; border-radius: 12px; padding: 5px 12px;
+  color: var(--text); background: var(--surface); font: inherit; border: 1px solid var(--control-border); }
+.desktop-keyboard { padding: 6px; }
+.desktop-actions:empty, .desktop-cards:empty { display: none; }
 .workspace-capture:not([hidden]), .workspace-capture > div:not([hidden]) { display: grid; gap: 8px; }
 .workspace-capture label { display: flex; align-items: center; gap: 8px; min-height: 36px; }

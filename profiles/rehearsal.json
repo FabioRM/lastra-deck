@@ -1,0 +1,128 @@
+{
+  "version": 2,
+  "name": "Studio rehearsal",
+  "grid": {
+    "cols": 6,
+    "rows": 2
+  },
+  "controlBindings": [
+    {
+      "id": "wide",
+      "label": "Wide shot",
+      "action": {
+        "type": "obs-scene",
+        "scene": "Wide shot",
+        "bus": "preview"
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "studio",
+      "name": "Rehearsal",
+      "keys": [
+        {
+          "id": "rounds",
+          "label": "Cue rounds",
+          "icon": "timer",
+          "action": {
+            "type": "choose",
+            "id": "pace",
+            "prompt": "Choose a rehearsal",
+            "timeoutMs": 15000,
+            "choices": [
+              {
+                "id": "quick",
+                "label": "Two sound checks",
+                "action": {
+                  "type": "repeat",
+                  "count": 2,
+                  "timeoutMs": 10000,
+                  "steps": [
+                    {
+                      "type": "timer",
+                      "command": "restart",
+                      "id": "take",
+                      "label": "Take",
+                      "durationMs": 1000
+                    },
+                    {
+                      "type": "delay",
+                      "ms": 1250
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "slow",
+                "label": "Three introductions",
+                "action": {
+                  "type": "repeat",
+                  "count": 3,
+                  "timeoutMs": 28000,
+                  "steps": [
+                    {
+                      "type": "timer",
+                      "command": "restart",
+                      "id": "take",
+                      "label": "Take",
+                      "durationMs": 7000
+                    },
+                    {
+                      "type": "delay",
+                      "ms": 7500
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "take",
+          "label": "Take",
+          "action": {
+            "type": "timer",
+            "command": "restart",
+            "id": "take",
+            "label": "Take",
+            "durationMs": 7000
+          }
+        },
+        {
+          "id": "preview",
+          "label": "Wide preview",
+          "icon": "camera",
+          "controlId": "wide"
+        }
+      ],
+      "widgets": [
+        {
+          "id": "speaker-level",
+          "type": "audio-fader",
+          "layout": {
+            "column": 3,
+            "row": 0,
+            "cols": 3,
+            "rows": 2
+          },
+          "settings": {
+            "device": "output",
+            "orientation": "horizontal",
+            "defaultLevel": 45
+          }
+        }
+      ]
+    }
+  ],
+  "bar": {
+    "keys": [
+      {
+        "id": "studio-preview",
+        "label": "Preview",
+        "controlId": "wide",
+        "icon": "video"
+      }
+    ]
+  }
+}

@@ -135,10 +135,11 @@ class ProjectPalette {
     } catch { return null; }
   }
 
-  async change(command) {
+  async change(command, authorized=()=>true) {
     if (this.platform !== 'win32') throw new Error('The Projects palette needs Windows.');
     const guard = this.currentGuard();
     const check = () => {
+      if (!authorized()) throw new Error('Project access expired.');
       const reason = guard();
       if (reason) throw new Error(reason);
     };

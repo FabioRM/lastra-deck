@@ -31,6 +31,7 @@
   const playIcon = play.querySelector('.dashboard-icon-play');
   const pauseIcon = play.querySelector('.dashboard-icon-pause');
   const feedback = byId('media-feedback');
+  const wave = window.LastraPlayerWave?.mount(byId('wave'),byId('wave-chart'),api,t);
   const media = window.LastraWidgetProviders.media;
   const { position, time, source: sourceName } = window.LastraMediaHelpers;
   const { lastReading } = window.LastraReadingTime;
@@ -72,6 +73,7 @@
   function showMedia(state) {
     if (state.sessionId !== snapshot.sessionId || state.trackId !== snapshot.trackId) showText(feedback, '');
     snapshot = state;
+    wave?.(state);
     const ready = state.status === 'ready';
     const hasTrack = ready || state.status === 'stale';
     const hasArtwork = hasTrack && typeof state.artwork === 'string' && state.artwork.length <= 2_000_000 && artwork.test(state.artwork);
@@ -187,6 +189,7 @@
   }
 
   function stopMedia() {
+    wave?.(null);
     unsubscribe?.();
     unsubscribe = undefined;
     seekGesture = undefined;

@@ -25,7 +25,7 @@
       const actions = element('div', 'web-embed-actions');
       actions.append(button('Open embed', { id: entry.id, action: 'embed' }), button('Open in browser', { id: entry.id, action: 'external' }));
       node.append(element('h4', '', entry.name),
-        element('p', 'app-view-secondary', entry.kind === 'spotify' ? 'Spotify Embed' : 'Webpage'), actions);
+        element('p', 'app-view-secondary', entry.kind === 'youtube' ? 'YouTube · '+entry.id : entry.kind === 'spotify' ? 'Spotify Embed' : 'Webpage'), actions);
       return node;
     }
 
@@ -35,7 +35,7 @@
       signature = next;
       const entries = state.embeds ?? [];
       notice.textContent = state.error ?? (state.status === 'loading' ? 'Reading web embeds…'
-        : entries.length ? '' : 'Add an HTTPS page or a Spotify link to open it from the deck.');
+        : entries.length ? '' : 'Add an HTTPS page or a Spotify or YouTube link.');
       list.replaceChildren(...entries.map(card));
     }
 

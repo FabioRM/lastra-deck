@@ -9,6 +9,25 @@ const { translate } = require('../src/shared/i18n');
 const { findActions } = require('../src/editor/action-palette');
 const { tempDir } = require('./helpers/temp-dir');
 
+test('Italian covers literal interface strings and integration controls, including diagnostics', () => {
+  const messages = require('../src/shared/i18n-it');
+  const missing = new Set();
+  for (const group of ['main','renderer','editor','shared']) {
+    const directory = path.resolve(__dirname,'../src',group);
+    for (const file of fs.readdirSync(directory,{recursive:true})) {
+      if (!file.endsWith('.js') || file==='i18n-it.js') continue;
+      const source = fs.readFileSync(path.join(directory,file),'utf8');
+      for (const match of source.matchAll(/\b(?:t|translated|permission|control)\(\s*'([^'\n]{2,})'|\bhint:\s*'([^'\n]{3,})'/g)) {
+        const label = match[1] || match[2];
+        if (!Object.hasOwn(messages,label)) missing.add(label);
+      }
+    }
+  }
+  assert.deepEqual([...missing],[]);
+  const {summarizeTouch} = require('../src/main/touch-diagnostics');
+  assert.equal(summarizeTouch([],[],null,key=>translate('it',key)).message,'Nessuno schermo tattile rilevato');
+});
+
 test('system language follows the first supported Windows preference and defaults to English', () => {
   assert.equal(systemLanguage(['fr-FR', 'it-CH', 'en-GB']), 'it');
   assert.equal(systemLanguage(['en-US', 'it-IT']), 'en');

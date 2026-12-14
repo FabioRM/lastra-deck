@@ -207,22 +207,23 @@ class StatsMonitor {
     const gpuLoad = selectReadings(gpuEntries, 'gpu', /^GPU Core$/i, '%')
       ?? selectReadings(gpuEntries, 'gpu', /^GPU D3D 3D$/i, '%');
     const gpuTemp = selectReadings(entries, 'gpu', /^(GPU Core|GPU Temperature)$/i, '°C');
-    const ipfCpuTemp = sample.metricSources?.cpuTemp?.source === 'ipf' ? sample.metricSources.cpuTemp : null;
-    const cpuTempSource = ipfCpuTemp ? IPF_SOURCE : source;
-    const cpuTempAt = ipfCpuTemp ? ipfCpuTemp.at : sample.hardwareAt;
-    const cpuTempAge = ipfCpuTemp?.staleMs ?? age;
+    const metric = key => sample.metricSources?.[key];
+    const origin = key => ({ipf:IPF_SOURCE,hwinfo:'HWiNFO',aida64:'AIDA64'})[metric(key)?.source] ?? source;
+    const stamp = key => metric(key)?.at ?? sample.hardwareAt;
+    const stale = key => metric(key)?.staleMs ?? age;
+    const cpuTempSource = origin('cpuTemp'),cpuTempAt=stamp('cpuTemp'),cpuTempAge=stale('cpuTemp');
     const overview = {
       cpu: reading('cpu', 'cpu', 'CPU load', '%', Number.isFinite(sample.cpu) ? sample.cpu * 100 : null,
         SYSTEM, sample.sampledAt, 3 * SECOND),
       gpu: reading('gpu', 'gpu', 'GPU load', '%', sample.gpu == null ? null : sample.gpu * 100,
-        source, sample.hardwareAt, age, gpuLoad?.device),
+        origin('gpu'), stamp('gpu'), stale('gpu'), metric('gpu')?undefined:gpuLoad?.device),
       memory: reading('memory', 'ram', 'RAM use', '%', Number.isFinite(sample.ram) ? sample.ram * 100 : null,
         SYSTEM, sample.sampledAt, 3 * SECOND),
       display: reading('display', 'refresh', 'Display refresh rate', 'Hz', null, SYSTEM, now, 3 * SECOND),
       frames: reading('frames', 'fps', 'Present rate', 'FPS', frames?.fps, 'PresentMon', frameAt, frameAge, target?.name),
       storage: reading('storage', 'volume-info', 'Volume capacity', 'GiB', null, SYSTEM, windowsAt, windowsAge),
       cooling: reading('cooling', 'cpuTemp', 'CPU temperature', '°C', sample.cpuTemp,
-        cpuTempSource, cpuTempAt, cpuTempAge, cpuTemp?.device),
+        cpuTempSource, cpuTempAt, cpuTempAge, metric('cpuTemp') && metric('cpuTemp').source!=='ipf'?undefined:cpuTemp?.device),
     };
     const items = [
       overview.cpu, overview.memory, overview.frames,
@@ -235,9 +236,9 @@ class StatsMonitor {
       reading('frames', 'fpsLow', '1% low frame rate', 'FPS', frames?.lowFps, 'PresentMon', frameAt, frameAge, target?.name),
       reading('frames', 'fpsMin', 'Slowest frame rate', 'FPS', frames?.minFps, 'PresentMon', frameAt, frameAge, target?.name),
     ];
-    if (!gpuLoad) items.push(overview.gpu);
-    if (!cpuTemp) items.push(reading('cpu', 'cpuTemp', 'CPU temperature', '°C', sample.cpuTemp, cpuTempSource, cpuTempAt, cpuTempAge));
-    if (!gpuTemp) items.push(reading('gpu', 'gpuTemp', 'GPU temperature', '°C', sample.gpuTemp, source, sample.hardwareAt, age));
+    if (!gpuLoad || metric('gpu')) items.push(overview.gpu);
+    if (!cpuTemp || ['hwinfo','aida64'].includes(metric('cpuTemp')?.source)) items.push(reading('cpu', 'cpuTemp', 'CPU temperature', '°C', sample.cpuTemp, cpuTempSource, cpuTempAt, cpuTempAge));
+    if (!gpuTemp || metric('gpuTemp')) items.push(reading('gpu', 'gpuTemp', 'GPU temperature', '°C', sample.gpuTemp, origin('gpuTemp'), stamp('gpuTemp'), stale('gpuTemp')));
     const speeds = windows?.memorySpeeds?.filter((speed) => Number.isFinite(speed) && speed > 0);
     for (const speed of speeds?.length ? speeds : [null]) {
       items.push(reading('memory', 'memorySpeed:' + speed, 'Configured memory speed', 'MT/s', speed, SYSTEM, windowsAt, windowsAge));

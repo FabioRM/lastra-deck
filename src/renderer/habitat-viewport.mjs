@@ -10,7 +10,7 @@ export function habitatViewport(canvas, renderer, camera, bloom, quality, onResi
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return false;
     const pixelWidth = Math.max(1, Math.round(canvas.getBoundingClientRect().width * window.devicePixelRatio));
-    const budget = powerSaver ? 600_000 : PIXEL_BUDGET[quality];
+    const budget = powerSaver ? 460_800 : PIXEL_BUDGET[quality];
     if (w !== lastWidth || h !== lastHeight || pixelWidth !== lastPixelWidth || budget !== lastBudget) {
       lastBudget = budget;
       lastWidth = w;
@@ -19,7 +19,7 @@ export function habitatViewport(canvas, renderer, camera, bloom, quality, onResi
       const resolution = Math.min(pixelWidth / w, 1.6, Math.sqrt(budget / (w*h)));
       const renderWidth = Math.max(1, Math.round(w*resolution)), renderHeight = Math.max(1, Math.round(h*resolution));
       renderer.setSize(renderWidth, renderHeight, false);
-      bloom.resize(renderWidth, renderHeight);
+      bloom.resize(renderWidth, renderHeight, powerSaver);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       onResize?.(renderWidth, renderHeight);

@@ -8,7 +8,7 @@ export async function loadHabitatTextures(resources, environment, quality) {
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = texture.wrapT = wrap;
     texture.flipY = flipY;
-    texture.anisotropy = quality === 'eco' ? 2 : quality === 'high' ? 8 : 4;
+    texture.userData.habitatAnisotropy = quality === 'eco' ? 2 : quality === 'high' ? 8 : 4;
     return resources.keep(texture);
   }
   const detail = (name) => load(`./habitat-textures/${name}.webp`, THREE.MirroredRepeatWrapping);

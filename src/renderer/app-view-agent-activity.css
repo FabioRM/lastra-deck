@@ -1,3 +1,5 @@
+.agent-session-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.agent-activity-card button { overflow-wrap: anywhere; }
 .agent-activity-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

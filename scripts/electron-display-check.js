@@ -55,6 +55,10 @@ app.whenReady().then(() => {
     await until(() => evaluate(preview + '.hidden'), 'Local preview still visible with the panel attached');
     assert.equal(await evaluate(gamma + '.valueAsNumber'), draftGamma);
     assert.equal(await evaluate("document.getElementById('aquarium-discard').hidden"), false);
+    await until(() => {
+      const contents = findWindow('renderer')?.webContents;
+      return contents && !contents.isLoading() && contents.executeJavaScript('Boolean(window.LastraWidgets && document.readyState === "complete")');
+    }, 'The deck did not finish loading after the simulated connection');
     attached = false;
     screen.emit('display-removed', {}, panel);
     await until(() => !findWindow('renderer') && !polling, 'Unplugging did not release deck and sensors');

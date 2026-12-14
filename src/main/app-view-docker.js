@@ -197,7 +197,7 @@ class DockerProvider {
     return { id, state, restartCount, health, ports, metrics };
   }
 
-  async change({ action, contextKey, id, confirmed, enabled, host, port }) {
+  async change({ action, contextKey, id, confirmed, enabled, host, port }, authorized = () => true) {
     const lifecycle = LIFECYCLE.has(action);
     if (!['detail', 'logs', 'open-port', 'allow-controls'].includes(action) && !lifecycle) {
       throw new Error('Unknown Docker command');
@@ -243,7 +243,7 @@ class DockerProvider {
     this.mutating = true;
     try {
       const current = await this.context({ fresh: true });
-      if (current.status !== 'local' || current.key !== contextKey || this.enabledContext !== contextKey) {
+      if (!authorized() || current.status !== 'local' || current.key !== contextKey || this.enabledContext !== contextKey) {
         throw new Error('Docker context or controls changed. Confirm the action again.');
       }
       try {

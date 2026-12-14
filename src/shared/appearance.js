@@ -56,6 +56,7 @@
     showClockSeconds: false,
     powerSaver: false,
     gamePowerSaver: false,
+    cursorReturn: false,
     gamePowerApps: '',
     theme: 'system',
     accent: '',

@@ -32,7 +32,7 @@ module.exports = [
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
-    files: ['src/renderer/**/*.js', 'src/editor/**/*.js', 'src/restore/**/*.js', 'src/agent-review/**/*.js', 'src/agent-preview/**/*.js',
+    files: ['src/renderer/**/*.js', 'src/editor/**/*.js', 'src/companion/**/*.js', 'src/restore/**/*.js', 'src/agent-review/**/*.js', 'src/agent-preview/**/*.js',
       'src/sound/**/*.js'],
     languageOptions: browserScript,
   },
@@ -46,7 +46,7 @@ module.exports = [
   },
   {
     // Node scripts written as ES modules.
-    files: ['scripts/fauna-motion-audit.mjs', 'scripts/habitat-motion-matrix.mjs', 'scripts/scenery-anchoring-audit.mjs', 'scripts/foot-contact-audit.mjs'],
+    files: ['scripts/fauna-motion-audit.mjs', 'scripts/habitat-motion-matrix.mjs', 'scripts/scenery-anchoring-audit.mjs', 'scripts/foot-contact-audit.mjs', 'scripts/habitat-camera-study.mjs'],
     languageOptions: { sourceType: 'module', globals: globals.node },
   },
   {

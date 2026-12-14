@@ -195,6 +195,16 @@ class DashboardAgenda {
     } finally { this.picking = false; }
   }
 
+  async forMeeting(app) {
+    if (!this.source) return null;
+    const sample=await this.sample();
+    const next=sample.schedule.next;
+    if (!next?.joinUrl || this.now()>=next.lastAt) return null;
+    const host=new URL(next.joinUrl).hostname;
+    const provider=host==='meet.google.com'?'meet':host==='zoom.us' || host.endsWith('.zoom.us')?'zoom':'teams';
+    return app===provider?{join:this.token(sample),startAt:next.startAt}:null;
+  }
+
   async join(token, guard) {
     const revision = this.revision;
     let sample;

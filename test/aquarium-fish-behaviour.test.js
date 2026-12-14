@@ -41,6 +41,19 @@ function run(motion, fish, seconds, day, each) {
   }
 }
 
+test('a pass aimed into the front glass is abandoned without waiting for its timeout', async () => {
+  const { motion, fish: [fish] } = await tank([['regal', 1]]);
+  motion.draw(1 / 30, 1);
+  fish.mesh.position.set(0, 3, 8);
+  fish.heading.set(0, 0, 1);
+  fish.mesh.rotation.set(0, -Math.PI / 2, 0, 'YXZ');
+  fish.passCourse.set(.01, 0, 1).normalize();
+  fish.passUntil = 5;
+  motion.draw(1 / 30, 1);
+  assert.ok(fish.mesh.position.z <= 8);
+  assert.ok(fish.passUntil < 5, 'a movement clipped to the drift of the water needs a different route');
+});
+
 // The mean distance of a school's visible followers from their leader.
 function spread(leader) {
   const members = leader.followers.filter((f) => f.mesh.visible);

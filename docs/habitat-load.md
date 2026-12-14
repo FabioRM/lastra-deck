@@ -1,5 +1,28 @@
 # Habitat load checks
 
+## Graphics options after 2.10.0
+
+In Settings → Habitats → Movement and detail, **Antialiasing** enables multisampling on the scene target when both the colour and depth formats support it. High detail uses up to four samples. The other presets use the lowest supported count from two to four. It starts off. **Anisotropic filtering** starts on, respects the GPU limit and can be changed independently while images are loading. These choices apply to all six environments and stay in place when recalling saved scenery. Deck pet has its own antialiasing switch, on by default.
+
+Power saver temporarily disables both effects, limits the main frame to 460,800 pixels (1280 × 360 on the panel), downsamples the glow buffers and caps pool reflections at 384 pixels wide with at least 180 ms between routine captures. Motion remains capped at 20 fps. Manual saving also reduces widget redraws and media polling. On Windows with foreground notifications, the backup check runs once per second while saving. The foreground event and audio controls stay live.
+
+A local paludarium run with 68 residents at High on the XENEON EDGE and RTX 5080 held 60 fps normally and 20 fps while saving. Before these changes the saving run measured 2.91 ms GPU p95 and 228 CPU ms/s. Two subsequent saving runs measured 2.51 and 2.75 ms GPU p95, and 315 and 437 CPU ms/s. Shader tests were running during the first repeat. Simulation time was 92, 89 and 92 ms/s respectively. These short runs show fewer pixels and lower sampled GPU times. They do not establish lower CPU use versus the previous saver. This harness drives its own animation loop, so it does not measure changes to the deck's foreground checks, hidden views or widget scheduling.
+
+A follow-up alternated the public 2.10.0 renderer and the working renderer in one Electron session with power saving enabled. The runs used the same stock, seed and camera on the physical panel. All six held 20 fps. The table shows CPU milliseconds per second and the 95th percentile of sampled GPU milliseconds per frame.
+
+| Renderer | Total CPU | Renderer CPU | GPU process CPU | GPU p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 2.10.0 | 268 | 185 | 80 | 3.95 |
+| Working | 327 | 179 | 146 | 3.11 |
+| Working | 257 | 174 | 79 | 2.59 |
+| 2.10.0 | 264 | 181 | 79 | 2.90 |
+| 2.10.0 | 277 | 191 | 82 | 3.02 |
+| Working | 251 | 174 | 76 | 2.72 |
+
+Median total CPU fell from 268 to 257 ms/s and the median GPU p95 from 3.02 to 2.72 ms. The GPU process used more CPU during the first working run, bringing the mean total CPU to 278 ms/s versus 270 ms/s before. Report both statistics when comparing short runs. The panel checker now includes per-process-type CPU times and discards comparisons after process replacement or counter reset.
+
+## Earlier measurements
+
 The measurements below describe the scenes and motion code at `d8f37c4`. Later changes to route selection, light responses and furniture can change individual trajectories.
 
 Run the following checks from the repository root with the project's installed dependencies. They use generated scenes, leave saved settings alone and write local reports under `out/`. Each environment gets 68 residents. The generator assigns one animal per species before filling the remaining places in catalog order.
@@ -76,3 +99,124 @@ The reference was the scene code from `2d62a71`. Both versions used the same aud
 The intermediate runs caught the sidewinder pushing against the front edge for 0.772 s and the sulphur grazer slowing through turns for 0.967 s. After correcting the direction at the boundary and the interaction between braking and foraging, the 18 affected runs were repeated. A desert iguana also paused for 0.400 s near the back of the cove at seed 48194. The nine terrarium runs were repeated after giving it a wider turn. None of these three species exceeded 0.1 s in the final runs.
 
 The overall target remains open. The terrarium maximum is still above the reference, with a desert tortoise at seed 48194. The giant millipede in the vivarium stayed near the edge for up to 15.33 s while still moving. Inspect edge behaviour separately from full stops.
+
+### Shared motion limits and shell transfer
+
+A later run on 14 December used the same six populations, three seeds, 30 seconds per run
+and three timing patterns. Reproduce the 54 cases with the matrix command above. Each row
+reports the worst undeclared stop and the number of species/runs above 0.1 seconds.
+
+| Environment | Longest stop (s) | Species | Cases |
+| --- | ---: | --- | ---: |
+| Terrarium | 0.317 | desertTortoise | 15 |
+| Vivarium | 0.350 | redFoot | 6 |
+| Paludarium | 0.833 | bandedSnail | 48 |
+| Alien planet | 0.394 | saltSpire | 14 |
+| Rainforest | 1.017 | treeSnail | 16 |
+| Aquarium | 0.967 | regal | 22 |
+
+The bank correction used to oppose a walker already turning away. At seed 48194 and 30 Hz
+the fiddler crab's longest stop fell from 2.300 to 0.333 seconds. A hermit crab now steps
+towards the larger shell when the path is clear. The 1.4-second exchange has its own pose
+and no longer counts as running away. The shell test verifies actual displacement and the
+speed of both shells. The earlier alien baseline predates later changes. Repeating all nine
+alien runs with the locomotion module from `64deec3` gave the same maxima as the new code.
+The 0.1-second target remains open in all environments.
+
+### Front glass, dry bank and web approaches
+
+A follow-up on 14 December used the same 54 runs and the same stall criteria.
+The cases column counts species and run combinations above 0.1 seconds.
+
+| Environment | Longest stop (s) | Species at the maximum | Cases |
+| --- | ---: | --- | ---: |
+| Terrarium | 0.239 | desertLocust | 9 |
+| Vivarium | 0.133 | carpetChameleon | 3 |
+| Paludarium | 0.672 | spottedSalamander | 45 |
+| Alien planet | 0.394 | saltSpire | 14 |
+| Rainforest | 0.100 | goldenOrb, tamarin, tokay | 0 |
+| Aquarium | 0.608 | goby | 21 |
+
+For the comparison against `318315e` at 30 Hz, seed 48194, the terrarium maximum
+fell from 0.300 to 0.233 s, the paludarium from 0.833 to 0.567 s and the aquarium
+from 0.967 to 0.600 s. Rainforest seed 32356 fell from 0.500 to 0.100 s.
+The earlier tree snail and red-footed tortoise measurements predate changes to
+habitat behaviour. These improvements cannot all be attributed to this patch.
+
+Fish now abandon passes that point into the front glass with too little forward
+progress. Keep the existing time for browsing at a reef and returning to anemones.
+The banded snail continues through tight turns and terrarium walkers follow the
+front boundary. The golden orb weaver brakes to the end of a spoke within its
+remaining stopping distance. At 30 Hz the desert locust's pre-jump crouch still
+counts towards the stall metric. Keep the overall target open.
+
+### Short turns, landings and reef stations
+
+On 14 December the same 30-second samples at 30 Hz, 60 Hz and irregular intervals
+were repeated with seeds 32356, 40275 and 48194. Compare with the table above.
+A case is a species and run pair whose longest undeclared stop exceeded 0.1 s.
+
+| Environment | Longest undeclared stop (s) | Cases before | Cases after |
+| --- | ---: | ---: | ---: |
+| Terrarium | 0.083 | 9 | 0 |
+| Vivarium | 0.100 | 3 | 0 |
+| Paludarium | 0.100 | 45 | 0 |
+| Alien planet | 0.100 | 14 | 0 |
+| Rainforest | 0.100 | 0 | 0 |
+| Aquarium | 0.600 | 21 | 16 |
+
+Of the 76 fewer cases, nine are a classification change. The desert locust
+crouches for a bounded leg-loading gesture before takeoff. The audit excludes
+only the active loading phase and keeps the previous measurement in
+`rawStall` (0.239 s in the terrarium). The movement thresholds are unchanged.
+
+Shore walkers keep a short step around a bend without braking twice. The
+paddletail still coasts between strokes. Snakes follow the boundary briefly
+after a failed outward step. Aquatic residents abandon an obstructed open
+station earlier, retaining the approach time inside a nest or vault. The
+longest remaining stop is the regal angelfish under cover. Shortening every
+approach or reversing all blocked fish disrupted the visits to the arch or
+anemones. Both variants were discarded.
+
+### Clearing the last reef stops
+
+In the second pass on 14 December the remaining 16 aquarium cases fell to
+zero. Across all six environments, no species exceeded 0.1 s in these 54
+samples. The longest aquarium stop lasted 0.083 s (goby, seed 48194, 60 Hz).
+The longest in each of the nine densely stocked reef samples was as follows.
+
+| Seed | 30 Hz | 60 Hz | Irregular |
+| --- | ---: | ---: | ---: |
+| 32356 | 0.033 | 0.050 | 0.050 |
+| 40275 | 0.033 | 0.033 | 0.050 |
+| 48194 | 0.067 | 0.083 | 0.081 |
+
+When a pivot or a low hover target stalls a swimmer, a short lateral stroke
+tests the swept body against the scenery. If both sides are blocked it tries
+along the body. An opposing current can still slow a jellyfish during its
+pulse. Following currents are unchanged. The arch and anemone visits retain
+their approach times. No extra rests were declared in this pass.
+
+Run `npm run check:habitat-motion` locally. It reports every failing species
+and exits unsuccessfully if any run exceeds the limit. To repeat only the
+reef, use `npm run check:habitat-motion -- aquarium`. The unfiltered JSON
+remains available from `node scripts/habitat-motion-matrix.mjs 30 --check`.
+
+### Comparing the markings on the panel
+
+Capture four focused frames with `scripts/capture-habitat.js` in each revision.
+Keep the same seed, stock, framing, light, texture switch, camera and sample
+times. For example, with folders `out/curl-pre-fixed` and `out/curl-post-fixed`,
+run `npx --no-install electron scripts/review-habitat-pair.cjs -- curl-pre-fixed curl-post-fixed`.
+The viewer checks the recorded settings and timing, shows both strips for five
+seconds on the XENEON EDGE without taking focus and saves its own rendered
+window under `out/comparison-*`. New captures include quality and a scenery
+digest. For older pairs check those settings separately.
+
+On 14 December both studies used a still camera and irregular intervals,
+one animal and textures on, from 1.100 through 1.414 s. The [panther chameleon](habitat-studies/chameleon.png)
+(seed 32356, balanced, 3×) has a continuous tapered coil and transverse bars.
+The [red-knee tarantula](habitat-studies/red-knee.png) (seed 40275, high, 4×)
+shows the bands crossing the knee. The close framing crops the nearest feet.
+These studies verify markings. They do not measure foot contact or validate
+the entire species catalogue.

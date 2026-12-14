@@ -5,15 +5,16 @@
 // It owns the profile and runs actions requested by key ID from the renderer.
 
 const { app, BrowserWindow, clipboard, desktopCapturer, dialog, screen, ipcMain, Tray, Menu, nativeImage, powerMonitor, session, shell,
-  WebContentsView, protocol, net, safeStorage, globalShortcut } = require('electron');
+  WebContentsView, protocol, net, safeStorage, globalShortcut, utilityProcess } = require('electron');
 const path = require('node:path');
 const { writeAtomicAsync, pendingAtomicWrites } = require('./write-atomic');
 const { spawn } = require('node:child_process');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
+const { DeckLinks, registration, linkArgument } = require('./deck-links');
 const { pathToFileURL } = require('node:url');
 
 const { Feeds } = require('./feeds');
-const { exportSettings, readBundle, stageRestore, restoreOnStart } = require('./configuration-backup');
+const { exportSettings, readBundle, stageRestore, restoreOnLaunch, migrationSummary } = require('./configuration-backup');
 const { findEdgeDisplay, describeDisplay } = require('./display');
 const { DisplayBacklight } = require('./display-backlight');
 const { DisplayBacklightWidgets } = require('./display-backlight-widgets');
@@ -28,9 +29,11 @@ const { createWindowsStartup } = require('./windows-startup');
 const { readTouchDevices } = require('./touch-win32');
 const { buildDiagnostics, saveDiagnostics } = require('./diagnostics');
 const { PanelMeasurements } = require('./panel-measurement');
+const { cursorReturnForDeck } = require('./cursor-return-win32');
 const { createPanelPointerReader } = require('./panel-pointer-win32');
-const { toView, confirmationMode, pendingProfileWrites } = require('./profile');
+const { toView, confirmationMode, pendingProfileWrites, validateProfile } = require('./profile');
 const { isRetiredStockPageId } = require('./retired-stock-pages');
+const { planViewPack, installViewPack } = require('./template-view-packs');
 const { profileTemplates } = require('./profile-templates');
 const { declarePreviewScheme, servePreviewAssets } = require('./preview-protocol');
 const { previewAudio, previewSensors, previewStats, previewObs, PreviewMedia } = require('./editor-preview-state');
@@ -72,6 +75,7 @@ const { ImageLibrary } = require('./image-library');
 const { SensorPoller } = require('./sensors');
 const { StatsMonitor, energyPoint, GROUPS: STATS_GROUPS } = require('./stats');
 const { StatsRecording } = require('./stats-recording');
+const { GameSessions } = require('./game-sessions');
 const { ProcessTelemetry } = require('./process-telemetry');
 const { StatsSelection, readingChoices } = require('./stats-selection');
 const { SensorWidgetSamples, checkedSensorIds } = require('./sensor-widget-samples');
@@ -88,8 +92,10 @@ const { MonitoringSettings } = require('./monitoring-settings');
 const { RetainedTelemetry } = require('./retained-telemetry');
 const { createProcessReader } = require('./process-metrics-win32');
 const { createActionRunner, expandPathEnv } = require('./actions');
+const { TouchInput } = require('./touch-input');
 const { createInput } = require('./actions/input-win32');
 const { createAudio } = require('./audio-win32');
+const { AudioFades } = require('./audio-fades');
 const { AudioPresets } = require('./audio-presets');
 const { PushToTalk } = require('./push-to-talk');
 const { startMicGuard } = require('./ptt-guard');
@@ -108,11 +114,43 @@ const { IntegrationSetup, integrationSetupActions, cachedSpotifySetup } = requir
 const { VscodeView } = require('./app-view-vscode');
 const { ProjectPalette } = require('./app-view-projects');
 const { createAppWindowReader } = require('./app-windows-win32');
+const { parseCombo } = require('./actions/keys');
+const { SteamLibrary } = require('./steam-library');
+const { GameCaptures } = require('./game-captures');
+const { Companion } = require('./companion');
+const { Welcome } = require('./welcome');
+const { PowerPoint } = require('./powerpoint');
+const { VoiceNavigation } = require('./voice-navigation');
+const { MeetingView } = require('./meeting-view');
+const { CreativeWorkspace, apps: creativeApps } = require('./creative-workspace');
+const { DeskLighting } = require('./desk-lighting');
+const { ControlSurfaces } = require('./control-surfaces');
+const { ConnectedService } = require('./connected-service');
+const { kinds: connectedKinds } = require('./connected-data');
+const { ExtraMonitoring } = require('./extra-monitoring');
+const { storageTools } = require('./storage-tools');
+const { integrationChecks } = require('./integration-checks');
+const { NightSchedule } = require('./night-schedule');
+const { Submixes } = require('./submixes');
+const { DiscordView } = require('./discord-view');
+const { Voicemod } = require('./voicemod');
+const { NotificationFeed } = require('./notification-feed');
+const { BrowserTabs } = require('./browser-tabs');
+const { DesktopTools } = require('./desktop-tools');
 const { Workspaces, assignWorkspaceKey } = require('./workspaces');
+const { ConnectorsView } = require('./app-view-connectors');
+const { MediaFrames } = require('./media-frames');
+const { WidgetSources } = require('./widget-sources');
+const { SimHub } = require('./simhub');
+const { FlightPanel } = require('./flight-panel');
+const { LocalLights } = require('./local-lights');
+const { HomeAssistantView } = require('./app-view-home-assistant');
+const { LocalAIView } = require('./app-view-local-ai');
 const { GitHubChecksView } = require('./app-view-github');
 const { createAppWindowIcons } = require('./app-window-icons');
 const { WslProvider } = require('./app-view-wsl');
 const { ServiceHealth } = require('./service-health');
+const { NetworkView } = require('./network-view');
 const { watchMonitorConfig } = require('./monitoring-config');
 const { SyncthingView } = require('./app-view-syncthing');
 const { PrometheusView } = require('./app-view-prometheus');
@@ -120,6 +158,7 @@ const { KubernetesView } = require('./app-view-kubernetes');
 const { SpotifyView } = require('./app-view-spotify');
 const { SpotifyAccount } = require('./spotify-account');
 const { ChatGptView } = require('./app-view-chatgpt');
+const { AgentSessions } = require('./agent-sessions');
 const { ClaudeView } = require('./app-view-claude');
 const { SnippetLibrary } = require('./snippet-library');
 const { ClipboardPins } = require('./clipboard-pins');
@@ -142,6 +181,9 @@ const { AgentChoices } = require('./mcp-choices');
 const { AgentAppViewDrafts } = require('./mcp-app-view-drafts');
 const { AgentMonitoringDrafts } = require('./mcp-monitoring-drafts');
 const { AgentGestureFixtures } = require('./mcp-gesture-fixtures');
+const { ClientSetup } = require('./mcp-client-setup');
+const { AgentWorkflows } = require('./mcp-workflows');
+const { AgentBatches } = require('./mcp-batches');
 const { AgentActions, AgentActionError, actionReviewDetails } = require('./mcp-actions');
 const { readTelemetry } = require('./mcp-telemetry');
 const { AgentAudioReader } = require('./mcp-audio');
@@ -172,6 +214,7 @@ const { createDisposables } = require('./disposables');
 const { createPowerEvents } = require('./power-events');
 const { startPreview } = require('./preview-harness');
 const { createTrayMenu } = require('./tray-menu');
+const { DesktopPin } = require('./desktop-pin');
 const { readMaintenance, runMaintenance } = require('./desktop-maintenance');
 const { createUpdater } = require('./updater');
 
@@ -201,7 +244,18 @@ const ABOUT_LINKS = Object.freeze({
   notices: `${PUBLIC_PROJECT}/blob/main/THIRD_PARTY_NOTICES.md`,
 });
 
-const opts = parseArgs(process.argv.slice(1));
+const launchLink = linkArgument(process.argv.slice(1));
+const opts = parseArgs(launchLink ? [] : process.argv.slice(1));
+let deckLinks;
+let linkSettings;
+let pendingLink = launchLink;
+const linkDeadline = Date.now() + 30000;
+
+function receiveLink(raw) {
+  if (deckLinks) void deckLinks.handle(raw);
+  else void actionHistory.run({origin:'app',label:'Deck link',context:'External request',activity:undefined,gesture:undefined},
+    async () => ({ok:false,message:'Deck links unavailable.'}));
+}
 const log = createLogger({ directory: () => app.getPath('logs') });
 process.on('uncaughtException', (err) => log('Uncaught exception:', err?.stack ?? err));
 process.on('unhandledRejection', (reason) => log('Unhandled rejection:', /** @type {any} */ (reason)?.stack ?? reason));
@@ -218,7 +272,11 @@ let updater = null;
 let store = null;
 let sensors = null;
 let stats = null;
+const { UsageHistory, busyAudio } = require('./usage-history');
+let usageHistory;
 const statsRecording = new StatsRecording();
+let gameSessions;
+const recordingState = () => ({...statsRecording.snapshot(),games:gameSessions?.snapshot()});
 let processTelemetry = null;
 let statsSelection = null;
 let sensorWidgets = null;
@@ -228,14 +286,28 @@ let retainedTelemetry = null;
 let hardware = null;
 let thermal = null;
 let runner = null;
+let steamLibrary;
 let obs = null;
 let productionTimers = null;
 let productionModes = null;
+const { readRules, eligibleKey, EventTriggers } = require('./context-rules');
 let streamActivity = null;
+let eventTriggers;
 let navigationBadges = null;
 let nowPlaying = null;
 let appViews = null;
+let voiceNavigation;
+let meetings;
+let controlSurfaces;
+let satellite;
+let deskLighting;
+let linkedServices;
+function clearConnections() {
+  for (const service of Object.values(meetings??{})) service.stop();
+  for (const service of Object.values(linkedServices??{})) service.clear();
+}
 let integrationSetup = null;
+let checkProvider;
 let terminalView = null;
 let serviceHealth = null;
 let kubernetesView = null;
@@ -246,7 +318,9 @@ let syncDeckMonitoring = null;
 let deckReady = false;
 let displayWatcher = null;
 let audio = null;
+let audioFades;
 let pushToTalk = null;
+let touchInput;
 let appMixerPins = null;
 let readForeground = null;
 let linuxDesktop;
@@ -260,6 +334,8 @@ let liveSensors = null;
 let profileError = null;
 let deckContext = {};
 let deckSheet = 0;
+const { parseGlobalShortcuts, diagnoseShortcut } = require('./shortcut-diagnostics');
+let shortcutSnapshot, shortcutCharacter;
 /** @type {DeckShortcuts | undefined} */
 let deckShortcuts;
 /** @type {string[]} */
@@ -272,9 +348,17 @@ let navigation = null;
 let pomodoro = null;
 const FOCUS_BLOCKED = { ok: false, unavailable: true, message: 'Exit full-screen focus to use the deck.' };
 let timers = null;
+let companion,peerDeck,desktopPin;
+let creative;
+let nightSchedule;
+let welcome;
+let powerPoint;
+let storageManager;
+let extraMonitoring;
 let soundboard = null;
 let toolChoices = DEFAULT_CHOICES;
 let dashboardAgenda = null;
+let widgetSources;
 let pageLists = null;
 let viewOnly = null;
 let deckReveal = null;
@@ -288,6 +372,7 @@ let feedsVisible = false;
 let interfaceLanguage = null;
 let activities = null;
 let agentAccess = null;
+let agentSetup = null;
 let agentService = null;
 let agentWorkspaceApply = null;
 let agentAlertAck = null;
@@ -297,6 +382,13 @@ let agentAudioActions = null;
 let agentAudioMuteActions = null;
 let agentAudioRouting = null;
 let agentAppAudio = null;
+let agentPins,agentMeeting,agentTalk;
+function checkAudioReviews() {
+  agentAppAudio?.checkPending();
+  agentTalk?.check();
+  agentPins?.checkPending();
+  agentMeeting?.checkPending();
+}
 let agentProjects = null;
 let agentWindowsMedia = null;
 let agentSpotifyActions = null;
@@ -307,9 +399,26 @@ let agentPlaybackArtwork;
 let agentDrafts = null;
 let agentGestureFixtures = null;
 let agentActions = null;
+let agentBatches = null;
+let agentWorkflows = null;
+let agentSurface = null;
+let agentProduction = null;
+let agentIntegrations = null;
+let simHub = null;
 let agentApply = null;
-let agentChoices = null;
+let agentPermissions = null, agentChoices = null, agentReusable = null, agentDevelopment = null, agentProductivity = null;
+function checkAgentTextReviews() {
+  agentPermissions?.checkPending();
+  agentChoices?.checkPending();
+  agentReusable?.checkPending();
+  agentDevelopment?.checkPending();
+  agentProductivity?.checkPending();
+  agentProduction?.checkPending();
+  agentIntegrations?.checkPending();
+}
 let agentActivitySwitch = null;
+const { ScriptStates } = require('./script-states');
+let scriptStates;
 let agentRuns = null;
 let editorProfile = null;
 /** @type {BrowserWindow | null} */
@@ -377,6 +486,7 @@ function currentView() {
     editingKeys: fixedEditingKeys(store.current, editingTarget, { pageActive: active }), foregroundExecutable: editingTarget?.executable });
   return {
     ...view,
+    scriptStates: scriptStates?.sync() ?? [],
     uiLanguage: interfaceLanguage?.language ?? 'en',
     linkedPending: linkedControls.snapshot(store.file),
     page: page.id,
@@ -388,6 +498,7 @@ function currentView() {
     targetUnavailable: !active,
     manualPage: pages.manualPage(store.current).id,
     activity: activities?.snapshot(),
+    activityReason: streamActivity?.reason,
     deckView: opts.preview && opts.stats ? 'stats'
       : navigation?.current.view === 'obs' && !obs?.enabled ? 'keys' : navigation?.current.view,
     deckViewCycle: deckViewCycle(),
@@ -408,6 +519,7 @@ function currentView() {
 function publishAgentEvent(type, data, activity = activities?.current?.id) {
   if (activity && agentAccess?.state.enabled && !agentAccess.state.paused && !agentService?.locked) {
     agentEvents?.publish(type, activity, data);
+    agentWorkflows?.publish(type, activity, data);
   }
 }
 
@@ -428,10 +540,15 @@ function refreshPage(force = false) {
     .some((key) => next[key] !== deckContext[key]);
   const changed = foregroundChanged || next.id !== deckContext.id || next.reason !== deckContext.reason;
   if (force || changed) {
+    if (deckContext.app !== next.app || deckContext.window !== next.window) {
+      send('powerpoint:focus', pages.foreground?.executable === 'powerpnt.exe');
+    }
+    if (deckContext.activity !== next.activity) { desktopPin?.stop(); companion?.hide(); peerDeck?.stop(); }
     if (deckContext.id !== next.id || deckContext.activity !== next.activity) deckSheet = 0;
     if (!page.generated && recentDeckPages.at(-1) !== page.id) {
       recentDeckPages = [...recentDeckPages.filter((id) => id !== page.id).slice(-1), page.id];
     }
+    touchInput?.cancel(!force && deckContext.id === next.id && deckContext.activity === next.activity);
     if (force || deckContext.id !== next.id) void pushToTalk?.cancel();
     keyPresses.cancelPending();
     keyConfirmation.clear();
@@ -451,6 +568,8 @@ function refreshPage(force = false) {
     }
     choicePrompts.check();
     agentActions?.checkPending();
+    agentBatches?.checkPending();
+    agentSurface?.runner.checkPending();
     send('profile', currentView());
     publishAgentPage(selection);
     if (foregroundChanged) publishAgentEvent('foreground', { present: Boolean(next.present), targetAvailable: active, revision: pages.revision });
@@ -527,6 +646,7 @@ function recordPanelProvider(source, at = Date.now()) {
 
 function changeAudio(device, level, inputId) {
   if (device === 'microphone' && level === undefined) return pushToTalk.toggleMicrophones();
+  if (level !== undefined) audioFades.cancel(device,inputId);
   return audio.change(device, level, inputId);
 }
 
@@ -670,6 +790,26 @@ function changePanelPreview(command) {
   return true;
 }
 
+let cursorReturn;
+function syncCursorReturn() {
+  const enabled=process.platform==='win32' && !opts.windowed && !opts.preview && !opts.measureDeck &&
+    appearance?.current.cursorReturn && !deckSession.blocked && win && !win.isDestroyed() &&
+    win.isVisible() && !win.isMinimized() && /\bxeneon\s+edge\b/i.test(edge?.label ?? '');
+  if(enabled && !cursorReturn) {
+    cursorReturn=cursorReturnForDeck({focus:()=>readForeground?.windowId?.(),layout:deck=>{
+      if(deck!==win || !appearance.current.cursorReturn || viewOnly.enabled || !backlightWindow() ||
+         deck.isMinimized() || deck.webContents.isLoadingMainFrame()) return;
+      const displays=screen.getAllDisplays();
+      const bounds=d=>screen.dipToScreenRect(null,d.bounds);
+      const panel=displays.find(d=>d.id===edge?.id);
+      if(!panel) return;
+      const others=displays.filter(d=>d.id!==panel.id).map(bounds);
+      return {panel:bounds(panel),others,key:JSON.stringify(displays.map(d=>[d.id,d.bounds,d.rotation,d.scaleFactor]))};
+    }});
+  }
+  cursorReturn?.attach(enabled ? win : undefined);
+}
+
 function backlightWindow() {
   if (process.platform !== 'win32' || deckSession.blocked || deckReveal.active || !win || win.isDestroyed() || !win.isVisible()) return null;
   const display = deckDisplay();
@@ -776,6 +916,8 @@ function createDeckWindow(display = deckDisplay()) {
   const deck = win;
   const contents = deck.webContents;
   const cancelDeckActions = () => {
+    touchInput?.cancel();
+    if(win===deck) cursorReturn?.cancel();
     void pushToTalk?.cancel(contents);
     if (win === deck) {
       keyPresses.cancelPending();
@@ -786,12 +928,19 @@ function createDeckWindow(display = deckDisplay()) {
   const resetDeckPage = () => {
     cancelDeckActions();
     if (win === deck) {
+      appViews?.providers?.submixes?.stop();
+      appViews?.providers?.voicemod?.stop();
+      appViews?.providers?.notifications?.reset();
+      appViews?.providers?.['browser-tabs']?.stop();
       feedsVisible = false;
       stats?.stop();
       statsRecording.stop();
       kubernetesView?.stop();
       agentActivitySwitch?.interrupt();
       agentAppAudio?.interrupt();
+      agentTalk?.stop();
+      agentPins?.interrupt();
+      agentMeeting?.interrupt();
       agentSpotifyActions?.interrupt();
     }
   };
@@ -801,29 +950,34 @@ function createDeckWindow(display = deckDisplay()) {
   });
   contents.on('render-process-gone', () => resetDeckPage());
   const publishVisibility = () => {
+    if(win===deck) syncCursorReturn();
     if (win === deck) send('deck:window-visibility', deck.isVisible() && !deck.isMinimized());
   };
   deck.on('blur', cancelDeckActions);
   deck.on('hide', cancelDeckActions);
+  deck.on('hide', () => desktopPin?.stop());
+  deck.on('closed', () => desktopPin?.stop());
+  deck.webContents.on('did-start-loading', () => desktopPin?.stop());
   deck.on('hide', () => {
     publishVisibility();
     processTelemetry?.stop();
-    agentChoices?.checkPending();
+    checkAgentTextReviews();
     if (win === deck) kubernetesView?.stop();
     agentActivitySwitch?.checkPending();
-    agentAppAudio?.checkPending();
+    checkAudioReviews();
     agentSpotifyActions?.checkPending();
   });
   deck.on('minimize', () => {
     publishVisibility();
     if (win === deck) kubernetesView?.stop();
-    agentChoices?.checkPending();
+    checkAgentTextReviews();
     agentActivitySwitch?.checkPending();
-    agentAppAudio?.checkPending();
+    checkAudioReviews();
     agentSpotifyActions?.checkPending();
   });
   deck.on('show', () => {
     publishVisibility();
+    if (win === deck) void nightSchedule?.sync();
     if (win === deck) send('display:backlight:widgets:update', 'visible');
   });
   deck.on('restore', publishVisibility);
@@ -832,15 +986,16 @@ function createDeckWindow(display = deckDisplay()) {
   deck.on('closed', () => {
     cancelDeckActions();
     if (win === deck) {
+      cursorReturn?.attach(undefined);
       stats?.stop();
       processTelemetry?.stop();
       kubernetesView?.stop();
       sensorWidgets?.select([]);
       nowPlaying?.stop();
       win = null;
-      agentChoices?.checkPending();
+      checkAgentTextReviews();
       agentActivitySwitch?.checkPending();
-      agentAppAudio?.checkPending();
+      checkAudioReviews();
       agentSpotifyActions?.checkPending();
     }
   });
@@ -894,9 +1049,9 @@ function revealDesktop() {
   if (deckSession.blocked || pomodoro?.focusScreen || !win || win.isDestroyed() || !deckReveal.begin(revealDisplay())) return false;
   closePanelPreview();
   setAquariumLightingPreview(null);
-  agentChoices?.checkPending();
+  checkAgentTextReviews();
   agentActivitySwitch?.checkPending();
-  agentAppAudio?.checkPending();
+  checkAudioReviews();
   displayBacklight.invalidate();
   productionModes?.interrupt();
   agentWorkspaceApply?.checkPending();
@@ -994,7 +1149,7 @@ function openEditor(section = 'settings') {
     closePanelPreview();
     setAquariumLightingPreview(null);
   };
-  window.once('closed', () => { editor = editorProfile = null; closeEditorPreviews(); });
+  window.once('closed', () => { storageManager?.cancel(); editor = editorProfile = null; closeEditorPreviews(); });
   window.on('hide', () => setAquariumLightingPreview(null));
   window.on('minimize', () => setAquariumLightingPreview(null));
   window.webContents.on('render-process-gone', closeEditorPreviews);
@@ -1026,7 +1181,7 @@ function updateStatus() {
   return {
     state: status?.state ?? 'disabled', version: status?.version ?? null, percent: status?.percent ?? null,
     deferred: status?.deferred === true, downloadFailed: status?.downloadFailed === true,
-    currentVersion: app.getVersion(),
+    currentVersion: app.getVersion(), failure: status?.failure,
   };
 }
 
@@ -1097,10 +1252,11 @@ function collectDiagnostics() {
 async function exportDiagnostics() {
   if (exportingDiagnostics) return;
   exportingDiagnostics = true;
+  const t = label=>translate(interfaceLanguage.language,label);
   try {
-    await saveDiagnostics({ dialog, directory: app.getPath('documents'), collect: collectDiagnostics });
+    await saveDiagnostics({ dialog, directory: app.getPath('documents'), collect: collectDiagnostics, t });
   } catch {
-    dialog.showErrorBox('Lastra diagnostics', 'Could not save the diagnostics report.');
+    dialog.showErrorBox(t('Lastra diagnostics'),t('Could not save the diagnostics report.'));
   } finally {
     exportingDiagnostics = false;
   }
@@ -1116,16 +1272,22 @@ function updateGamePower(foreground, force = false) {
   if (!force && next === gameSaving) return;
   if (next !== gameSaving) {
     gameSaving = next;
+    deskLighting?.gameChanged();
     panelMeasurement?.run?.powerSaverChanged(Date.now());
     syncWebEmbedSuspension();
     if (!next && feeds) refreshFeeds(true);
   }
-  send('deck:appearance', deckAppearance(appearance.current, gameSaving));
+  send('deck:appearance', deckAppearance(nightSchedule?.apply(appearance.current) ?? appearance.current, gameSaving));
 }
 
 function setAppearance(setting, value) {
   const previous = appearance.current;
   const current = appearance.set(setting, value);
+  return publishAppearance(previous,current);
+}
+
+function publishAppearance(previous,current) {
+  if(previous.cursorReturn!==current.cursorReturn) syncCursorReturn();
   if (previous.powerSaver !== current.powerSaver) panelMeasurement?.run?.powerSaverChanged(Date.now());
   updateGamePower(current.gamePowerSaver ? readForeground?.context?.() : null, true);
   if (panelPreviewWindow && panelPreviewFrame) {
@@ -1142,6 +1304,9 @@ function setAppearance(setting, value) {
 
 function activateActivity(id) {
   const selection = activities.activate(id);
+  satellite?.stop();
+  peerDeck?.stop();
+  controlSurfaces?.stopAll();
   store = selection.store;
   recentDeckPages = [];
   profileError = selection.warning;
@@ -1157,11 +1322,14 @@ function activateActivity(id) {
 }
 
 function switchActivity(id, automatic = false) {
+  const priorReason = streamActivity?.reason;
   if (!automatic) streamActivity?.manual();
+  if (activities.current.id === id && (automatic || priorReason)) refreshPage(true);
   if (activities.current.id !== id) {
     activateActivity(id);
+    agentWorkflows?.clear();
     agentApply?.checkPending();
-    agentChoices?.checkPending();
+    checkAgentTextReviews();
     agentActivitySwitch?.checkPending();
     navigation.setActivity(id);
     refreshFeeds(true);
@@ -1187,6 +1355,7 @@ function selectDeckPage(id, resetSheet = false) {
 
 function setDeckPageLock(enabled = !pages.locked) {
   if (enabled === pages.locked) return;
+  if (enabled) streamActivity?.manual();
   pages.toggleLock(store.current);
   deckShortcuts?.sync();
   saveDeckPage();
@@ -1246,6 +1415,8 @@ function setDeckView(view) {
   if (before !== navigation.current.view) productionModes?.interrupt();
   choicePrompts.check();
   agentActions?.checkPending();
+  agentBatches?.checkPending();
+  agentSurface?.runner.checkPending();
   publishAgentPage();
 }
 
@@ -1345,14 +1516,26 @@ function setViewOnly(enabled) {
   const before = viewOnly.enabled;
   viewOnly.set(enabled);
   if (before !== viewOnly.enabled) {
+    desktopPin?.stop();
+    companion?.hide();
+    peerDeck?.stop();
+    creative?.stop();
+    powerPoint?.stop();
+    voiceNavigation?.stop();
+    storageManager?.cancel();
+    clearConnections();
+    void deskLighting?.cancel();
+    satellite?.stop();
+    controlSurfaces?.stopAll();
+    touchInput?.cancel();
     deckShortcuts?.sync();
     displayBacklight.invalidate();
     productionModes?.interrupt();
   }
   choicePrompts.check();
-  agentChoices?.checkPending();
+  checkAgentTextReviews();
   agentActivitySwitch?.checkPending();
-  agentAppAudio?.checkPending();
+  checkAudioReviews();
   agentWorkspaceApply?.checkPending();
   agentAlertAck?.checkPending();
   agentObsActions?.checkPending();
@@ -1404,6 +1587,7 @@ function selectDeckDisplay(id) {
 }
 
 function refreshTray() {
+  scriptStates?.sync();
   trayMenu?.refresh();
 }
 
@@ -1483,13 +1667,13 @@ function resolveDeckPress(id, kind, revision) {
   return { ok: true, id, kind, revision, page, key, action, binding, editing, editingTarget };
 }
 
-function queueDeckPress(press, { deckPress = false, trace = undefined, allowed = () => true, onStepProgress = undefined,
+function queueDeckPress(press, { deckPress = false, trace = undefined, allowed = () => /** @type {boolean} */ (true), onStepProgress = undefined,
   onStepResult = undefined, signal = undefined } = {}) {
   const { id, kind, revision, page, key, action, binding, editing, editingTarget } = press;
   const deck = captureDeckGuard();
   const foregroundId = key.onBusy === 'queue-one' ? readForeground.windowId?.() : undefined;
-  const guardedFlow = hasShortcutRule(action, (_, step) => step.type === 'repeat' || step.type === 'choose');
-  const trackFlow = deckPress && FLOW_PROGRESS_TYPES.has(action.type);
+  const guardedFlow = hasShortcutRule(action, (_, step) => step.type === 'repeat' || step.type === 'choose' || Boolean(step.fromStep));
+  const trackFlow = deckPress && (FLOW_PROGRESS_TYPES.has(action.type) || Boolean(action.fade));
   const flowWindow = guardedFlow ? readForeground.windowId?.() : undefined;
   const flowView = navigation.current.view;
   const flowKey = `${revision}/${id}`;
@@ -1596,10 +1780,13 @@ function savedHabitatState() {
 /** @type {(id: string, show?: boolean) => unknown} */
 let recallSavedHabitat = () => { throw new Error('Lastra is still starting.'); };
 
-function registerIpc() {
+function registerIpc({windows,workspaces}) {
   function handle(channel, window, file, callback) {
     ipcMain.handle(channel, (event, ...args) => {
-      if (!fromWindow(event, window(), file)) throw new Error('Unauthorized sender');
+      // A last meter sample can already be in the IPC queue when a monitor is unplugged.
+      const target = window();
+      if (channel==='audio:peaks' && (!target || target.isDestroyed() || event.sender.isDestroyed() || !event.senderFrame)) return null;
+      if (!fromWindow(event, target, file)) throw new Error('Unauthorized sender');
       return callback(...args);
     });
   }
@@ -1617,6 +1804,12 @@ function registerIpc() {
     return callback(...args);
   });
   const edit = (channel, callback) => handle(channel, () => editor, EDITOR, callback);
+  const packageProvider = new (require('./widget-provider').WidgetProvider)(
+    (file,args,options) => utilityProcess.fork(file,args,options));
+  disposables.add('widget provider', () => packageProvider.close());
+  edit('editor:community',request=>require('./community-catalog').communityCatalog(request,packageProvider,
+    {obs,feeds,workspaces,windows}));
+  edit('editor:package:inspect',(text,grants) => packageProvider.inspect(text,grants));
   function shortcutPage(revision) {
     observeDeckForeground();
     const page = pages.current(store.current);
@@ -1624,6 +1817,17 @@ function registerIpc() {
         || navigation.current.view !== 'keys') throw new Error('The deck page or target window changed.');
     return page;
   }
+  deck('shortcuts:diagnose', (revision, id) => {
+    const page = shortcutPage(revision);
+    const context = foregroundShortcutTarget();
+    if (!context || typeof id !== 'string') throw Error('Invalid shortcut.');
+    const key = id.startsWith('edit:') ? fixedEditingKeys(store.current, context).find(item => item.id === id)
+      : store.findKey(id, page);
+    if (!key) throw Error('Invalid shortcut.');
+    return diagnoseShortcut({key, page, context, language:store.current.shortcutLanguage,
+      blocked: action => shortcutUnavailableHere(action, context), globals:[...deckShortcuts.active.values()],
+      snapshot:shortcutSnapshot, mapCharacter:shortcutCharacter});
+  });
   deck('shortcuts:search', (revision) => {
     const page = shortcutPage(revision);
     const extra = toView(store.current, {page:{...page,keys:page.searchKeys}, unavailable:key=>shortcutUnavailableHere(key.action)});
@@ -1694,6 +1898,10 @@ function registerIpc() {
     const guard = () => viewGuard() ?? (navigation.current.view !== 'emoji' ? 'Open the Emoji view to insert an emoji.' : undefined);
     return insertEmoji(id, { readTarget: () => readForeground.textTarget?.(), run: runner.run, usage: emojiUsage, guard });
   });
+  deck('stats:usage', command => {
+    if (navigation.current.view !== 'stats' || !win?.isVisible() || win.isMinimized()) return null;
+    return usageHistory.command(command);
+  });
   deck('stats:read', (range) => {
     const preferences = statsSelection.read();
     const chartIds = new Set(preferences.series.flatMap(({ id, readings }) => [id, ...readings.map((row) => row.id)]));
@@ -1701,13 +1909,19 @@ function registerIpc() {
     if (navigation.current.view === 'stats' && !deckReveal.active && !deckSession.blocked && win?.isVisible() && !win.isMinimized()) {
       statsRecording.record(snapshot, stats.frames.target);
     } else statsRecording.stop();
-    return { ...snapshot, preferences, recording: statsRecording.snapshot() };
+    return { ...snapshot, preferences, recording: recordingState() };
   });
   let exportingStats = false;
   deck('stats:recording', async action => {
     const owner = win;
     if (navigation.current.view !== 'stats' || !owner?.isVisible() || owner.isMinimized() || exportingStats) return { ok: false };
-    if (action === 'start') {
+    if (action === 'games-clear') {
+      if (!gameSessions.clearHistory()) return {ok:false};
+    } else if (action === 'frames-folder') {
+      if (!gameSessions.hasCsv || await shell.openPath(gameSessions.csvDir)) return {ok:false};
+    } else if (action === 'frames-start' || action === 'frames-stop') {
+      if (!gameSessions.recording(action === 'frames-start')) return {ok:false};
+    } else if (action === 'start') {
       if (!statsRecording.start()) return { ok: false };
     } else if (action === 'stop') statsRecording.stop();
     else if (action === 'clear' && !statsRecording.active) statsRecording.clear();
@@ -1723,7 +1937,7 @@ function registerIpc() {
         await writeAtomicAsync(choice.filePath, statsRecording.csv());
       } finally { exportingStats = false; }
     } else return { ok: false };
-    return { ok: true, recording: statsRecording.snapshot() };
+    return { ok: true, recording: recordingState() };
   });
   deck('stats:processes', (command) => {
     if (command?.type === 'stop') return processTelemetry.stop();
@@ -1792,6 +2006,38 @@ function registerIpc() {
     return { ...snapshot, active, activity: opts.profile ? null : ACTIVITIES[owner.id],
       deckPage: page && !page.generated ? page.id : null, deckSheet };
   };
+  edit('editor:welcome', command => {
+    if (command === 'seen') return welcome.seen();
+    const displays = screen.getAllDisplays();
+    const recommended = findEdgeDisplay(displays,null,process.platform);
+    return {pending:welcome.pending,version:welcome.version,notes:welcome.notes,windowed:Boolean(opts.windowed),
+      display:preferredDisplay == null ? '' : String(preferredDisplay),recommended:recommended ? String(recommended.id) : '',
+      displays:displays.map(item=>({id:String(item.id),label:describeDisplay(item)}))};
+  });
+  edit('editor:surfaces', async command => {
+    try {return await controlSurfaces.edit(command);}
+    catch {return {ok:false};}
+  });
+  edit('editor:connections', async command => {
+    try {
+      if (!connectedKinds.includes(command?.kind)) return {ok:false};
+      const items=await linkedServices[command.kind].edit(command);
+      return {ok:true,items};
+    } catch { return {ok:false}; }
+  });
+  edit('editor:companion', async command => {
+    try {
+      if (command?.action==='peer-pair') await peerDeck.pair(command);
+      if (command?.action==='peer-forget') peerDeck.forget();
+      const state=await companion.edit(['peer-pair','peer-forget'].includes(command?.action)?{action:'status'}:command);
+      return {ok:true,state:{...state,peer:peerDeck.info()}};
+    }
+    catch (error) { return {ok:false,message:error.message}; }
+  });
+  edit('editor:night', async options => {
+    try { return {ok:true,state:options ? await nightSchedule.configure(options) : nightSchedule.status()}; }
+    catch (error) { return {ok:false,message:error.message}; }
+  });
   edit('editor:load', () => inEditor(editorProfile.store.editorSnapshot()));
   edit('editor:copy-deck-page', (allowSwitch) => {
     if (deckSession.blocked || deckReveal.active || navigation.current.view !== 'keys') {
@@ -1826,8 +2072,15 @@ function registerIpc() {
     }
     return { available: true, enabled: startup.isEnabled() };
   });
+  edit('editor:integration-setup:check', command=>checkProvider(command));
   edit('editor:integration-setup:read', () => integrationSetup.read());
   edit('editor:integration-setup:open', (choice) => integrationSetup.open(choice));
+  edit('editor:view-pack:preview',page => planViewPack(appViews.customFile,page).review);
+  edit('editor:view-pack:install',(page,token) => {
+    const result = installViewPack(appViews.customFile,page,token);
+    appViews.loadCustom();
+    return result;
+  });
   edit('editor:profile-templates', (language) => profileTemplates(typeof language === 'string' ? language : undefined));
   edit('editor:appearance:get', () => appearance.current);
   edit('editor:appearance:set', (setting, value) => setAppearance(setting, value));
@@ -1913,6 +2166,25 @@ function registerIpc() {
     });
     return shell.openExternal(ABOUT_LINKS[id]);
   });
+  const frames = new MediaFrames(path.join(app.getPath('userData'),'widget-sources.json'));
+  deck('widgets:frame', async (kind,slot,index) => {
+    const guard = captureDeckGuard();
+    const blocked = () => !guard.sameOwner() || guard.sessionChanged() || deckSession.blocked || deckReveal.active ||
+      !win?.isVisible() || win.isMinimized() || (kind === 'camera' && guard.blocked());
+    if (blocked()) return {status:'unavailable'};
+    const data = await frames.read(kind,slot,index);
+    return blocked() ? {status:'unavailable'} : data;
+  });
+  simHub = new SimHub(() => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
+    && !deckSession.blocked && !deckReveal.active && (store.current.bar.widgets.some(item => item.type === 'simhub')
+      || (navigation.current.view === 'keys' && pages.current(store.current).widgets?.some(item => item.type === 'simhub')))));
+  disposables.add('SimHub telemetry', () => simHub.stop());
+  deck('widgets:source', (kind, slot) => {
+    if (kind === 'simhub') return slot === 'stop' ? simHub.stop() : simHub.read();
+    return widgetSources.read(kind, slot);
+  });
+  deck('widgets:open-entry', (slot, token) => widgetSources.open(slot, token));
+  edit('editor:widgets:sources', () => widgetSources.configure());
   edit('editor:feeds:get', () => feeds?.settings() ?? null);
   edit('editor:feeds:set', (value) => {
     feeds.setSettings(value ?? {});
@@ -1956,7 +2228,7 @@ function registerIpc() {
     const bundle = readBundle(choice.filePaths[0]);
     const confirmation = await dialog.showMessageBox(owner,{type:'question',buttons:['Cancel','Restore on next launch'],
       defaultId:0, cancelId:0, message:'Replace these settings at the next Lastra launch?',
-      detail:Object.keys(bundle.files).join('\n')});
+      detail:migrationSummary(bundle)});
     if (confirmation.response !== 1 || editor !== owner || owner.isDestroyed()) return false;
     stageRestore(app.getPath('userData'),bundle);
     return true;
@@ -2064,6 +2336,10 @@ function registerIpc() {
     const packs = previewPacks(typeof language === 'string' ? language : undefined, process.platform);
     return { packs, icons: shortcutPackIcons(packs) };
   });
+  edit('editor:shortcut-observations', text => {
+    if (text !== undefined) shortcutSnapshot = text === null ? undefined : parseGlobalShortcuts(text);
+    return { count:shortcutSnapshot?.chords.size ?? 0, skipped:shortcutSnapshot?.skipped ?? 0, at:shortcutSnapshot?.at };
+  });
   edit('editor:shortcut-override', (chord) => normalizeOverrideChord(chord));
   edit('editor:shortcut-source', (url) => {
     const allowed = typeof url === 'string' && ['en-US', 'it-IT'].some((language) =>
@@ -2075,6 +2351,11 @@ function registerIpc() {
     return shell.openExternal(url);
   });
   edit('editor:shortcut-webapp', (value) => normalizeWebApp(value));
+  edit('editor:steam:library', selected => steamLibrary.list(selected));
+  edit('editor:page-draft:check', profile => {
+    try { validateProfile(profile); return { ok: true }; }
+    catch (error) { return { ok: false, message: error.message }; }
+  });
   edit('editor:action-test', (request) => simulateAction(request));
   edit('editor:save', async (profile, token) => {
     const owner = editorProfile;
@@ -2101,6 +2382,8 @@ function registerIpc() {
   });
   edit('editor:sensor-choices', () => sensorWidgets.choices());
   edit('editor:sound-outputs', () => soundboard.outputs().catch(() => []));
+  edit('editor:audio-fade-apps', () => audio.listApps().filter(item => item.canPin && !item.mixedLevel)
+    .map(({id,name}) => ({id,name})));
   edit('editor:choose-sound', async () => {
     const owner = editor;
     const choice = await dialog.showOpenDialog(owner, { title: 'Choose an audio clip', properties: ['openFile'],
@@ -2115,13 +2398,53 @@ function registerIpc() {
     };
   });
   const exchangeFilters = [{ name: 'Lastra JSON', extensions: ['json'] }];
+  const portable = require('./portable-exchange');
+  const shared = new portable.PortableReview(path.join(app.getPath('userData'),'shared-clips'));
+  const portableFilter = {name:'Lastra portable',extensions:['lastrashare']};
+  edit('editor:exchange:unlock',(ticket,pass)=>shared.unlock(ticket,pass));
+  edit('editor:exchange:forget',ticket=>{ if (shared.pending?.ticket===ticket) shared.clear(); });
+  edit('editor:exchange:accept',async ticket=>{
+    const theme = await shared.accept(ticket);
+    if (theme) publishAppearance(appearance.current,appearance.update(theme));
+    return true;
+  });
+  edit('editor:exchange:portable',async (bundle,pass)=>{
+    const owner = editor;
+    let payload, summary;
+    if (bundle===null) {
+      payload = {theme:portable.themeFrom(appearance.current)};
+      summary = {kind:'theme',name:appearance.current.theme};
+    } else {
+      const prepared = encodeExchange(bundle);
+      summary = prepared.summary;
+      if (summary.removedImages) throw Error('Embed linked images in the Image library before sharing.');
+      let selected = [];
+      const references = portable.clips(JSON.parse(prepared.text).item);
+      if (references.length) {
+        const clips = await dialog.showOpenDialog(owner,{title:'Choose the listed sound clips to include',
+          properties:['openFile','multiSelections'],filters:[{name:'Audio',extensions:Object.keys(require('../shared/sounds').SOUND_TYPES)}]});
+        if (clips.canceled || editor!==owner || owner.isDestroyed()) return false;
+        selected = clips.filePaths;
+      }
+      payload = await portable.portablePayload(bundle,selected);
+    }
+    const text = await portable.seal(payload,pass);
+    if (editor!==owner || owner.isDestroyed()) return false;
+    const choice = await dialog.showSaveDialog(owner,{title:'Export portable bundle',
+      defaultPath:suggestedName(summary).replace('.lastra.json','.lastrashare'),filters:[portableFilter]});
+    if (choice.canceled || !choice.filePath || editor!==owner || owner.isDestroyed()) return false;
+    if (!/\.lastrashare$/i.test(choice.filePath)) throw Error('Choose a .lastrashare file.');
+    writeExchangeFile(choice.filePath,text,[editorProfile.store.file,store.file]);
+    return true;
+  });
   edit('editor:exchange:open', async () => {
     const owner = editor;
     const choice = await dialog.showOpenDialog(owner, { title: 'Import Lastra or Stream Deck', properties: ['openFile'],
-      filters: [{ name: 'Lastra and Stream Deck', extensions: ['json', 'streamDeckProfile'] }, ...exchangeFilters,
+      filters: [{ name: 'Lastra and Stream Deck', extensions: ['json', 'lastrashare', 'streamDeckProfile'] }, portableFilter, ...exchangeFilters,
         { name: 'Stream Deck profile', extensions: ['streamDeckProfile'] }] });
     if (choice.canceled || !choice.filePaths.length || editor !== owner || owner.isDestroyed()) return null;
     const file = choice.filePaths[0];
+    if (/\.lastrashare$/i.test(file)) return shared.open(file);
     if (!/\.streamDeckProfile$/i.test(file)) return readExchangeFile(file);
     const streamDeck = await readStreamDeckProfile(file);
     return editor === owner && !owner.isDestroyed() ? { streamDeck } : null;
@@ -2139,10 +2462,25 @@ function registerIpc() {
   edit('editor:copy', (kind, item) => clipboard.writeText(encodeEditorClipboard(kind, item)));
   edit('editor:paste', (kind) => decodeEditorClipboard(kind, clipboard.readText()));
 
+  let activePlayer;
+  let peakAt = -Infinity;
+  deck('media:player-peak', (sessionId) => {
+    const at = performance.now();
+    if (!activePlayer || activePlayer.sessionId !== sessionId || !sessionId || at - activePlayer.at > 10000 ||
+        navigation.current.view !== 'dashboard' || !win?.isVisible() || win.isMinimized() || deckSession.blocked ||
+        gameSaving || at - peakAt < (appearance.current.powerSaver ? 300 : 110)) return null;
+    peakAt = at;
+    try { return audio.playerPeak?.(activePlayer.source) ?? null; } catch { return null; }
+  });
   deck('media:snapshot', async (artworkId, selectionId, route) => {
     const sample = await nowPlaying.snapshot(artworkId, selectionId, route);
     if (!selectionId) previewMedia.record(route, sample);
-    if (!selectionId && !route) publishAgentPlayback(sample);
+    if (!selectionId && !route) {
+      deskLighting?.observeAlbum(sample);
+      publishAgentPlayback(sample);
+      if (sample.status !== 'busy') activePlayer = sample.status === 'ready' && sample.playback === 'playing'
+        ? {sessionId:sample.sessionId,source:sample.source,at:performance.now()} : null;
+    }
     return sample;
   });
   deck('media:change', (command) => nowPlaying.change(command));
@@ -2160,6 +2498,12 @@ function registerIpc() {
     }
     try {
       const result = await appViews.change(command);
+      if (command?.type === 'select' || command?.type === 'follow') {
+        agentSurface?.runner.checkPending();
+        agentProduction?.checkPending();
+        agentIntegrations?.checkPending();
+      }
+      if (command?.type === 'select' && result.state?.selected !== 'peer-deck') peerDeck?.stop();
       if (command?.type === 'select' && result.state?.selected !== 'kubernetes') kubernetesView?.stop();
       return result;
     } catch (err) {
@@ -2196,6 +2540,8 @@ function registerIpc() {
     return productionModes.request(command, () => !productionVisible() || (controls && Boolean(guard())));
   });
 
+  deck('voice:command',command=>voiceNavigation.request(command));
+  deck('powerpoint', command => command?.action==='active' ? powerPoint.available('editor') : powerPoint.request(command));
   deck('display:backlight:read', () => displayBacklight.read());
   deck('display:backlight:set', (token, percent) => displayBacklight.change(token, percent));
   deck('display:backlight:widgets', (command) => displayBacklightWidgets.request(command));
@@ -2229,6 +2575,25 @@ function registerIpc() {
     }
   });
 
+  ipcMain.handle('touch:control', (event, phase, token, id, type, control) => {
+    if (!fromWindow(event, win, RENDERER) || !touchInput) return false;
+    try {
+      if (phase === 'end') touchInput.end(event.sender,token);
+      else if (phase === 'update') touchInput.update(event.sender,token,id,type);
+      else if (phase === 'begin') {
+        if (!['held-key','trackpad'].includes(type)) return false;
+        const page = pages.current(store.current);
+        const widgets = [...store.current.bar.widgets];
+        if (navigation.current.view === 'keys' && pages.binding(page).active) widgets.push(...page.widgets);
+        const matches = widgets.filter(item => item.id === id && item.type === type);
+        if (matches.length !== 1) return false;
+        cursorReturn?.cancel();
+        touchInput.begin(event.sender, token, matches[0], control);
+      } else return false;
+      return true;
+    } catch { return false; }
+  });
+
   function talk(channel, callback) {
     ipcMain.handle('audio:ptt:' + channel, async (event, ...args) => {
       if (!fromWindow(event, win, RENDERER)) return { ok: false, message: 'Unauthorized sender' };
@@ -2257,12 +2622,13 @@ function registerIpc() {
   });
   deck('audio:apps:change', (id, level) => {
     try {
+      if (level !== undefined) audioFades.cancel('app',id);
       audio.changeApp(id, level);
       return { ok: true };
     } catch (err) {
       return { ok: false, message: err.message };
     } finally {
-      agentAppAudio?.checkPending();
+      checkAudioReviews();
     }
   });
 
@@ -2292,19 +2658,33 @@ function registerIpc() {
       ...(result.cancelled ? { cancelled: true } : {}), ...stepResults(result) };
   });
 
+  ipcMain.on('deck:touch-boundary',(event,kind,at)=>{
+    if(cursorReturn && fromWindow(event,win,RENDERER)) cursorReturn.contact(kind,at);
+  });
+
   ipcMain.on('measurement:report', (event, batch) => {
     if (panelMeasurement?.run && fromWindow(event, win, RENDERER)) panelMeasurement.run.receive(batch);
   });
 
   ipcMain.on('renderer:ready', (event) => {
     if (!fromWindow(event, win, RENDERER)) return;
+    syncCursorReturn();
     send('deck:window-visibility', win.isVisible() && !win.isMinimized());
-    send('deck:appearance', deckAppearance(appearance.current, gameSaving));
+    send('deck:appearance', deckAppearance(nightSchedule?.apply(appearance.current) ?? appearance.current, gameSaving));
     send('deck:pet', deckPet.current);
     send('deck:aquarium', aquarium.lightingPreview?.settings ?? aquarium.current);
     send('deck:saved-habitats', savedHabitatState());
     send('deck:aquarium-lighting-preview', aquarium.lightingPreview);
     sendDeckNavigation();
+    if (pendingLink) {
+      const raw = pendingLink;
+      pendingLink = undefined;
+      const owner = win;
+      const deliver = () => receiveLink(owner === win && Date.now() <= linkDeadline ? raw : 'lastra-deck:expired');
+      if (owner.isVisible()) deliver();
+      else owner.once('show',deliver);
+    }
+    if (!launchLink && process.platform === 'win32' && process.argv.includes('--lastra-sign-in') && startup.isEnabled()) void eventTriggers?.fire('login');
     if (feeds) {
       send('feeds', feeds.snapshot());
       send('weather', feeds.snapshot().weather ?? { line: '' });
@@ -2323,7 +2703,7 @@ function registerIpc() {
 
 // ---------------------------------------------------------------- startup
 
-function start() {
+async function start() {
   if (process.platform === 'win32') setSecretStorage(safeStorage);
   if (process.platform === 'linux') {
     linuxDesktop = createLinuxDesktop({ log, x11Window: app.commandLine.getSwitchValue('ozone-platform') === 'x11',
@@ -2346,11 +2726,15 @@ function start() {
     screen.off('display-metrics-changed', updatePanelPreviewBounds);
     closePanelPreview();
   });
+  if (process.platform === 'win32' && !opts.windowed && !opts.preview && !opts.profile) {
+    linkSettings = registration(app,process.execPath,ROOT);
+  }
   const userData = app.getPath('userData');
-  restoreOnStart(userData,message => {
+  await restoreOnLaunch(userData,message => {
     log('Configuration restore failed:',message);
     dialog.showErrorBox('Configuration restore',message);
-  });
+  },{BrowserWindow,root:ROOT,italian:app.getLocale().startsWith('it')});
+  welcome = new Welcome(userData,ROOT,app.getVersion(),app.isPackaged && !opts.windowed && !opts.preview && !opts.profile && !launchLink);
   navigation = new DeckNavigation(path.join(userData, 'deck-navigation.json'), log, writeAtomicAsync);
   preferredDisplay = opts.display ?? navigation.current.preferredDisplay;
   const display = deckDisplay();
@@ -2365,6 +2749,8 @@ function start() {
     fallback: () => DEFAULT_CHOICES,
     onError: () => log('Could not read Tools pick list.'),
   });
+  usageHistory = new UsageHistory(path.join(userData, 'usage-history.json'));
+  disposables.add('App time', () => usageHistory.flush());
   statsSelection = new StatsSelection(path.join(userData, 'stats-selection.json'));
   processTelemetry = new ProcessTelemetry();
   sensorWidgets = new SensorWidgetSamples(() => liveSensors && ({
@@ -2448,11 +2834,41 @@ function start() {
     if (editor && !editor.isDestroyed() && !editor.webContents.isDestroyed()) editor.webContents.send('editor:production:modes', state);
   });
   const { StreamActivity } = require('./stream-activity');
+  const rules = process.platform === 'win32' && !opts.profile && !opts.preview && !opts.windowed
+    ? readRules(path.join(userData,'activity-rules.json'),log) : {contexts:[],triggers:[]};
+  gameSessions = new GameSessions(userData,{rules:rules.contexts,log});
+  disposables.add('game sessions',()=>gameSessions.stop());
+  const blocked = () => !win || win.isDestroyed() || deckSession.blocked || pages.locked || viewOnly.enabled ||
+    deckReveal.active || Boolean(pomodoro?.focusScreen);
+  const audioPresets = new AudioPresets(path.join(userData, 'audio-presets.json'), {
+    read: updateAudio, write: (device, level, id) => changeAudio(device, level, id), log,
+    currentGuard: () => captureDeckGuard().reason,
+  });
   streamActivity = new StreamActivity({ enabled: () => !opts.profile && navigation.current.autoStreaming,
-    current: () => activities.current.id, locked: () => pages.locked, select: id => switchActivity(id,true) });
+    rules:rules.contexts, current: () => activities.current.id, locked: blocked, select: id => switchActivity(id,true), log,
+    async apply(preset,current) {
+      await actionHistory.run({origin:'app',label:'Automatic audio preset',context:ACTIVITIES[preset],
+        activity:activities.current.id,gesture:undefined},async () => {
+        const {token} = audioPresets.review(preset,audioPresets.state());
+        if (!token || !current()) return {ok:false,message:'Audio preset unavailable.'};
+        return audioPresets.change({action:'apply',preset,token},current);
+      });
+    },
+  });
+  eventTriggers = new EventTriggers({rules:rules.triggers,current:()=>activities.current.id,blocked,log,
+    run: rule => actionHistory.run({origin:'app',label:'Event trigger',context:rule.event,
+      activity:rule.activity,gesture:undefined},async () => {
+      const press = resolveDeckPress(rule.key,'tap',pages.revision);
+      if (!press.ok || !eligibleKey(press.key) || !eligibleKey({action:press.action})) {
+        return {ok:false,message:'Choose an available sound or media key without confirmation.'};
+      }
+      return queueDeckPress(press,{allowed:()=>!blocked() && activities.current.id === rule.activity});
+    }),
+  });
   disposables.add('OBS activity', () => streamActivity.stop());
   obs.on('update', (view) => {
     streamActivity.observe(view);
+    void eventTriggers.observe(view);
     agentObsActions?.checkPending();
     agentObsOutputs?.checkPending();
     send('obs', view);
@@ -2464,6 +2880,7 @@ function start() {
   disposables.add('Windows media', () => nowPlaying.stop());
   nowPlaying.setPollInterval(intervals.media);
   audio = createAudio();
+  audioFades = new AudioFades(audio);
   disposables.add('audio', () => audio.close());
   pushToTalk = new PushToTalk(audio, {
     startGuard: startMicGuard,
@@ -2474,8 +2891,14 @@ function start() {
   });
   const cancelDeckActions = () => {
     windowsSessionRevision++;
+    appViews?.providers?.submixes?.stop();
+    appViews?.providers?.voicemod?.stop();
+    appViews?.providers?.notifications?.reset();
+    appViews?.providers?.['browser-tabs']?.stop();
+    gameSessions?.stop();
     productionModes?.interrupt();
     choicePrompts.check();
+    touchInput?.cancel();
     void pushToTalk.cancel();
     keyPresses.cancelPending();
     keyConfirmation.clear();
@@ -2484,6 +2907,20 @@ function start() {
   deckShortcuts.sync();
   function blockDeck(transition) {
     transition();
+    cursorReturn?.attach(undefined);
+    desktopPin?.stop();
+    companion?.hide();
+    peerDeck?.stop();
+    creative?.stop();
+    powerPoint?.stop();
+    voiceNavigation?.stop();
+    storageManager?.cancel();
+    clearConnections();
+    void deskLighting?.cancel();
+    satellite?.stop();
+    controlSurfaces?.stopAll();
+    extraMonitoring?.stop();
+    usageHistory.pause();
     closePanelPreview();
     setAquariumLightingPreview(null);
     deckShortcuts.sync();
@@ -2498,6 +2935,10 @@ function start() {
   }
   function unblockDeck(transition) {
     transition();
+    syncCursorReturn();
+    void nightSchedule?.sync();
+    if (!deckSession.blocked && win && !win.isDestroyed()) extraMonitoring?.start();
+    usageHistory.pause(deckSession.blocked);
     deckShortcuts.sync();
     syncWebEmbedSuspension();
     if (!deckSession.blocked && !deckReveal.active) pages.observe(readForeground.context?.());
@@ -2521,7 +2962,34 @@ function start() {
     windowShortcutMode,
     needsTitle: () => store.current.pages.some((page) => page.windowTitle),
   });
-  runner = createActionRunner({ shell, spawn, input: linuxDesktop ? linuxInput(linuxDesktop) : createInput(), audio: { change: changeAudio },
+  const input = linuxDesktop ? linuxInput(linuxDesktop) : createInput();
+  shortcutCharacter = 'mapCharacter' in input ? input.mapCharacter : undefined;
+  if (process.platform === 'win32') {
+    touchInput = new TouchInput({
+      input:{ press:input.press, move:point => input.move(screen.dipToScreenPoint(point)), scroll:input.scroll },
+      display:() => {
+        const primary = screen.getPrimaryDisplay();
+        if (primary.id === deckDisplay()?.id) return null;
+        return {id:primary.id,...primary.bounds};
+      },
+      available:() => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() &&
+        !viewOnly.enabled && !deckReveal.active && !deckSession.blocked),
+    });
+    disposables.add('touch controls', () => touchInput.cancel());
+  }
+  steamLibrary = new SteamLibrary({windows,openExternal:url => shell.openExternal(url),
+    thumbnail:bytes => {
+      const cover = nativeImage.createFromBuffer(bytes);
+      if (cover.isEmpty()) return;
+      const {width,height} = cover.getSize();
+      return cover.resize(width > height ? {width:112} : {height:112}).toDataURL();
+    },
+  });
+  runner = createActionRunner({ shell, spawn, input, openSteam:id => steamLibrary.open(id), audio: { change: changeAudio,
+      async fade(action, verify, sleep) {
+        try { return await audioFades.run(action,verify,sleep); }
+        finally { updateAudio(); checkAudioReviews(); }
+      } },
     toggleSpotify: (verifyTarget) => nowPlaying.toggle('spotify', verifyTarget), readForeground,
     selectObsScene: (action) => changeObsScene(obs, action),
     readShortcutSettings: () => store.current,
@@ -2537,6 +3005,9 @@ function start() {
     return error ? { ok: false, message: error } : { ok: true };
   }
   const openExternal = (url) => shell.openExternal(url);
+  widgetSources = new WidgetSources(path.join(userData, 'widget-sources.json'), {
+    openFile: openConfig, openExternal, weather: () => feeds.settings().weather,
+  });
   const workspaces = new Workspaces(path.join(userData, 'workspaces.json'), {
     activity: () => activities.current.id,
     assign(entry) {
@@ -2553,7 +3024,7 @@ function start() {
     toScreenRect: (rect) => screen.dipToScreenRect(null, rect),
     readShortcutLink: (file) => shell.readShortcutLink(file),
   });
-  webEmbedHost = new WebEmbedHost({ BrowserWindow, WebContentsView, session, ipcMain, getOwner: () => win, openExternal });
+  webEmbedHost = new WebEmbedHost({ BrowserWindow, WebContentsView, session, ipcMain, getOwner: () => win, openExternal, language: () => interfaceLanguage.language });
   disposables.add('web embeds', () => webEmbedHost.dispose());
   syncWebEmbedSuspension();
   const webEmbeds = new WebEmbeds(path.join(app.getPath('userData'), 'web-embeds.json'), { host: webEmbedHost, openConfig, openExternal });
@@ -2571,6 +3042,8 @@ function start() {
   const timerAlert = (id, name) => ({ id: `timer:${id}`, name, viewId: undefined, targetId: undefined, source: 'Timers' });
   timers = new Timers(path.join(userData, 'timers.json'), { onChange(state, { completed, cleared }) {
     for (const { id, label, endedAt } of completed) {
+      deskLighting?.observe('timer');
+      void eventTriggers?.fire('timer',id);
       const at = new Date(endedAt).toLocaleTimeString(store?.current?.locale, { hour: '2-digit', minute: '2-digit' });
       alerts.update(timerAlert(id, label), 'active', `Finished at ${at}`);
     }
@@ -2585,6 +3058,8 @@ function start() {
   disposables.add('soundboard', () => soundboard.close());
   // A locked or sleeping PC should not keep playing clips nobody can stop from the deck.
   for (const event of ['lock-screen', 'suspend']) power.on('soundboard', event, () => soundboard.stopAll());
+  extraMonitoring=new ExtraMonitoring(userData,{log,supported:process.platform==='win32' && !opts.windowed && !opts.preview});
+  disposables.add('extra monitoring',()=>extraMonitoring.stop());
   let readSystemPower;
   const powerStatus = new PowerStatus({
     readSystem: () => (readSystemPower ??= createPowerReader())(),
@@ -2612,13 +3087,20 @@ function start() {
   });
   if (opts.measureDeck) {
     const cursor = createPanelPointerReader();
+    let measuredBounds;
     panelMeasurement = new PanelMeasurements({
-      input: () => ({ cursor: cursor(), window: readForeground.windowId?.() ?? null }),
+      input: () => {
+        const point=cursor();
+        return { cursor:point, window:readForeground.windowId?.() ?? null, onPanel:point && measuredBounds ?
+          point.x>=measuredBounds.x && point.x<measuredBounds.x+measuredBounds.width &&
+          point.y>=measuredBounds.y && point.y<measuredBounds.y+measuredBounds.height : undefined };
+      },
       resources: () => resources.snapshot(),
       setup() {
         const page = pages.current(store.current);
         const display = edge ?? screen.getPrimaryDisplay();
         const bounds = process.platform === 'win32' ? screen.dipToScreenRect(null, display.bounds) : display.bounds;
+        measuredBounds = edge && !opts.windowed ? bounds : null;
         return {
           lastra: app.getVersion(), view: navigation.current.view, display: { width: bounds.width, height: bounds.height,
             rotation: display.rotation, scale: display.scaleFactor }, windowed: opts.windowed,
@@ -2648,6 +3130,7 @@ function start() {
     },
     onResult(check, status, result) {
       incidentTimeline.observe(check, status);
+      if (status==='down' && alerts.entries.get('service:'+check.id)?.status!=='active') deskLighting?.observe('alert');
       if (status === 'down' || status === 'up') {
         alerts.update({ id: `service:${check.id}`, name: check.name, viewId: 'service-health', targetId: check.id,
           source: 'Service health' }, status === 'down' ? 'active' : 'recovered', result.detail);
@@ -2656,6 +3139,7 @@ function start() {
   });
   disposables.add('service health', () => serviceHealth.stop());
   navigationBadges = new NavigationBadges({
+    notificationCount: () => appViews?.providers?.notifications?.count(),
     alertCount: () => alerts.unacknowledgedCount(),
     serviceChecks: () => serviceHealth.badgeChecks(),
     timerCount: () => productionTimers.activeCount(),
@@ -2666,6 +3150,7 @@ function start() {
     openConfig,
     onRules: (ids) => alerts.retireMissing('Hardware thresholds', ids.map((id) => `hardware:${id}`)),
     onResult(rule, active, detail) {
+      if (active && alerts.entries.get('hardware:'+rule.id)?.status!=='active') deskLighting?.observe('alert');
       alerts.update({ id: `hardware:${rule.id}`, name: rule.name, viewId: 'hardware-thresholds', targetId: rule.id,
         source: 'Hardware thresholds' }, active ? 'active' : 'recovered', detail);
     },
@@ -2686,6 +3171,12 @@ function start() {
     openConfig, openExternal, storage: process.platform === 'win32' ? safeStorage : undefined,
   });
   disposables.add('Spotify account', () => spotifyAccount.close());
+  scriptStates = new ScriptStates({
+    profile: () => store.current, activity: () => activities.current.id,
+    allowed: id => Boolean(agentAccess?.state.enabled && !agentAccess.state.paused && agentService &&
+      !agentService.locked && agentService.client(id)?.scopes.includes('script-states')),
+    publish: values => send('deck:script-states', values),
+  });
   agentRuns = new RunActivity({ activity: () => activities.current.id, client: (id) => agentAccess?.client(id),
     available: () => Boolean(agentAccess?.state.enabled && !agentAccess.state.paused && agentService && !agentService.locked) });
   const snippets = new SnippetLibrary(path.join(userData, 'snippets.json'), {
@@ -2708,11 +3199,171 @@ function start() {
       && !deckReveal.active && navigation.current.view === 'apps' && appViews?.settings.selected === 'kubernetes' && win,
   });
   disposables.add('Kubernetes view', () => kubernetesView.stop());
+  agentWorkflows = new AgentWorkflows({
+    file: path.join(userData, 'agent-workflows.json'), openConfig, activity: () => activities.current.id,
+    clients: () => agentAccess?.state.enabled && !agentAccess.state.paused && agentService && !agentService.locked
+      ? agentAccess.activeClients() : [],
+    page: () => pages.current(store.current).id, agenda: () => dashboardAgenda.snapshot(),
+  });
+  const sessions = new AgentSessions(userData,{
+    workflows: agentWorkflows,
+    activity:() => activities.current.id, shell, openConfig, runs:agentRuns, claude:() => appViews.providers.claude,
+    available:codex => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() &&
+      !deckReveal.active && !deckSession.blocked && !viewOnly.enabled && navigation.current.view === 'apps' &&
+      appViews?.settings.selected === (codex ? 'codex' : 'agent-activity')),
+  });
+  deskLighting=new DeskLighting(path.join(userData,'desk-lighting.json'),{
+    allowed:()=>!opts.preview && !opts.windowed && !deckSession.blocked && !viewOnly.enabled &&
+      !deckReveal.active && !pomodoro?.focusScreen && Boolean(win?.isVisible() && !win.isMinimized()),
+    gaming:()=>gameSaving || Boolean(gameSessions.active),audio:audioPresets,workspaces,openConfig,
+  });
+  meetings=Object.fromEntries(['teams','zoom','meet'].map(app=>['call-'+app,new MeetingView(app,{
+    agenda:dashboardAgenda,foreground:()=>readForeground.context?.({fresh:true}),
+    windowsMute:()=>readMacroState('microphones-muted'),
+    allowed:()=>!deckSession.blocked && !viewOnly.enabled && !deckReveal.active && !pomodoro?.focusScreen &&
+      navigation.current.view==='apps' && Boolean(win?.isVisible() && !win.isMinimized()),
+  })]));
+  disposables.add('meeting controls',()=>{for(const service of Object.values(meetings)) service.dispose();});
+  creative=new CreativeWorkspace(userData,{
+    openConfig,
+    context:()=>{
+      if (deckSession.blocked || viewOnly.enabled || deckReveal.active || pomodoro?.focusScreen ||
+          !win?.isVisible() || win.isMinimized() || navigation.current.view!=='apps') return null;
+      const active=readForeground.context?.({fresh:true});
+      const exe=active?.executable?.toLowerCase();
+      const window=active?.id??active?.windowId;
+      if (!exe || !Object.hasOwn(creativeApps,exe) || !window ||
+          window!==pages.foregroundWindow || !pages.foregroundPresent) return null;
+      const page=pages.current(store.current);
+      if (!pages.binding(page).active) return null;
+      const keys=[];
+      for (const [source,prefix] of [[page,''],[keyContext('bar:'),'bar:']]) {
+        for (const item of source?.keys??[]) {
+          if (!item?.id) continue;
+          const key=store.findKey(item.id,source);
+          if (!key || key.confirm || key.release || key.unavailable || key.action?.type!=='hotkey' || shortcutUnavailableHere(key.action)) continue;
+          keys.push({id:prefix+item.id,label:key.label||item.id});
+        }
+      }
+      return {keys,exe,revision:pages.revision,window};
+    },
+    run:(id,allowed,signal)=>{
+      const press=resolveDeckPress(id,'tap',pages.revision);
+      if (!press.ok || press.key.confirm || press.key.release || press.action.type!=='hotkey' || !allowed()) return {ok:false};
+      return queueDeckPress(press,{allowed,signal});
+    },
+  });
+  disposables.add('creative tools',()=>creative.stop());
+  peerDeck=new (require('./peer-deck').PeerDeck)(userData,{
+    storage:safeStorage,
+    allowed:()=>!opts.windowed && !opts.preview && !deckSession.blocked && !viewOnly.enabled &&
+      !deckReveal.active && !pomodoro?.focusScreen,
+    visible:()=>navigation.current.view==='apps' && appViews?.settings.selected==='peer-deck' &&
+      Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()),
+  });
+  await peerDeck.load();
+  disposables.add('peer deck',()=>peerDeck.stop());
+  satellite=new (require('./companion-satellite').CompanionSatellite)({
+    allowed:()=>!opts.windowed && !opts.preview && !deckSession.blocked && !viewOnly.enabled &&
+      !deckReveal.active && !pomodoro?.focusScreen && navigation.current.view==='apps' &&
+      appViews?.settings.selected==='bitfocus' && Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()),
+  });
+  disposables.add('Bitfocus Satellite',()=>satellite.stop());
+  controlSurfaces=new ControlSurfaces(userData,{
+    context:()=>({
+      scope:store?.current,
+      allowed:!opts.windowed && !opts.preview && !deckSession.blocked && !viewOnly.enabled &&
+        !deckReveal.active && !pomodoro?.focusScreen && Boolean(win?.isVisible() && !win.isMinimized()),
+      get microphones(){return liveAudio?.inputs?.map(({id,name})=>({id,name}));},
+      get keys(){
+        const available=(keys,prefix='')=>(keys??[]).filter(key=>key?.action && !key.confirm && !key.release)
+          .map(({id,label})=>({id:prefix+id,label}));
+        return [...available(pages.current(store.current)?.keys),...available(store.current.bar?.keys,'bar:')];
+      },
+    }),
+    run:(id,allowed,signal)=>{
+      const press=resolveDeckPress(id,'tap',pages.revision);
+      if (!press.ok || press.key.confirm || press.key.release || !allowed()) return {ok:false};
+      return queueDeckPress(press,{allowed,signal});
+    },
+    talk:pushToTalk,state:readMacroState,openConfig,
+  });
+  disposables.add('control surfaces',()=>controlSurfaces.stopAll());
+  linkedServices=Object.fromEntries(connectedKinds.map(kind=>[kind,new ConnectedService(kind,userData,{
+    storage:safeStorage,openExternal,
+    player:entry=>webEmbedHost.open(entry),
+    preview:()=>navigation.current.view==='apps' && obs?.view?.status==='connected'
+      ? obs.previewScene(obs.view.generation) : {ok:false},
+    allowed:()=>!deckSession.blocked && !viewOnly.enabled && !deckReveal.active && !pomodoro?.focusScreen,
+  })]));
+  disposables.add('connected accounts',clearConnections);
+  const voiceViewOpen=id=>!opts.windowed && !opts.preview && !deckSession.blocked && !viewOnly.enabled &&
+    !deckReveal.active && !pomodoro?.focusScreen && Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()) &&
+    navigation.current.view==='apps' && appViews?.settings.selected===id;
+  const submixes=new Submixes({
+    available:()=>voiceViewOpen('submixes'),
+    confirm:async (mix,index,action,value)=>{
+      const t=label=>translate(interfaceLanguage.language,label);
+      const detail=action==='mute' ? t('Mute') : t('Input')+' '+(index+1)+' → '+mix;
+      const result=await dialog.showMessageBox(win,{type:'question',defaultId:0,cancelId:0,
+        buttons:[t('Cancel'),t('Apply')],message:mix+' · '+(mix==='A1'?t('Monitor mix'):t('Stream mix')),
+        detail:detail+' · '+t(value?'On':'Off')});
+      return result.response===1;
+    },
+  });
+  disposables.add('submixes',()=>submixes.stop());
+  const discord=new DiscordView(path.join(userData,'discord.json'),{
+    available:()=>voiceViewOpen('discord'),session:()=>windowsSessionRevision,
+    windows,foreground:()=>readForeground.context?.({fresh:true}),windowsMute:()=>readMacroState('microphones-muted'),
+    list:()=>audio.listAppControls(),edit:openConfig,open:openExternal,
+    set:(id,level,revision,valid)=>{
+      audioFades.cancel('app',id);
+      try {audio.setAppLevel(id,level,revision,valid);}
+      finally {checkAudioReviews();}
+    },
+  });
+  const voicemod=new Voicemod({available:()=>voiceViewOpen('voicemod')});
+  disposables.add('Discord',()=>discord.dispose());
+  disposables.add('Voicemod',()=>voicemod.stop());
+  const notifications = new NotificationFeed({
+    cache:path.join(userData,'notification-helper'),
+    available:()=>!opts.preview && !opts.windowed && !deckSession.blocked && !deckReveal.active &&
+      !pomodoro?.focusScreen && !viewOnly.enabled && win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() &&
+      navigation.current.view==='apps' && appViews?.settings.selected==='notifications',
+    session:()=>windowsSessionRevision,
+    meeting:meetings['call-teams'],
+    changed:()=>navigationBadges?.refresh(),
+    confirm:async (action,caller) => {
+      const t=label=>translate(interfaceLanguage.language,label);
+      const message=action==='enable' ? t('Read recent Windows notifications for this session?') :
+        action==='answer' ? t('Answer this Teams call with audio?') : t('Decline this Teams call?');
+      const detail=action==='enable' ? t('Notification text stays in memory. Lastra reads only while this view is open. Windows may ask for permission.') : caller;
+      const result=await dialog.showMessageBox(win,{type:'question',message,detail,defaultId:0,cancelId:0,
+        buttons:[t('Cancel'),t(action==='enable'?'Allow this session':action==='answer'?'Answer':'Decline')]});
+      return result.response===1;
+    },
+  });
+  disposables.add('notifications',()=>notifications.reset());
+  const flightPanel = new FlightPanel({
+    fork: (file, args, options) => utilityProcess.fork(file, args, options), canWrite: () => !viewOnly.enabled,
+    canRead: () => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !deckSession.blocked
+      && !deckReveal.active && navigation.current.view === 'apps' && appViews.settings.selected === 'flight'),
+  });
+  disposables.add('flight panel', () => flightPanel.stop());
+  const { VirtualController } = require('./virtual-controller');
+  const virtualController = new VirtualController({
+    fork: (file,args,options) => utilityProcess.fork(file,args,options),
+    active: game => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !deckSession.blocked
+      && !viewOnly.enabled && !deckReveal.active && navigation.current.view === 'apps'
+      && appViews.settings.selected === 'virtual-controller' && readForeground.context?.()?.executable?.toLowerCase() === game),
+  });
+  disposables.add('virtual controller', () => virtualController.stop());
   appViews = new AppViews(path.join(app.getPath('userData'), 'app-views.json'), {
     icon: lucideIcon, run: runner.run, actionHistory,
     windowIcons: readWindowIcons,
     providers: {
       wsl: new WslProvider({ run: runner.run }),
+      notifications, discord, voicemod, submixes,
       vscode: vscodeView,
       projects: new ProjectPalette(path.join(userData, 'projects.json'), {
         currentProject: () => vscodeView.currentProject(), openConfig, openExternal,
@@ -2724,6 +3375,29 @@ function start() {
               || appViews.settings.selected !== 'projects' ? 'Open Projects on the deck again.' : undefined);
         },
       }),
+      ...linkedServices,
+      ...meetings,
+      creative,
+      'desk-lighting':deskLighting,
+      bitfocus:satellite,'peer-deck':peerDeck,
+      'remote-access':new (require('./remote-access').RemoteAccess)({
+        accounts: linkedServices.sunshine,
+        active: () => process.platform==='win32' && voiceViewOpen('remote-access') && !appViews.automatic,
+        session: () => windowsSessionRevision,
+        displays: () => screen.getAllDisplays().map(display => ({
+          ...screen.dipToScreenRect(null,display.bounds), label:display.label,
+        })),
+        async confirm(id,monitor) {
+          const t = label => translate(interfaceLanguage.language,label);
+          const result = await dialog.showMessageBox(win,{type:'warning',defaultId:0,cancelId:0,
+            message:id==='tailscale'?t('Disconnect Tailscale on this PC?'):t('End the Sunshine session and close the streamed app?'),
+            detail:id==='tailscale'?t('This may interrupt remote access. Reconnect in Tailscale.') :
+              [monitor,t('Unsaved work in the streamed app may be lost.')].filter(Boolean).join(' · '),
+            buttons:[t('Cancel'),t('Disconnect')],signal:AbortSignal.timeout(30000)});
+          return result.response===1;
+        },
+      }),
+      'control-surfaces':controlSurfaces,
       docker,
       claude: new ClaudeView(app.getPath('userData'), { openConfig, run: runner.run, windows }),
       chatgpt: new ChatGptView(path.join(app.getPath('userData'), 'chatgpt.json'), {
@@ -2742,23 +3416,85 @@ function start() {
       terminal: terminalView,
       notes: new NotesView(path.join(userData, 'notes.json')),
       'clipboard-pins': clipboardPins,
-      'service-health': serviceHealth,
+      'service-health': new NetworkView(serviceHealth, {visible: () => Boolean(process.platform === 'win32' &&
+        win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !deckSession.blocked &&
+        !deckReveal.active && navigation.current.view === 'apps' && appViews.settings.selected === 'service-health')}),
       syncthing: new SyncthingView(path.join(userData, 'syncthing.json'), { openConfig, openExternal }),
       prometheus: new PrometheusView(path.join(userData, 'prometheus.json'), { openConfig, openExternal,
         canRead: () => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !deckSession.blocked && !deckReveal.active) }),
       'hardware-thresholds': telemetryThresholds,
       kubernetes: kubernetesView,
-      'audio-presets': new AudioPresets(path.join(userData, 'audio-presets.json'), {
-        read: updateAudio, write: (device, level, id) => changeAudio(device, level, id), log,
-        currentGuard: () => captureDeckGuard().reason,
-      }),
+      'audio-presets': audioPresets,
       resources,
-      power: powerStatus,
+      power: {snapshot:()=>({...powerStatus.snapshot(),peripherals:extraMonitoring.battery?.snapshot()})},
       watchlist,
       'action-history': actionHistory,
-      'agent-activity': { snapshot: () => agentRuns.snapshot(), change: (command) => agentRuns.changeFromDeck(command) },
+      codex: { snapshot:() => sessions.snapshot(true), change:command => sessions.change(command,true) },
+      'agent-activity': { snapshot:() => sessions.snapshot(), change:command => sessions.change(command) },
       'web-embeds': webEmbeds,
       workspaces,
+      'game-captures': new GameCaptures({
+        folder:path.join(app.getPath('videos'),'Captures'),
+        available:() => Boolean(process.platform === 'win32' && win && !win.isDestroyed() &&
+          win.isVisible() && !win.isMinimized() && !deckSession.blocked && !deckReveal.active &&
+          !viewOnly.enabled && navigation.current.view === 'apps' && appViews.settings.selected === 'game-captures'),
+        foreground:() => windows()?.foreground({appId:false,title:false}),
+        send:keys => input.sendChord(parseCombo(keys)),show:file => shell.showItemInFolder(file),
+      }),
+      'browser-tabs': new BrowserTabs({
+        session:() => windowsSessionRevision,
+        available:() => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() &&
+          !deckSession.blocked && !deckReveal.active && !viewOnly.enabled &&
+          navigation.current.view === 'apps' && appViews.settings.selected === 'browser-tabs'),
+      }),
+      'desktop-tools': new DesktopTools(path.join(userData,'desktop-favourites.json'),{
+        windows, shell,
+        layout:{
+          session:() => windowsSessionRevision,
+          displays:() => screen.getAllDisplays().map((display,index) => ({
+            id:display.id, name:(index+1) + ' · ' + (display.label || display.size.width + '×' + display.size.height),
+            area:screen.dipToScreenRect(null,display.workArea),
+          })),
+          pick:async () => {
+            const result = await dialog.showOpenDialog(win,{title:'VirtualDesktop11.exe',properties:['openFile'],
+              filters:[{name:'VirtualDesktop11.exe',extensions:['exe']}]});
+            return result.canceled ? null : result.filePaths[0];
+          },
+          approve:async (file,hash) => {
+            const result = await dialog.showMessageBox(win,{type:'warning',defaultId:0,cancelId:0,
+              buttons:['Cancel','Allow this session'].map(label => translate(interfaceLanguage.language,label)),
+              message:translate(interfaceLanguage.language,'Run this program to move windows between desktops?'),
+              detail:translate(interfaceLanguage.language,'Only allow a copy you trust. It runs with your Windows permissions.') +
+                '\n' + file + '\nSHA-256 · ' + hash});
+            return result.response === 1;
+          },
+        },
+        available:() => Boolean(process.platform === 'win32' && win && !win.isDestroyed() &&
+          win.isVisible() && !win.isMinimized() && !deckSession.blocked && !deckReveal.active &&
+          !viewOnly.enabled && navigation.current.view === 'apps' && appViews.settings.selected === 'desktop-tools'),
+        confirm:async ({title,path:file}) => {
+          const session = windowsSessionRevision;
+          const result = await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Close window'].map(label => translate(interfaceLanguage.language,label)),
+            cancelId:0,defaultId:0,message:translate(interfaceLanguage.language,'Close this window?'),detail:title + '\n' + file});
+          return result.response === 1 && session === windowsSessionRevision;
+        },
+      }),
+      connectors: new ConnectorsView(widgetSources, { alerts, canWrite: () => !viewOnly.enabled,
+        canRead: () => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !deckSession.blocked
+          && !deckReveal.active && navigation.current.view === 'apps' && appViews.settings.selected === 'connectors') }),
+      flight: flightPanel,
+      'virtual-controller': virtualController,
+      'local-lights': new LocalLights(path.join(userData, 'local-lights.json'), { openConfig, storage: safeStorage,
+        canWrite: () => !viewOnly.enabled,
+        canRead: () => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !deckSession.blocked
+          && !deckReveal.active && navigation.current.view === 'apps' && appViews.settings.selected === 'local-lights') }),
+      'home-assistant': new HomeAssistantView(path.join(userData, 'home-assistant.json'), { openConfig, openExternal,
+        canWrite: () => !viewOnly.enabled,
+        canRead: () => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !deckSession.blocked
+          && !deckReveal.active && navigation.current.view === 'apps' && appViews.settings.selected === 'home-assistant') }),
+      'local-ai': new LocalAIView(path.join(userData, 'local-ai.json'), { openConfig, openExternal,
+        canRead: () => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !deckSession.blocked
+          && !deckReveal.active && navigation.current.view === 'apps' && appViews.settings.selected === 'local-ai') }),
       'github-checks': new GitHubChecksView(path.join(userData, 'github-checks.json'), { openConfig, openExternal,
         canRead: () => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && !deckSession.blocked
           && !deckReveal.active && navigation.current.view === 'apps' && appViews.settings.selected === 'github-checks') }),
@@ -2768,6 +3504,8 @@ function start() {
     onUpdate: (snapshot, focusChanged) => send(focusChanged ? 'app-views:focus' : 'app-views:updated', snapshot),
   });
   disposables.add('app views', () => appViews.close());
+  checkProvider = integrationChecks({obs,spotify:spotifyAccount,services:serviceHealth,audio,providers:appViews.providers,
+    allowed:()=>!deckSession.blocked && !viewOnly.enabled && !deckReveal.active && !pomodoro?.focusScreen});
   integrationSetup = new IntegrationSetup({ sources: {
     obs: () => obs.view,
     spotify: () => cachedSpotifySetup(spotifyAccount),
@@ -2779,6 +3517,7 @@ function start() {
   }, actions: integrationSetupActions({ dataDirectory: userData, sourceRoot: ROOT, openLocal: openConfig, openExternal }) });
   if (process.platform === 'win32' && !opts.profile) {
     agentAccess = new AgentAccess(path.join(userData, 'agent-access.json'), { log });
+    agentSetup = new ClientSetup({ root: ROOT, access: agentAccess, appData: app.getPath('appData') });
     agentEvents = new AgentEvents();
     disposables.add('agent events', () => agentEvents.close());
     agentDrafts = new AgentDrafts();
@@ -2798,6 +3537,44 @@ function start() {
       drafts: agentDrafts, history: actionHistory, approve, openEditor: offerEditorDraft,
       readContext: () => ({ activity: activities.current.id, store, label: ACTIVITIES[activities.current.id] + ' profile' }),
     });
+    const reviewSurface=()=>win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() &&
+      !deckSession.blocked && !deckReveal.active && !viewOnly.enabled && !pomodoro?.focusScreen ? win:null;
+    agentIntegrations = new (require('./mcp-integrations').Integrations)({
+      providers: { ...appViews.providers, simhub: { snapshot: () => simHub.snapshot() } },
+      approve, history: actionHistory, canReview: reviewSurface,
+      visible: source => Boolean(reviewSurface() && (source === 'simhub' ? simHub?.visible() && simHub.socket :
+        navigation.current.view === 'apps' && !appViews.automatic && appViews.settings.selected === source)),
+      describeKey: id => {
+        const bar = id.startsWith('bar:');
+        const page = bar ? keyContext('bar:') : pages.current(store.current);
+        const key = page && store.findKey(bar ? id.slice(4) : id, page);
+        if (!key || key.action?.type !== 'hotkey' || key.confirm || key.release || key.unavailable) return null;
+        return { key: key.label || id, shortcut: key.action.keys };
+      },
+    });
+    agentProduction = new (require('./mcp-production').Production)({
+      providers: appViews.providers, approve, history: actionHistory, canReview: reviewSurface,
+      visible: source => Boolean(reviewSurface() && navigation.current.view === 'apps' &&
+        !appViews.automatic && appViews.settings.selected === source),
+    });
+    agentProductivity = new (require('./mcp-productivity').Productivity)({
+      providers:{...appViews.providers,timers,agenda:dashboardAgenda},approve,history:actionHistory,canReview:reviewSurface,
+      visible:source=>Boolean(reviewSurface() && (source==='timers' ? navigation.current.view==='keys':
+        source==='agenda'?navigation.current.view==='dashboard':navigation.current.view==='apps' && appViews.settings.selected===source)),
+    });
+    agentDevelopment = new (require('./mcp-development').Development)({
+      providers:appViews.providers,approve,history:actionHistory,
+      canReview:reviewSurface,
+    });
+    agentReusable = new (require('./mcp-reusable').AgentReusable)({
+      approve,history:actionHistory,copy:value=>clipboard.writeText(value),
+      canReview:reviewSurface,
+      selected:()=>clipboardPins.selectedPin(),
+    });
+    agentPermissions = new AgentChoices({ approve, history: actionHistory, timeout: 45000,
+      canReview: () => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() &&
+        !deckSession.blocked && !deckReveal.active && !viewOnly.enabled && !pomodoro?.focusScreen),
+    });
     agentChoices = new AgentChoices({ approve, history: actionHistory,
       canReview: () => Boolean(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
         && !deckSession.blocked && !deckReveal.active && !viewOnly.enabled),
@@ -2810,11 +3587,81 @@ function start() {
         return { active: activities.current.id, saved: !navigation.unsaved && navigation.current.activity === id };
       },
     });
+    agentSurface = new (require('./mcp-surface-controls').SurfaceControls)({
+      approve, history: actionHistory,
+      context() {
+        const owner = reviewSurface();
+        const view = navigation.current.view;
+        if (!owner || opts.preview || !['keys', 'apps'].includes(view)) return null;
+        const profile = store.current;
+        const page = pages.current(profile);
+        if (view === 'keys' && (page.generated || !pages.binding(page).active)) return null;
+        if (view === 'apps' && appViews.automatic) return null;
+        return { owner, profile, view, page: page.id, activity: activities.current.id, revision: pages.revision,
+          size: owner.getContentSize(), sheet: deckSheet, largeKeys: appearance.current.largeKeys,
+          session: windowsSessionRevision, windowMode: opts.windowed,
+          app: view === 'apps' ? appViews.views.get(appViews.settings.selected) : undefined,
+          layout: view === 'keys' ? toView(profile, { page }) : undefined };
+      },
+      execute(item, state, allowed, progress) {
+        if (item.kind === 'widget') return keyPresses.run('widget:' + item.id, 'ignore', async () => {
+          if (!allowed()) return IGNORED;
+          timers.change(item.action);
+          return { ok: true };
+        });
+        return queueDeckPress({ id: item.id, kind: 'tap', revision: state.revision,
+          key: { id: item.id, label: item.label }, page: { id: 'app:' + item.source, name: item.source, apps: [] },
+          action: item.action, binding: { active: true } }, { allowed, ...progress });
+      },
+    });
+    agentBatches = new AgentBatches({ drafts: agentDrafts, prepare: prepareAgentPress, approve, history: actionHistory,
+      activity: () => activities.current.id, canReview: reviewSurface, draftChanged: () => agentApply.checkPending() });
     agentActions = new AgentActions({ prepare: prepareAgentPress, history: actionHistory, approve });
+    deckLinks = new DeckLinks({
+      history: actionHistory, approve, activity: agentActivitySwitch, actions: agentActions,
+      ready: () => Boolean(linkSettings?.enabled() && win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() &&
+        !deckSession.blocked && !viewOnly.enabled && !deckReveal.active && !pomodoro?.focusScreen && !pages.locked),
+      current: () => ({revision:pages.revision,owner:win,profile:store.current}),
+      navigate: navigateDeck,
+      surface: (kind,id,revision) => new Promise(resolve => {
+        const owner = win;
+        const token = randomUUID();
+        const done = ok => {
+          clearTimeout(timer);
+          ipcMain.off('deck:link-result',answer);
+          resolve(ok);
+        };
+        const answer = (event,value) => {
+          if (owner === win && fromWindow(event,owner,RENDERER) && value?.token === token) done(value.shown === true);
+        };
+        const timer = setTimeout(()=>done(false),2000);
+        ipcMain.on('deck:link-result',answer);
+        send('deck:link',{kind,id,revision,token});
+      }),
+    });
     const agentAudio = new AgentAudioReader({ readState: () => liveAudio, listPlayback: () => audio.listOutputs(),
       listApps: () => audio.listAppControls(), pinStatus: (apps) => appMixerPins.withStatus(apps), readPeaks: (ids) => audio.readVerifiedPeaks(ids) });
     const canReviewAudio = () => win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
       && !viewOnly.enabled && !deckReveal.active && !deckSession.blocked && win;
+    const {AgentMixerPins,AgentMeeting}=require('./mcp-audio-extras');
+    const audioReview={approve,history:actionHistory,canReview:canReviewAudio,
+      alias:(owner,kind,id)=>agentAudio.alias(owner,kind,id)};
+    agentTalk=new (require('./mcp-talk').AgentTalk)({...audioReview,talk:pushToTalk,
+      canReview:()=>!opts.windowed && !opts.preview && !pomodoro?.focusScreen && !voiceNavigation?.session && canReviewAudio(),
+      read:()=>audio.read()});
+    disposables.add('agent push-to-talk',()=>agentTalk.stop());
+    agentPins=new AgentMixerPins({...audioReview,
+      read:()=>appMixerPins.withStatus(audio.listApps()),
+      write:(_device,pinned,id,before,_endpoint,current)=>{
+        if (!current() || appMixerPins.pins.has(id)!==before) throw Error('Mixer state changed');
+        appMixerPins.set(id,pinned,()=>audio.listApps());
+        refreshTray();
+      },
+    });
+    agentMeeting=new AgentMeeting({...audioReview,active:()=>{
+      const selected=appViews.settings.selected;
+      return navigation.current.view==='apps' && Object.hasOwn(meetings,selected)?meetings[selected]:undefined;
+    }});
     agentAppAudio = new AgentAppAudio({ read: () => audio.listAppControls(), alias: (owner, kind, id) => agentAudio.alias(owner, kind, id),
       revision: (owner, id, stamp) => agentAudio.appRevision(owner, id, stamp), approve, history: actionHistory,
       canReview: canReviewAudio,
@@ -2857,6 +3704,11 @@ function start() {
           && !deck.sessionChanged() && !deck.blocked());
       },
     });
+    agentWorkflows.jobs = agentProjectActions;
+    agentProjectActions.onFailure = (activity, status) => agentWorkflows.publish('job-failed', activity, { status });
+    disposables.add('workflow rules', watchMonitorConfig(agentWorkflows.file, () => {
+      try { agentWorkflows.reload(); } catch { agentWorkflows.clear(); }
+    }, () => agentWorkflows.clear()));
     agentWorkspaceApply = new AgentWorkspaceApply({ inventory: workspaceInventory, approve, history: actionHistory,
       canArrange: () => Boolean(win && !win.isDestroyed() && win.isVisible() && !viewOnly.enabled && !deckReveal.active && !deckSession.blocked) });
     agentAlertAck = new AgentAlertAck({ inbox: alerts, approve, history: actionHistory,
@@ -2889,10 +3741,13 @@ function start() {
       profile: () => activities.current.id, history: actionHistory, events: agentEvents, log,
       projectAllowed: (binding) => agentProjects.grantCurrent(binding),
       onChange() {
+        agentWorkflows.reconcile();
         agentApply.checkPending();
-        agentChoices.checkPending();
+        checkAgentTextReviews();
         agentActivitySwitch.checkPending();
         agentActions.checkPending();
+        agentBatches.checkPending();
+        agentSurface.runner.checkPending();
         agentWorkspaceApply.checkPending();
         agentAlertAck.checkPending();
         agentObsActions.checkPending();
@@ -2900,7 +3755,7 @@ function start() {
         agentAudioActions.checkPending();
         agentAudioMuteActions.checkPending();
         agentAudioRouting.checkPending();
-        agentAppAudio.checkPending();
+        checkAudioReviews();
         agentWindowsMedia.checkPending();
         agentSpotifyActions.checkPending();
         refreshTray();
@@ -2941,12 +3796,28 @@ function start() {
           return result;
         },
         profile_changes: (parameters, client, authorized) => agentApply.change(client, parameters, authorized),
+        integration_view: (parameters, client, authorized) => agentIntegrations.read(parameters, client, authorized),
+        integration_request: (parameters, client, authorized) => agentIntegrations.change(parameters, client, authorized),
+        production_view: (parameters,client,authorized)=>agentProduction.read(parameters,client,authorized),
+        production_request: (parameters,client,authorized)=>agentProduction.change(parameters,client,authorized),
+        productivity_view: (parameters,client,authorized)=>agentProductivity.read(parameters,client,authorized),
+        productivity_request: (parameters,client,authorized)=>agentProductivity.change(parameters,client,authorized),
+        development_view: (parameters,client,authorized)=>agentDevelopment.read(parameters,client,authorized),
+        development_request: (parameters,client,authorized)=>agentDevelopment.change(parameters,client,authorized),
+        snippet_copy: (parameters,client,authorized)=>agentReusable.change(false,parameters,client,authorized),
+        pin_share: (parameters,client,authorized)=>agentReusable.change(true,parameters,client,authorized),
+        agent_permission: (parameters, client, authorized) => agentPermissions.change(parameters, client, authorized),
         agent_choice: (parameters, client, authorized) => agentChoices.change(parameters, client, authorized),
         profile_activity: (parameters, client, authorized) => agentActivitySwitch.change(client, parameters, authorized),
         app_view_draft: (parameters, client) => agentAppViewDrafts.change(client.id, activities.current.id, parameters),
         monitoring_draft: (parameters, client) => agentMonitoringDrafts.change(client.id, activities.current.id, parameters),
         gesture_fixture: (parameters, client, authorized) => agentGestureFixtures.change(client.id, activities.current.id, parameters, authorized),
+        surface_controls: () => agentSurface.read(),
+        surface_action: (parameters, client, authorized) => agentSurface.runner.change(client, parameters, authorized),
+        workflow_reports: (parameters, client, authorized) => agentWorkflows.read(client, parameters, authorized),
+        batch: (parameters, client, authorized) => agentBatches.change(client, parameters, authorized),
         registered_action: (parameters, client, authorized) => agentActions.change(client, parameters, authorized),
+        script_state: (parameters, client, authorized) => scriptStates.change(parameters, client, authorized),
         agent_run: (parameters, client, authorized) => agentRuns.change(parameters, client, authorized),
         telemetry_read: (parameters) => readTelemetry(parameters, {
           stats: () => stats?.snapshot({ refresh: false }), power: () => powerStatus.snapshot(), usage: () => resources.snapshot(),
@@ -2959,6 +3830,10 @@ function start() {
         audio_action: (parameters, client, authorized) => agentAudioActions.change(client, parameters, authorized),
         audio_mute: (parameters, client, authorized) => agentAudioMuteActions.change(client, parameters, authorized),
         audio_route: (parameters, client, authorized) => agentAudioRouting.change(client, parameters, authorized),
+        audio_talk: (parameters,client,authorized)=>agentTalk.change(client,parameters,authorized),
+        audio_pin: (parameters,client,authorized)=>agentPins.change(client,parameters,authorized),
+        meeting_context: (_parameters,client)=>agentMeeting.context(client.id),
+        meeting_action: (parameters,client,authorized)=>agentMeeting.change(client,parameters,authorized),
         audio_app_level: (parameters, client, authorized) => agentAppAudio.change(client, parameters, authorized),
         media_read: (parameters, client) => agentMedia.windowsState(parameters, client.id),
         media_action: (parameters, client, authorized) => agentWindowsMedia.change(client, parameters, authorized),
@@ -2986,14 +3861,18 @@ function start() {
     }, () => log('Could not watch configured project grants.'));
     disposables.add('project grant watch', closeProjectGrantWatch);
     const setAgentLocked = (locked) => {
-      if (locked) agentRuns.clear();
+      if (locked) {
+        agentRuns.clear();
+        agentWorkflows.clear();
+        scriptStates.clear();
+      }
       agentService.setLocked(locked);
-      agentChoices.checkPending();
+      checkAgentTextReviews();
       agentWorkspaceApply.checkPending();
       agentAudioActions.checkPending();
       agentAudioMuteActions.checkPending();
       agentAudioRouting.checkPending();
-      agentAppAudio.checkPending();
+      checkAudioReviews();
       agentObsOutputs.checkPending();
       agentWindowsMedia.checkPending();
       agentSpotifyActions.checkPending();
@@ -3007,18 +3886,70 @@ function start() {
   }
   observeDeckForeground();
   servePreviewAssets(protocol, net, ROOT);
-  registerIpc();
+  const controlsAllowed = () => !deckSession.blocked && !viewOnly.enabled && !deckReveal.active && !pomodoro?.focusScreen;
+  desktopPin=new DesktopPin({
+    BrowserWindow,Menu,screen,reader:windows,lockDown,t:label=>translate(interfaceLanguage.language,label),
+    report:error=>log('Desktop pin:',error.message),
+    deck:()=>controlsAllowed() && !panelPreviewWindow && !aquarium?.lightingPreview && win && !win.isDestroyed()
+      && win.isVisible() && !win.isMinimized() && matchesInterfaceUrl(pathToFileURL(RENDERER).href,win.webContents.getURL()) ? win : null,
+  });
+  disposables.add('desktop pin',()=>desktopPin.stop());
+  voiceNavigation=new VoiceNavigation({cache:path.join(userData,'voice-helper'),
+    allowed:()=>!opts.preview && !opts.windowed && controlsAllowed() && win && !win.isDestroyed() &&
+      win.isVisible() && !win.isMinimized() && !pushToTalk?.lease && !aquarium?.lightingPreview,
+    ready:token=>send('voice:ready',token),
+  });
+  disposables.add('voice navigation',()=>voiceNavigation.stop());
+  powerPoint = new PowerPoint({
+    cache:path.join(userData,'presentation-helper'),
+    allowed:()=>controlsAllowed() && win && !win.isDestroyed() && win.isVisible() && !win.isMinimized(),
+    foreground:()=>pages.foreground,
+  });
+  disposables.add('powerpoint',()=>powerPoint.stop());
+  nightSchedule = new NightSchedule(path.join(userData,'night-schedule.json'),{
+    backlight:displayBacklight,available:controlsAllowed,notify:() => updateGamePower(readForeground?.context?.(),true),
+  });
+  companion = new Companion(userData,{
+    mcpTrust:process.env.LASTRA_MCP_PAIRED_TRUST,
+    storage:safeStorage,
+    files:{
+      async choose() {
+        const result = await dialog.showOpenDialog(editor, { properties: ['openFile', 'dontAddToRecent'] });
+        return result.canceled ? undefined : result.filePaths[0];
+      },
+      async destination(name) {
+        const result = await dialog.showSaveDialog(editor, { defaultPath: path.join(app.getPath('downloads'),name),
+          properties: ['dontAddToRecent', 'showOverwriteConfirmation'] });
+        return result.canceled ? undefined : result.filePath;
+      },
+    },
+    context:() => ({allowed:controlsAllowed(),activity:activities.current.id,profile:store.current,
+      dim:nightSchedule.apply(appearance.current).screenDim}),
+    approve:async (name,{label,action})=>{
+      if (!controlsAllowed() || !win || win.isDestroyed()) return false;
+      const t=label=>translate(interfaceLanguage.language,label);
+      const signal=AbortSignal.timeout(20000);
+      const detail=[name,label,action.type,action.key??action.command,action.id,action.durationMs && action.durationMs+' ms'].filter(Boolean).join(' · ');
+      const result=await dialog.showMessageBox(win,{type:'question',message:t('Run this paired device command here?'),
+        detail,defaultId:0,cancelId:0,buttons:[t('Cancel'),t('Run')],signal});
+      return !signal.aborted && result.response===1;
+    },
+    run:(action,guard) => runner.run(action,[],{guard}),
+  });
+  disposables.add('companion', () => companion.stop());
+  disposables.add('night schedule', () => nightSchedule.dispose());
+  registerIpc({windows,workspaces});
 
   const tray = new Tray(nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png')));
   tray.on('click', () => openEditor());
   trayMenu = createTrayMenu({
-    tray, electron: { Menu, dialog, clipboard, screen, shell }, log, startup, opts, root: ROOT,
+    tray, electron: { Menu, dialog, clipboard, screen, shell }, log, startup, opts, root: ROOT, linkSettings,
     language: () => interfaceLanguage.language,
     state: () => ({ edge, store, activities, viewOnly, navigation, pages, monitoring, retainedTelemetry, deckReveal,
       panelMeasurement, preferredDisplay, win, habitats: aquarium ? savedHabitatState() : null, update: updater?.menuItem(
         (label, values) => translate(interfaceLanguage.language, label, values),
         () => openEditor('updates'), restartToUpdate) ?? null, agent: agentAccess ? { access: agentAccess, service: agentService, drafts: agentDrafts,
-        gestureFixtures: agentGestureFixtures, runs: agentRuns, apply: agentApply, projects: agentProjects } : null }),
+        gestureFixtures: agentGestureFixtures, runs: agentRuns, workflows: agentWorkflows, setup: agentSetup, apply: agentApply, projects: agentProjects } : null }),
     actions: {
       openEditor, switchActivity, setViewOnly, sendDashboardCalendar, exportDiagnostics, refreshPage,
       showInfo: () => openEditor('about'),
@@ -3043,6 +3974,7 @@ function start() {
         if (!result.ok) dialog.showErrorBox(translate(interfaceLanguage.language, 'Reload deck'),
           translate(interfaceLanguage.language, result.message));
       },
+      desktopPin: () => { void desktopPin.choose().catch(error=>log('Desktop pin:',error.message)); },
       showDeck: () => showDeck(), revealDesktop: () => revealDesktop(), quit: () => app.quit(),
       recallHabitat: (id) => {
         try { recallSavedHabitat(id, true); }
@@ -3059,20 +3991,29 @@ function start() {
   disposables.add('updates', () => updater.stop());
   updater.start();
   const maintenanceContext = () => ({
-    platform: process.platform, root: ROOT, dialog, clipboard, shell, screen, window: editor,
+    platform: process.platform, root: ROOT, dialog, clipboard, shell, screen, window: editor,t:label=>translate(interfaceLanguage.language,label),
     store, monitoring, retainedTelemetry, watchlist, serviceHealth, panelMeasurement, win,
     activity: () => activities.current.id,
     setMonitoringInterval: (source, intervalMs) => resources.change({ action: 'refresh', source, intervalMs }),
     exportDiagnostics, reloadDeck,
     agent: agentAccess ? {
       access: agentAccess, service: agentService, drafts: agentDrafts, gestureFixtures: agentGestureFixtures,
-      runs: agentRuns, apply: agentApply, projects: agentProjects,
+      runs: agentRuns, workflows: agentWorkflows, setup: agentSetup, apply: agentApply, projects: agentProjects,
     } : null,
   });
   const maintain = (channel, callback) => ipcMain.handle(channel, (event, ...args) => {
     if (!fromWindow(event, editor, EDITOR)) throw new Error('Unauthorized sender');
     return callback(...args);
   });
+  storageManager=storageTools({owner:()=>editor,allowed:controlsAllowed,t:label=>translate(interfaceLanguage.language,label),
+    dialog,trash:file=>shell.trashItem(file),docker,wsl:appViews.providers.wsl});
+  disposables.add('storage',storageManager.cancel);
+  maintain('editor:monitoring-sources', settings=>{
+    if (!settings) return extraMonitoring.status();
+    if (!controlsAllowed()) throw Error('Monitoring unavailable.');
+    return extraMonitoring.configure(settings);
+  });
+  maintain('editor:storage',command=>storageManager.run(command));
   maintain('editor:maintenance:get', () => readMaintenance(maintenanceContext()));
   maintain('editor:maintenance:set', (command) => runMaintenance(maintenanceContext(), command));
   if (!opts.windowed) {
@@ -3082,7 +4023,12 @@ function start() {
     thermal = new IntelThermalMonitor(path.join(app.getPath('userData'), 'intel-thermal'), log, { intervalMs: intervals.hardware, onSample });
     disposables.add('Intel thermal monitor', () => thermal.stop());
     for (const event of /** @type {const} */ (['display-added', 'display-removed', 'display-metrics-changed'])) {
-      screen.on(/** @type {any} */ (event), () => displayBacklight.invalidate());
+      screen.on(/** @type {any} */ (event), () => {
+        touchInput?.cancel();
+        cursorReturn?.cancel();
+        if(panelMeasurement?.run) panelMeasurement.run.displayChanged=true;
+        displayBacklight.invalidate();
+      });
     }
     displayWatcher = watchDeckDisplay({ screen, powerMonitor: power.subscriber('deck-display'), select: deckDisplay, restore: restoreDeck,
       missing: () => {
@@ -3094,9 +4040,9 @@ function start() {
   createDeckWindow(display);
   if (opts.enableWaylandKeyboard) void linuxDesktop?.enable?.();
   if (opts.editor) openEditor('profile');
-  else if (opts.settings) openEditor();
+  else if (opts.settings || welcome.pending) openEditor();
 
-  sensors = new SensorPoller({ hardware, thermal, fetchImpl: opts.windowed ? null : globalThis.fetch,
+  sensors = new SensorPoller({ hardware, thermal, extraMonitoring, fetchImpl: opts.windowed ? null : globalThis.fetch,
     managedIntervalMs: intervals.hardware, httpIntervalMs: intervals.http, onSample });
   disposables.add('sensors', () => sensors.stop());
   stats = new StatsMonitor({
@@ -3105,38 +4051,75 @@ function start() {
     },
     display: () => ({ displays: screen.getAllDisplays(), selected: (edge ?? screen.getPrimaryDisplay()).id }),
     foreground: () => readForeground.context?.(),
+    readFrames: (exe,pid,options) => gameSessions.sample(exe,pid,options),
     onSample, retained: retainedTelemetry,
   });
   disposables.add('Stats', () => stats.stop());
   sensors.on('data', guarded(log, 'Sensor update', (data) => {
     liveSensors = data;
+    deskLighting?.observe('cpu',data.cpuTemp??null);
     retainedTelemetry.record(data, retainedTelemetry.hours ?
       energyPoint(data,sensors.detail(data.hardwareSource),Date.now()) : null);
-    telemetryThresholds.observe(data);
+    telemetryThresholds.observe(extraMonitoring.thresholds(data));
     const bound = sensorWidgets.snapshot(undefined, { record: true });
     send('sensors', Object.keys(bound).length ? { ...data, sensorWidgets: bound } : data);
     updateAudio();
     publishAgentProviders();
   }));
+  let lastGames, games, idleAt = 0, idleSeconds = 0;
+  const observeUsage = guarded(log, 'App time', foreground => {
+    if (!usageHistory.interested) return;
+    if (lastGames !== appearance.current.gamePowerApps) {
+      lastGames = appearance.current.gamePowerApps;
+      const names = lastGames.toLowerCase().split(',').map(name => name.trim());
+      games = new Set(names.filter(name => name && !name.startsWith('!') && !names.includes('!' + name)));
+    }
+    const now = Date.now();
+    if (usageHistory.reminders.size && now >= idleAt) {
+      idleSeconds = powerMonitor.getSystemIdleTime();
+      idleAt = now + 5000;
+    }
+    const reminder = usageHistory.observe(foreground, games, idleSeconds, () => {
+      if (viewOnly.enabled || gameSaving || deckReveal.active || pomodoro?.focusScreen ||
+          navigation.current.activity === 'gaming' || readForeground.fullscreen?.(foreground.windowId)) return true;
+      try { return busyAudio(audio.listApps()); } catch { return true; }
+    });
+    if (reminder) send('break:reminder', reminder);
+  });
   const updateForeground = guarded(log, 'Foreground check', () => {
     if (deckSession.blocked) return;
     const foreground = readForeground.context?.();
     if (appearance.current.gamePowerSaver || gameSaving) updateGamePower(foreground);
     observeDeckForeground(foreground);
+    observeUsage(foreground);
     if (deckReveal.active) return;
     const appViewContext = foreground?.shell ? '' : foreground?.executable ?? null;
     if (appViews.observe(appViewContext, !pages.locked && !foreground?.shell) !== undefined) {
+      agentSurface?.runner.checkPending();
       send('app-views:focus', appViews.snapshot());
     }
   });
+  const contextSources = {
+    list: matches => {
+      const entries = windows().contextWindows(matches);
+      void gameSessions.observe(entries,liveSensors);
+      deskLighting?.gameChanged();
+      return entries;
+    },
+    agenda: () => dashboardAgenda.snapshot(),
+  };
   let unwatch, feedsTimer, monitoringActive = false;
   function stopDeckMonitoring() {
     monitoringActive = false;
+    streamActivity.stop();
+    gameSessions.stop();
+    usageHistory.pause();
     unwatch?.();
     unwatch = null;
-    clearInterval(foregroundTimer);
+    clearTimeout(foregroundTimer);
     clearInterval(feedsTimer);
     hardware?.stop();
+    extraMonitoring.stop();
     thermal?.stop();
     sensors.stop();
     telemetryThresholds.stop();
@@ -3152,7 +4135,9 @@ function start() {
       return;
     }
     monitoringActive = true;
+    usageHistory.pause(deckSession.blocked);
     hardware?.start();
+    if (!deckSession.blocked) extraMonitoring.start();
     telemetryThresholds.start();
     sensors.start();
     serviceHealth.start();
@@ -3161,10 +4146,24 @@ function start() {
     feedsTimer = setInterval(() => refreshFeeds(navigation.current.activity === 'gaming'), 60 * 1000);
     try { unwatch = watchForeground(updateForeground); }
     catch (error) { log('Foreground notifications unavailable:',error.message); }
-    foregroundTimer = setInterval(guarded(log, 'Foreground polling', () => {
+    // Windows still delivers focus changes immediately. Only slow the fallback
+    // check when that hook is installed and the user opted into power saving.
+    const poll = guarded(log, 'Foreground polling', () => {
       updateForeground();
-      if (!deckSession.blocked) pollAgentPlayback();
-    }), 300);
+      if (!deckSession.blocked) {
+        pollAgentPlayback();
+        if (rules.contexts.length) void streamActivity.poll(contextSources);
+      }
+    });
+    function schedulePoll() {
+      if (!monitoringActive) return;
+      const delay = unwatch && (gameSaving || appearance.current.powerSaver) ? 1_000 : 300;
+      foregroundTimer = setTimeout(() => {
+        poll();
+        schedulePoll();
+      }, delay);
+    }
+    schedulePoll();
   };
   syncDeckMonitoring();
   disposables.add('deck polling', stopDeckMonitoring);
@@ -3217,6 +4216,11 @@ if (opts.preview) {
   app.whenReady().then(start).catch(failStartup);
   app.on('window-all-closed', () => {});
   app.on('second-instance', (_event, argv) => {
+    const raw = linkArgument(argv);
+    if (raw) {
+      receiveLink(raw);
+      return;
+    }
     const requested = parseArgs(argv);
     if (!app.isPackaged && process.argv.includes('--live') && win && aquarium) {
       const habitat = argv.find((arg) => arg.startsWith('--show-habitat='))?.slice('--show-habitat='.length);
@@ -3238,8 +4242,10 @@ if (opts.preview) {
     else if (store && !opts.windowed && !deckDisplay()) openEditor();
     else if (store) showDeck();
   });
+  let lightingQuit = 'idle';
   let microphoneQuit = 'idle';
   app.on('before-quit', () => {
+    cursorReturn?.attach(undefined);
     closePanelPreview();
     keyPresses.cancelPending();
     keyConfirmation.clear();
@@ -3261,6 +4267,14 @@ if (opts.preview) {
           microphoneQuit = 'ready';
           app.quit();
         });
+      }
+      return;
+    }
+    if (deskLighting && lightingQuit!=='ready' && (deskLighting.armed || deskLighting.active || deskLighting.scheduled || lightingQuit==='waiting')) {
+      event.preventDefault();
+      if (lightingQuit==='idle') {
+        lightingQuit='waiting';
+        void deskLighting.cancel().finally(()=>{lightingQuit='ready';app.quit();});
       }
       return;
     }

@@ -35,6 +35,7 @@ class WebEmbeds {
     if (command?.action === 'configure') return openMonitorConfig(this.file, 'web embeds', 'embeds', this.openConfig);
     this.reload();
     const entry = this.entries.find(({ id }) => id === command?.id);
+    if (command.action==='youtube' && entry?.kind==='youtube') return this.host.open(entry);
     if (!entry) throw new Error('The selected embed is unavailable');
     if (command.action === 'embed') return this.host.open(entry);
     if (command.action !== 'external') throw new Error('Unknown web embed command');

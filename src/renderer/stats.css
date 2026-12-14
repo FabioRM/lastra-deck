@@ -45,6 +45,16 @@
 #stats-session :is(th, td) { padding: .3em; text-align: end; border-bottom: 1px solid var(--control-border); }
 #stats-session th:first-child { text-align: start; }
 #stats-session thead { position: sticky; top: 0; background: var(--card-surface); }
+#break-reminder { position: absolute; z-index: 20; pointer-events: none; inset: 12px auto auto 50%; transform: translateX(-50%);
+  color: var(--text); background: var(--panel-surface); padding: 14px 28px; border: 2px solid var(--app); border-radius: 16px; }
+#stage:is([data-view-only], [data-desktop-revealed], [inert]) #break-reminder { display: none; }
+#stats-usage summary, #stats-usage label { min-height: 44px; cursor: pointer; line-height: 44px; }
+#stats-usage input { height: 24px; width: 24px; vertical-align: middle; margin-right: 8px; }
+#stats-usage .usage-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+#stats-usage [data-usage-rows] { max-height: 24vh; overflow: auto; touch-action: pan-y; font-variant-numeric: tabular-nums; }
+#stats-usage [data-usage-rows] div { display: flex; justify-content: space-between; gap: 16px; overflow-wrap: anywhere; }
+#stats-usage [data-usage-rows] strong { flex-shrink: 0; }
+#stats-usage [data-usage-note]:empty { display: none; }
 #stats-energy { padding-block: .3em; border-block: 1px solid var(--control-border); margin-block: .5em; }
 #stats-energy summary { cursor: pointer; min-height: 44px; line-height: 44px; }
 #stats-energy label { display: flex; flex-wrap: wrap; align-items: center; gap: .6em; }
@@ -54,6 +64,11 @@
 #stats-energy[open] p { margin-block: .2em; }
 #stats-session:has(#stats-energy[open]) .session-readings { max-height: 20vh; }
 #stats-session [data-session-note]:empty { display: none; }
+#game-recaps { margin-block: 10px; }
+#game-recaps summary { cursor: pointer; padding: 8px; }
+#game-recaps [data-game-cards] { max-height: 28vh; overflow-y: auto; touch-action: pan-y; }
+#game-recaps article { padding: 10px; margin-block: 8px; border-left: 3px solid var(--accent); background: var(--recessed-surface); }
+#game-recaps p { margin: 5px 0; }
 #stats-session footer { margin-top: .5em; }
 #stats-groups { display: flex; flex-wrap: wrap; gap: 8px; }
 #stats-message { color: var(--muted-text); font-size: calc(23px * var(--text-scale)); }

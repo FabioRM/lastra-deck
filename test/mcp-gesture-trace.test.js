@@ -66,6 +66,10 @@ test('replays a redacted contact from an actual version 1 export with virtual ti
   assert.ok(result.replay.limitations.includes('branch-provider-and-window-timeline-missing'));
   assert.equal(result.observed.elapsedMs, 120);
   assert.equal(result.replay.trace.tap.feedbackFrameMs, 133.34);
+  assert.equal(result.replay.trace.tap.outcomeMs, 129);
+  const oldExport = traceSample();
+  delete oldExport.tap.outcomeMs;
+  assert.deepEqual(require('../src/main/mcp-gesture-trace').traceOf(oldExport), oldExport);
   assert.equal(result.replay.trace.tap.foregroundChanged, true);
   assert.deepEqual(result.effects, []);
   assert.ok(result.steps.some(({ type, status }) => type === 'hotkey' && status === 'skipped'));
@@ -111,7 +115,7 @@ test('rejects raw data, invalid limits, and inferred gestures or pages before ru
   ]) assert.throws(() => fixtureParams({ ...params, trace: { ...params.trace, ...extra } }), /Panel measurement trace/);
   assert.throws(() => fixtureParams({ ...params, trace: { ...params.trace, tap: [] } }), /Panel measurement contact/);
   for (const extra of [
-    { offsetMs: 60_001 }, { pendingFrameMs: NaN }, { feedbackFrameMs: 60_400 }, { requests: Infinity }, { executions: -1 },
+    { outcomeMs: -1 }, { outcomeMs: 60_400 }, { offsetMs: 60_001 }, { pendingFrameMs: NaN }, { feedbackFrameMs: 60_400 }, { requests: Infinity }, { executions: -1 },
     { outcome: 'arbitrary' }, { foregroundChanged: 'true' }, { displacementPx: {} }, { windowTitle: 'private' },
   ]) assert.throws(() => fixtureParams({ ...params, trace: { ...params.trace, tap: { ...params.trace.tap, ...extra } } }), /Panel measurement contact/);
   assert.throws(() => fixtureParams({ ...params, scenario: { key: 'key', page: 'main' } }), /explicitly/);

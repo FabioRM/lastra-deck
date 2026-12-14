@@ -264,6 +264,8 @@
       motion: choose(CHOICES.motion, value.motion, 'natural'),
       shadows: choose(CHOICES.shadows, value.shadows, value.quality === 'eco' ? 'off' : 'static'),
       ambientOcclusion: value.ambientOcclusion === true,
+      antialias: value.antialias === true,
+      anisotropicFiltering: value.anisotropicFiltering !== false,
       smartAnimals: value.smartAnimals === true,
       quality: choose(CHOICES.quality, value.quality, 'balanced'),
       dawn: dawn === dusk ? '07:00' : dawn, dusk: dawn === dusk ? '19:00' : dusk,
@@ -446,7 +448,7 @@
 
   function habitatRenderSettings(settings, powerSaver) {
     if (!powerSaver) return settings;
-    return { ...settings, powerSaver, ambientOcclusion: false,
+    return { ...settings, powerSaver, ambientOcclusion: false, antialias: false, anisotropicFiltering: false,
       shadows: settings.shadows === 'dynamic' ? 'static' : settings.shadows };
   }
 

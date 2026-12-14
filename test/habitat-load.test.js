@@ -5,6 +5,18 @@ const assert = require('node:assert/strict');
 const { STOCK_LIMIT, SPECIES, habitatRenderSettings, habitatFrameRate } = require('../src/shared/aquarium');
 const { loadCases } = require('../scripts/habitat-load.cjs');
 
+test('CPU breakdown aggregates matching processes and rejects replacements and resets', () => {
+  const { cpuUsage } = require('../scripts/habitat-load.cjs');
+  const snapshot = (at,seconds,pid=2) => ({at,processes:new Map([
+    [1,{type:'Tab',seconds:at/10000}], [pid,{type:'GPU',seconds}], [3,{type:'Tab',seconds:at/20000}],
+  ])});
+  const first = snapshot(2000,1);
+  assert.deepEqual(cpuUsage(first,snapshot(4000,1.2)),{cpuMsPerSecond:250,cpuByType:{Tab:150,GPU:100}});
+  for (const bad of [null, first, snapshot(4000,1.1,4),snapshot(4000,.95),snapshot(4000,undefined)]) {
+    assert.deepEqual(cpuUsage(first,bad),{cpuMsPerSecond:null,cpuByType:null});
+  }
+});
+
 test('panel load cases cover every species at the stock limit in both rendering modes', () => {
   const rows = loadCases();
   const groups = { ...require('../src/shared/habitat-fauna').SPECIES, aquarium:SPECIES };

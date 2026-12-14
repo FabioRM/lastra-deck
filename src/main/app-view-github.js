@@ -35,7 +35,7 @@ function normalizeGitHub(config) {
     const { id, name, repository, branch } = row ?? {};
     const valid = typeof repository === 'string' && REPO.exec(repository);
     const position = `Repository ${index + 1}`;
-    if (!object(row) || additional(row, ['id', 'name', 'repository', 'branch']) || typeof id !== 'string' || !ID.test(id) || keys.has(id)
+    if (!object(row) || additional(row, ['id', 'name', 'repository', 'branch', 'pinned', 'issues', 'reviewer']) || typeof id !== 'string' || !ID.test(id) || keys.has(id)
         || !valid || /^\.{1,2}$/.test(valid[2]) || repos.has(repository.toLowerCase())) {
       throw new Error(`${position} needs a unique ID and a public GitHub repository in owner/repo form.`);
     }
@@ -45,10 +45,18 @@ function normalizeGitHub(config) {
     if (branch !== undefined && (typeof branch !== 'string' || !branch || branch.length > 128 || /[\s\p{Cc}\p{Cf}~^:?*[\\]/u.test(branch)
         || branch.includes('..') || branch.includes('@{') || branch.split('/').some((part) => !part || part.startsWith('.') || part.endsWith('.lock'))
         || branch.startsWith('-') || branch.endsWith('.') || branch === '@')) throw new Error(`${position} needs a valid Git branch name.`);
+    for (const key of ['pinned', 'issues']) {
+      if (row[key] !== undefined && typeof row[key] !== 'boolean') throw new Error(`${position} needs a boolean ${key}.`);
+    }
+    if (row.reviewer !== undefined && (typeof row.reviewer !== 'string' || !/^[a-z0-9][a-z0-9-]{0,38}$/i.test(row.reviewer))) {
+      throw new Error(`${position} needs a GitHub reviewer login.`);
+    }
     keys.add(id);
     repos.add(repository.toLowerCase());
-    return { id, label: name?.trim() ?? repository, repository, branch: branch ?? null };
-  });
+    return { id, label: name?.trim() ?? repository, repository, branch: branch ?? null,
+      ...(row.pinned ? { pinned: true } : {}), ...(row.issues ? { issues: true } : {}),
+      ...(row.reviewer ? { reviewer: row.reviewer.toLowerCase() } : {}) };
+  }).sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
 }
 
 function timestamp(value) {
@@ -81,13 +89,22 @@ function readRuns(value, branch) {
   return uniqueBy(runs, (run) => run.id);
 }
 
-function readPulls(value) {
+function readIssues(value) {
+  if (!Array.isArray(value)) return null;
+  return uniqueBy(value.slice(0, RUN_COUNT).filter(row => id(row?.number) && row.state === 'open' && !row.pull_request)
+    .map(row => ({ id: row.number, name: text(row.title, 160) || 'Issue #' + row.number, updatedAt: timestamp(row.updated_at) })),
+  row => row.id);
+}
+
+function readPulls(value, reviewer) {
   if (!Array.isArray(value)) return null;
   const seen = new Set();
   return value.slice(0, PR_COUNT).flatMap((row) => {
     if (!id(row?.number) || row.state !== 'open' || seen.has(row.number)) return [];
     seen.add(row.number);
-    return [{ id: row.number, name: text(row.title, 160) || `Pull request #${row.number}`, state: row.draft === true ? 'draft' : 'open',
+    const requested = Array.isArray(row.requested_reviewers) && row.requested_reviewers.some(person =>
+      typeof person?.login === 'string' && (!reviewer || person.login.toLowerCase() === reviewer));
+    return [{ requested, id: row.number, name: text(row.title, 160) || `Pull request #${row.number}`, state: row.draft === true ? 'draft' : 'open',
       sha: typeof row.head?.sha === 'string' && SHA.test(row.head.sha) ? row.head.sha.toLowerCase() : null, updatedAt: timestamp(row.updated_at) }];
   });
 }
@@ -160,6 +177,7 @@ class GitHubChecksView {
   settings() { return readMonitorConfig(this.file, 'GitHub checks', normalizeGitHub); }
 
   stop() {
+    this.jobRequest?.abort();
     this.pending?.controller.abort();
     this.pending = null;
   }
@@ -176,14 +194,16 @@ class GitHubChecksView {
     return true;
   }
 
-  async read(repo, kind, controller) {
+  async read(repo, kind, controller, runId = 0) {
     if (controller.signal.aborted || !this.canRead()) return { status: 'unavailable' };
     if (!this.allowRequest()) return { status: 'rate-limited' };
     const runs = kind === 'runs';
-    const url = new URL(`/repos/${repo.repository}/${runs ? 'actions/runs' : 'pulls'}`, API);
-    url.searchParams.set('per_page', String(runs ? RUN_COUNT : PR_COUNT));
+    const jobs = kind === 'jobs';
+    const endpoint = jobs ? 'actions/runs/' + runId + '/jobs' : runs ? 'actions/runs' : kind;
+    const url = new URL('/repos/' + repo.repository + '/' + endpoint, API);
+    url.searchParams.set('per_page', String(kind === 'pulls' ? PR_COUNT : RUN_COUNT));
     if (runs && repo.branch) url.searchParams.set('branch', repo.branch);
-    if (!runs) { url.searchParams.set('state', 'open'); url.searchParams.set('sort', 'updated'); url.searchParams.set('direction', 'desc'); }
+    if (!runs && !jobs) { url.searchParams.set('state', 'open'); url.searchParams.set('sort', 'updated'); url.searchParams.set('direction', 'desc'); }
     try {
       const response = await this.fetcher(url, { method: 'GET', redirect: 'error',
         headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10', 'User-Agent': 'Lastra' },
@@ -196,7 +216,9 @@ class GitHubChecksView {
         return { status: limited ? 'rate-limited' : [401, 403, 404].includes(response.status) ? 'not-public' : 'unavailable' };
       }
       const value = await readJson(response);
-      const rows = runs ? readRuns(value, repo.branch) : readPulls(value);
+      const rows = jobs ? (Array.isArray(value?.jobs) ? value.jobs.slice(0,RUN_COUNT)
+        .filter(job => job?.run_id === runId && id(job.id) && runState(job) === 'failed').map(job => job.id) : null)
+        : runs ? readRuns(value, repo.branch) : kind === 'issues' ? readIssues(value) : readPulls(value, repo.reviewer);
       return rows === null ? { status: 'unavailable' } : { status: 'ready', rows, at: this.now() };
     } catch { return { status: 'unavailable' }; }
   }
@@ -211,9 +233,11 @@ class GitHubChecksView {
     const byRepo = new Map();
     for (const repo of repositories) {
       if (controller.signal.aborted || !this.canRead()) break;
-      const fetched = await Promise.all([this.read(repo, 'runs', controller), this.read(repo, 'pulls', controller)]);
+      const fetched = await Promise.all([this.read(repo, 'runs', controller), this.read(repo, 'pulls', controller),
+        ...(repo.issues ? [this.read(repo, 'issues', controller)] : [])]);
       const prior = previous?.get(repo.id);
-      byRepo.set(repo.id, { runs: this.section(fetched[0], prior?.runs), pulls: this.section(fetched[1], prior?.pulls) });
+      byRepo.set(repo.id, { runs: this.section(fetched[0], prior?.runs), pulls: this.section(fetched[1], prior?.pulls),
+        ...(repo.issues ? { issues:this.section(fetched[2], prior?.issues) } : {}) });
     }
     return byRepo;
   }
@@ -230,13 +254,18 @@ class GitHubChecksView {
       const saved = byRepo?.get(repo.id);
       const checks = section(saved?.runs);
       const changes = section(saved?.pulls);
+      const issues = section(saved?.issues);
       const runs = checks.rows ?? [];
       return { id: repo.id, label: repo.label, repository: repo.repository, branch: repo.branch,
+        pinned: Boolean(repo.pinned),
+        ...(repo.issues ? { issues:publicSection(issues, (issues.rows ?? []).map(row => ({
+          ...row, revision:this.rowRevision(config,repo.id,'issues',row.id,issues.at),
+        }))) } : {}),
         runs: publicSection(checks, uniqueBy(runs, (run) => JSON.stringify([run.workflow, run.branch])).slice(0, DISPLAY_RUN_COUNT).map(({ id, name, branch, state, updatedAt }) => ({
           id, name, branch, state, updatedAt, revision: this.rowRevision(config, repo.id, 'runs', id, checks.at),
         }))),
-        pulls: publicSection(changes, (changes.rows ?? []).map(({ id, name, state, sha, updatedAt }) => ({
-          id, name, state, updatedAt, ci: matchedCI(runs, sha), ciStale: checks.stale === true,
+        pulls: publicSection(changes, (changes.rows ?? []).map(({ id, name, state, sha, updatedAt, requested }) => ({
+          id, name, state, updatedAt, requested, ci: matchedCI(runs, sha), ciStale: checks.stale === true,
           revision: this.rowRevision(config, repo.id, 'pulls', id, changes.at),
         }))),
       };
@@ -271,20 +300,39 @@ class GitHubChecksView {
   async change(command) {
     if (!object(command)) throw new Error('Choose a GitHub checks action.');
     const { action, kind, repository, id: resultId, revision } = command;
-    const fields = ['action', 'type', 'viewId', ...(action === 'open' ? ['kind', 'repository', 'id', 'revision'] : [])];
+    const fields = ['action', 'type', 'viewId', ...(['open','failed-job'].includes(action) ? ['kind', 'repository', 'id', 'revision'] : [])];
     if (additional(command, fields)) throw new Error('Choose a GitHub checks action.');
     if (action === 'stop') { this.stop(); return { ok: true }; }
     if (!this.canRead()) throw new Error('Open GitHub checks on the deck.');
     if (action === 'configure') return openMonitorConfig(this.file, 'GitHub checks', 'repositories', this.openConfig);
-    if (action !== 'open' || !['runs', 'pulls'].includes(kind) || typeof repository !== 'string' || !ID.test(repository) || !id(resultId)
+    if (!(action === 'open' || (action === 'failed-job' && kind === 'runs')) || !['runs', 'pulls', 'issues'].includes(kind) || typeof repository !== 'string' || !ID.test(repository) || !id(resultId)
         || typeof revision !== 'string' || !REVISION.test(revision)) throw new Error('Choose a GitHub result from the current list.');
     const repositories = this.settings();
     const config = JSON.stringify(repositories);
     const target = this.cached?.config === config && this.expose(config, repositories, this.cached.byRepo).repositories.find(({ id }) => id === repository);
-    if (!target || !target[kind].rows.some((row) => row.id === resultId && row.revision === revision)) {
+    const match = target && target[kind]?.rows.find((row) => row.id === resultId && row.revision === revision);
+    if (!match) {
       throw new Error('The GitHub result changed. Select it again.');
     }
-    await this.openExternal(`${WEB}/${target.repository}/${kind === 'runs' ? 'actions/runs' : 'pull'}/${resultId}`);
+    const route = kind === 'runs' ? 'actions/runs' : kind === 'issues' ? 'issues' : 'pull';
+    let url = [WEB,target.repository,route,resultId].join('/');
+    if (action === 'failed-job') {
+      if (match.state !== 'failed' || this.jobRequest) throw new Error('Choose a failed workflow.');
+      const controller = new AbortController();
+      this.jobRequest = controller;
+      try {
+        const jobs = await this.read(target, 'jobs', controller, resultId);
+        const job = jobs.rows?.[0];
+        if (!id(job)) throw new Error('Failed job unavailable. Open the workflow instead.');
+        if (controller.signal.aborted || !this.canRead() || config !== JSON.stringify(this.settings()) ||
+            this.cached?.config !== config || !this.expose(config,repositories,this.cached.byRepo).repositories
+              .find(repo => repo.id === repository)?.runs.rows.some(row => row.revision === revision && row.state === 'failed')) {
+          throw new Error('The GitHub result changed. Select it again.');
+        }
+        url += '/job/' + job;
+      } finally { this.jobRequest = null; }
+    }
+    await this.openExternal(url);
     return { ok: true };
   }
 }

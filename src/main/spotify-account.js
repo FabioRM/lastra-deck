@@ -61,6 +61,10 @@ function transportTarget(raw, generation) {
   const blocked = (key) => raw.actions?.disallows?.[key] === true || raw.actions?.[key] === true;
   return { generation, device: active.id, item: current.uri, context, stamp: raw.timestamp, playing: raw.is_playing,
     canPlay: !raw.is_playing && !blocked('resuming'), canPause: raw.is_playing && !blocked('pausing'),
+    position: mediaTime(raw.progress_ms), duration: mediaTime(raw.item?.duration_ms),
+    next: !blocked('skipping_next'), previous: !blocked('skipping_prev'),
+    seek: !blocked('seeking') && mediaTime(raw.item?.duration_ms) > 0,
+    queue: !blocked('adding_to_queue'), playlist: !blocked('interrupting_playback'),
     deviceName: active.name, itemName: current.title };
 }
 
@@ -367,8 +371,44 @@ class SpotifyAccount {
       const observed = result.state === 'ready' ? transportTarget(result.data, session.generation) : null;
       return { state: result.state, target: observed };
     };
+    // A single lease covers the last target check, the write and independent readback.
+    const transport = async (command, authorized, signal) => {
+      const current = () => valid() && !signal.aborted && authorized();
+      const { action, position, playlist } = command;
+      if (!current() || !['next','previous','seek','queue','playlist'].includes(action)) return false;
+      const count = async () => {
+        if (!current()) return null;
+        const queue = await this.request(session, '/queue', { signal });
+        return Array.isArray(queue.data?.queue) ? queue.data.queue.filter(row => row?.uri === target.item).length : null;
+      };
+      const before = action === 'queue' ? await count() : null;
+      if (!current() || (action === 'queue' && before === null)) return false;
+      const { target: observed } = await read(signal);
+      if (!current() || !sameSpotifyPlayback(target, observed) || target.stamp !== observed.stamp ||
+          target.playing !== observed.playing || observed[action] !== true || target[action] !== true ||
+          target.deviceName !== observed.deviceName || target.itemName !== observed.itemName) return false;
+      const query = new URLSearchParams({ device_id: observed.device });
+      if (action === 'seek') {
+        if (!Number.isSafeInteger(position) || position < 0 || position >= observed.duration) return false;
+        query.set('position_ms', String(position));
+      }
+      if (action === 'queue') query.set('uri', observed.item);
+      if (action === 'playlist' && (typeof playlist !== 'string' || !/^spotify:playlist:[A-Za-z0-9]{22}$/.test(playlist))) return false;
+      const options = action === 'playlist' ? { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ context_uri: playlist }), signal } : { method: action === 'seek' ? 'PUT' : 'POST', signal };
+      const result = await this.request(session, '/' + (action === 'playlist' ? 'play' : action) + '?' + query, options);
+      if (session === this.session) session.sample = undefined;
+      if (result.state !== 'ready' || !current()) return false;
+      const after = (await read(signal)).target;
+      if (!current() || !after || after.device !== target.device || after.stamp < target.stamp) return false;
+      if (action === 'playlist') return after.playing && after.context === playlist;
+      if (action === 'queue') return (await count()) > before && current();
+      if (action === 'seek') return sameSpotifyPlayback(target, after) && after.position !== null &&
+        after.position >= position - 500 && after.position <= position + 2500;
+      return after.item !== target.item;
+    };
     return {
-      read,
+      read, transport,
       apply: async (action, observed, authorized, signal) => {
         if (!valid() || !authorized() || signal.aborted || !sameSpotifyPlayback(target, observed) || target.stamp !== observed.stamp
             || (action === 'play' ? !observed.canPlay : action !== 'pause' || !observed.canPause)) return 'stale';

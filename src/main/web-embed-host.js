@@ -77,13 +77,14 @@ function isolatedSession(session, allowRequest = () => true) {
 }
 
 class WebEmbedHost {
-  constructor({ BrowserWindow, WebContentsView, session, ipcMain, getOwner, openExternal, idleMs = IDLE_MS, requestBudget = createRequestBudget }) {
+  constructor({ BrowserWindow, WebContentsView, session, ipcMain, getOwner, openExternal, language = () => 'en', idleMs = IDLE_MS, requestBudget = createRequestBudget }) {
     this.BrowserWindow = BrowserWindow;
     this.WebContentsView = WebContentsView;
     this.session = session;
     this.ipcMain = ipcMain;
     this.getOwner = getOwner;
     this.openExternal = openExternal;
+    this.language = language;
     this.idleMs = idleMs;
     this.requestBudget = requestBudget;
     this.storage = Promise.resolve();
@@ -217,8 +218,14 @@ class WebEmbedHost {
       const remote = view.webContents;
       remote.on('before-input-event', armIdle);
       remote.on('before-mouse-event', armIdle);
-      remote.on('media-started-playing', () => { current.playing = true; armIdle(); });
-      remote.on('media-paused', () => { current.playing = false; armIdle(); });
+      const playback = (playing) => {
+        if (current.view !== view) return;
+        current.playing = playing;
+        armIdle();
+        if (entry.kind==='youtube') this.message(current);
+      };
+      remote.on('media-started-playing', () => playback(true));
+      remote.on('media-paused', () => playback(false));
       remote.setWindowOpenHandler(() => ({ action: 'deny' }));
       const navigation = (event) => {
         if (event.isMainFrame !== false && !allowedNavigation(entry.url, event.url)) event.preventDefault();
@@ -238,7 +245,9 @@ class WebEmbedHost {
       remote.on('render-process-gone', unavailable);
       dialog.contentView.addChildView(view);
       layout();
-      void remote.loadURL(entry.url).then(() => {
+      // The desktop player identifies itself with the registered AppUserModelID.
+      const options = entry.kind==='youtube' ? {httpReferrer:'https://lastra.deck/'} : undefined;
+      void remote.loadURL(entry.url, options).then(() => {
         if (current.status === 'Loading page…') this.message(current, '');
       }).catch(unavailable);
       return { ok: true };
@@ -250,7 +259,8 @@ class WebEmbedHost {
 
   message(current, status = current.status) {
     current.status = status;
-    if (!current.dialog.isDestroyed()) current.dialog.webContents.send('embed-window:state', { title: current.entry.name, status });
+    if (!current.dialog.isDestroyed()) current.dialog.webContents.send('embed-window:state', { title: current.entry.name, status,
+      youtube:current.entry.kind==='youtube',playing:current.playing,language:this.language() });
   }
 
   dispose() {

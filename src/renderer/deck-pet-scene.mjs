@@ -28,7 +28,7 @@ const LAYOUTS = {
   tall: { width: 1.09, scenery: 1.03, rx: 2.81, rz: 1.98, water: 1.04 },
 };
 
-function sculpt(scene) {
+export function sculpt(scene) {
   let companionFinish;
   let petScope = false;
   // While a small animal is built: its parts get their own surfaces, drawn in the animal's body space.
@@ -178,7 +178,21 @@ function sculpt(scene) {
     companion(species) {
       companionFinish = petFinishes[species] ?? 'brushed';
       petScope = true;
-      try { return makeCompanion(this, scene, species); }
+      try {
+        const first = petFrames.length;
+        const pet = makeCompanion(this, scene, species);
+        // Bind before the first pose. Starting in a sleeping or walking pose must not
+        // change where the stripes cross the shoulders or where the socks end.
+        pet.root.updateMatrixWorld(true);
+        const inverse = pet.root.matrixWorld.clone().invert();
+        const joints = new Map();
+        for (let i = first; i < petFrames.length; i++) {
+          const part = petFrames[i];
+          if (!joints.has(part.frame)) joints.set(part.frame, inverse.clone().multiply(part.frame.matrixWorld));
+          part.rest = joints.get(part.frame);
+        }
+        return pet;
+      }
       finally { companionFinish = undefined; petScope = false; }
     },
     // Small animals get a creature's surface (feathers, fur, skin, metal) rather than the scenery's.
@@ -468,14 +482,19 @@ function headPoints(pet, occluders, target) {
   return target;
 }
 
-export function createPetScene(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
-  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 60);
-  const snackOrigin = new THREE.Vector3();
+function petRenderer(canvas, antialias) {
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias, powerPreference: 'low-power' });
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  return renderer;
+}
+
+export function createPetScene(canvas, antialias = true) {
+  let renderer = petRenderer(canvas, antialias);
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 60);
+  const snackOrigin = new THREE.Vector3();
   const points = { sphere: new THREE.Vector4(), head: new THREE.Vector3(), top: new THREE.Vector3(), mouth: new THREE.Vector3() };
   const anchors = { head: new THREE.Vector3(), mouth: new THREE.Vector3(), ground: new THREE.Vector3(), facing: 0 };
   const landing = { x: 0, y: 0, z: 0, facing: 0 };
@@ -613,8 +632,26 @@ export function createPetScene(canvas) {
     surfaces.setTextures(enabled);
   }
 
+  // The default framebuffer's sample count is fixed when the context is created.
+  // Keep the interaction and care state, replacing only the canvas and its GPU resources.
+  function setAntialias(enabled) {
+    if (enabled === antialias) return canvas;
+    const replacement = canvas.cloneNode(false);
+    const next = petRenderer(replacement, enabled);
+    canvas.replaceWith(replacement);
+    canvas = replacement;
+    renderer.dispose();
+    renderer.forceContextLoss();
+    renderer = next;
+    antialias = enabled;
+    lastWidth = undefined;
+    pixelRatio = 1;
+    if (currentSettings) setWorld(currentSettings, true);
+    return canvas;
+  }
+
   function resize(width, height, powerSaver = false) {
-    const budget = powerSaver ? 600_000 : 1_500_000;
+    const budget = powerSaver ? 460_800 : 1_500_000;
     const ratio = Math.min(window.devicePixelRatio, Math.sqrt(budget / (width * height)));
     if (width === lastWidth && height === lastHeight && ratio === pixelRatio) return;
     lastWidth = width;
@@ -775,5 +812,5 @@ export function createPetScene(canvas) {
     interaction.perform(choice, ambientTime, undefined, wildlife, {});
   }
 
-  return { setWorld, setTextures, setGlow, setRendering, resize, draw, pause, pick, walk, perform, skyLabel: () => atmosphere.label };
+  return { setWorld, setTextures, setGlow, setRendering, setAntialias, resize, draw, pause, pick, walk, perform, skyLabel: () => atmosphere.label };
 }

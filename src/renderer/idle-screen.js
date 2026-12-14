@@ -134,6 +134,8 @@
     button.type = 'button';
     button.textContent = window.LastraI18n.t('Tap to wake');
     button.setAttribute('aria-label', window.LastraI18n.t('Wake deck'));
+    const scene = window.LastraFrames?.frame({type:'idle',settings:{}},api);
+    if (scene) overlay.append(scene.root);
     overlay.append(time, date, weather, timers, statuses, button);
     document.body.append(overlay);
     let profile;
@@ -191,6 +193,7 @@
 
     const gate = new IdleGate({ setIdle(show) {
       overlay.hidden = !show;
+      scene?.setVisible(show);
       const request = ++timerRequest;
       timerState = undefined;
       if (show) {

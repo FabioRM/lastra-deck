@@ -81,10 +81,13 @@ test('panel measurements separate contact, request, execution, feedback and pass
   assert.equal(summary.input.tapsWithMultipleExecutions, 1);
   assert.deepEqual(summary.input.untaggedCommands, { requests: 1, executions: 0 });
   assert.deepEqual(summary.input.taps[0], {
-    offsetMs: 100, requests: 1, executions: 2, outcome: 'success', pendingFrameMs: 25, feedbackFrameMs: 70,
+    offsetMs: 100, requests: 1, executions: 2, outcome: 'success', outcomeMs: 60, pendingFrameMs: 25, feedbackFrameMs: 70,
     displacementPx: 20, displacementAfterPx: 5, foregroundChanged: true,
   });
   assert.equal(summary.latency.feedbackFrameMs.p95, 70);
+  assert.equal(summary.latency.outcomeMs.p95, 60);
+  assert.equal(summary.latency.outcomeMs.count, 2);
+  assert.equal(summary.input.taps[1].outcomeMs, null);
   assert.equal(summary.input.taps.length, 3);
   assert.doesNotMatch(JSON.stringify(summary), /2221|private window/);
 });

@@ -26,12 +26,20 @@ const draw = async (create, settings, frames, label) => {
   const canvas = document.getElementById('c');
   const scene = await create(canvas, settings, () => true, {});
   for (const night of [false, true]) {
-    scene.configure?.({ ...settings, shadows: night ? 'dynamic' : 'static' });
+    scene.configure?.({ ...settings, shadows: night ? 'dynamic' : 'static', antialias: night, ambientOcclusion: night });
     scene.setLight(night ? { day: 0, twilight: 0, moon: .8 } : { day: 1, twilight: 0, moon: .6 });
     for (const textures of [true, false]) {
       await scene.setTextures?.(textures);
       for (let frame = 0; frame < frames; frame++) scene.draw(1 / 30, false, frame === 0);
     }
+  }
+  await scene.setTextures(true);
+  for (const antialias of [false, true, false]) {
+    scene.configure({ ...settings, antialias, anisotropicFiltering: !antialias });
+    scene.draw(0);
+    const gl = canvas.getContext('webgl2');
+    const error = gl.getError();
+    if (error !== gl.NO_ERROR) throw new Error(label + ' WebGL error ' + error);
   }
   scene.dispose?.();
   report.push(label);
@@ -65,6 +73,12 @@ try {
       }
       report.push('pet ' + habitat + ' ' + kind);
     }
+  }
+  for (const antialias of [false, true]) {
+    const next = pet.setAntialias(antialias);
+    pet.resize(960, 270, !antialias);
+    pet.draw(2, true, undefined, false, needs, 'happy', { phase: 'day' });
+    if (next !== document.getElementById('c') || next.getContext('webgl2').getError()) throw new Error('Deck pet canvas switch failed');
   }
   window.__done = { ok: true, checked: report.length };
 } catch (error) {

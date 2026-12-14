@@ -1,4 +1,4 @@
-:is(#deck-backlight, #tools-options-dialog) {
+:is(#deck-backlight, #ppt-show, #tools-options-dialog) {
   margin: auto;
   width: min(480px, calc(100% - 32px));
   max-height: calc(100% - 24px);
@@ -13,9 +13,9 @@
   touch-action: pan-y;
 }
 
-:is(#deck-backlight, #tools-options-dialog)::backdrop { background: var(--overlay); }
-:is(#deck-backlight, #tools-options-dialog) header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-:is(#quick-tools, #deck-backlight, #tools-options-dialog) h2 { font-size: 1.25em; }
+:is(#deck-backlight, #ppt-show, #tools-options-dialog)::backdrop { background: var(--overlay); }
+:is(#deck-backlight, #ppt-show, #tools-options-dialog) header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+:is(#quick-tools, #deck-backlight, #ppt-show, #tools-options-dialog) h2 { font-size: 1.25em; }
 #stage:has(> #quick-tools:not([hidden])) > :not(#quick-tools, #view-only-status) { visibility: hidden; }
 #stage:has(> #quick-tools:not([hidden])) > #view-only-status { z-index: 2; }
 #quick-tools {
@@ -115,7 +115,7 @@
 .portrait #tools-content { align-content: start; }
 .portrait :is(#tools-time, #tools-habitats, #quick-tools-actions) { grid-template-columns: minmax(0, 1fr); }
 .portrait :is(#tools-sound-clips, #quick-tools-running-flows) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-:is(#quick-tools, #deck-backlight, #tools-options-dialog) button {
+:is(#quick-tools, #deck-backlight, #ppt-show, #tools-options-dialog) button {
   min-height: 48px;
   padding: 7px 13px;
   border: 1px solid var(--control-border);
@@ -125,8 +125,8 @@
   font: inherit;
   font-weight: 600;
 }
-:is(#quick-tools, #deck-backlight, #tools-options-dialog) button:disabled { background: var(--surface); color: var(--muted-text); }
-:is(#quick-tools, #deck-backlight, #tools-options-dialog) :is(button, input, textarea):focus-visible { outline: 2px solid var(--app); outline-offset: 2px; }
+:is(#quick-tools, #deck-backlight, #ppt-show, #tools-options-dialog) button:disabled { background: var(--surface); color: var(--muted-text); }
+:is(#quick-tools, #deck-backlight, #ppt-show, #tools-options-dialog) :is(button, input, textarea):focus-visible { outline: 2px solid var(--app); outline-offset: 2px; }
 #quick-tools button {
   min-block-size: 60px;
   min-inline-size: 60px;
@@ -197,6 +197,13 @@
 #tools-options-status:empty { display: none; }
 #quick-tools-actions button { text-align: start; overflow-wrap: anywhere; }
 #quick-tools-actions small { display: block; color: var(--muted-text); font-size: .85em; font-weight: 400; }
+#ppt-show { width: min(680px, calc(100% - 32px)); }
+#ppt-show section { display: flex; justify-content: space-between; align-items: baseline; font-size: 2rem; font-variant-numeric: tabular-nums; }
+#ppt-show footer { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-block: 16px; }
+#ppt-show footer button { min-height: 72px; }
+#ppt-show label { display: flex; gap: 8px; align-items: center; min-height: 46px; }
+#ppt-notes { height: 24px; width: 24px; }
+#ppt-text { max-height: 30vh; overflow-y: auto; touch-action: pan-y; white-space: pre-wrap; overflow-wrap: anywhere; }
 #deck-backlight-status { color: var(--muted-text); margin-block: 12px; }
 #deck-backlight-controls { display: grid; }
 #deck-backlight-controls label { display: flex; justify-content: space-between; }

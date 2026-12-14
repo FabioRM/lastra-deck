@@ -20,6 +20,29 @@ test('fixed steps carry the time left over and never run more than the limit in 
   assert.equal(stepsFor(.1 + 1e-12, 1 / 60), 6, 'rounding of frame times never adds a step');
 });
 
+test('aquatic substeps cap a hidden frame and retain day and neighbours for each tick', async () => {
+  const { advanceSubsteps, limitedTurn, easedSpeed } = await import('../src/renderer/motion-contract.mjs');
+  const ticks = [], neighbours = [{}];
+  const run = delta => advanceSubsteps(delta, 1 / 30, .12, (dt, day, others) => {
+    assert.equal(day, .68);
+    assert.equal(others, neighbours);
+    ticks.push(dt);
+  }, .68, neighbours);
+  run(0);
+  run(-.01);
+  run(60);
+  assert.deepEqual(ticks, [.03, .03, .03, .03]);
+  run(1 / 60);
+  assert.equal(ticks.at(-1), 1 / 60);
+  const turn = { maxRate: 4, maxAccel: 8, maxDecel: 3, damping: 9 };
+  assert.equal(limitedTurn(0, Math.PI, turn, .1), .8);
+  assert.equal(limitedTurn(2, 0, turn, .1), 1.7);
+  const pace = { accel: 2, brake: 5, damping: 4 };
+  assert.equal(easedSpeed(0, 3, pace, .1), .2);
+  assert.equal(easedSpeed(3, 0, pace, .1), 2.5);
+  assert.ok(easedSpeed(.99, 1, pace, .1) < 1);
+});
+
 test('turns, speed and corrections change by bounded amounts per second', async () => {
   const { limitedTurn, easedSpeed, spreadCorrection, declaredRest, chooseAhead } = await import('../src/renderer/motion-contract.mjs');
   let rate = 0;

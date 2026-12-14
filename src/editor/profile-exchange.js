@@ -17,7 +17,41 @@ window.createProfileExchange = function createProfileExchange(dialog, api, planI
     workspaces: 'Configured workspaces', obsScenes: 'OBS scenes', providers: 'Providers',
   };
   let revision = 0;
-  let accept;
+  let accept, ticket;
+  const {t} = window.LastraI18n;
+  function secret(caption) {
+    const field = element('label','field',caption);
+    const input = Object.assign(element('input'),{type:'password',maxLength:256,autocomplete:'off',spellcheck:false});
+    field.append(input);
+    details.append(field);
+    return input;
+  }
+
+  function portableOptions(theme,summary) {
+    const toggle = Object.assign(element('input'),{type:'checkbox',checked:theme,disabled:!!summary?.removedImages});
+    if (!theme) {
+      const field = element('label','',t('Portable file with embedded images and selected clips'));
+      field.prepend(toggle);
+      details.append(field);
+      if (toggle.disabled) details.append(element('p','',t('Embed linked images in the Image library before sharing.')));
+    }
+    const pass = secret(t('Optional passphrase · 12–256 characters'));
+    const repeat = secret(t('Repeat passphrase'));
+    const change = () => {
+      pass.parentElement.hidden = repeat.parentElement.hidden = !toggle.checked;
+      pass.value = repeat.value = '';
+    };
+    toggle.addEventListener('change',change);
+    change();
+    return async bundle=>{
+      if (!toggle.checked) return api.saveExchange(bundle);
+      if (pass.value!==repeat.value) throw Error(t('Passphrases do not match.'));
+      if (pass.value && pass.value.trim().length<12) throw Error(t('Use a passphrase of 12–256 characters.'));
+      const saved = await api.savePortable(bundle,pass.value);
+      if (saved) change();
+      return saved;
+    };
+  }
 
   function list(label, items) {
     const group = element('details');
@@ -62,7 +96,8 @@ window.createProfileExchange = function createProfileExchange(dialog, api, planI
     if (dialog.open) return;
     const request = ++revision;
     accept = undefined;
-    const exporting = mode === 'export';
+    const theme = mode==='theme';
+    const exporting = mode === 'export' || theme;
     title.textContent = exporting ? `Export ${pageId ? 'page' : 'profile'}` : window.LastraI18n.t('Import page or profile');
     details.replaceChildren();
     status.textContent = exporting ? window.LastraI18n.t('Preparing export…') : window.LastraI18n.t('Choose a Lastra or Stream Deck file…');
@@ -70,6 +105,21 @@ window.createProfileExchange = function createProfileExchange(dialog, api, planI
     confirm.hidden = true;
     dialog.showModal();
     try {
+      if (theme) {
+        title.textContent=t('Export theme…');
+        status.textContent=t('Only colours, text and key appearance are shared.');
+        const save = portableOptions(true);
+        confirm.hidden = confirm.disabled = false;
+        confirm.textContent = t('Choose destination…');
+        accept = async () => {
+          confirm.disabled=true;
+          const saved = await save(null);
+          if (request!==revision || !dialog.open) return;
+          if (saved) dialog.close();
+          else confirm.disabled=false;
+        };
+        return;
+      }
       const data = exporting ? await api.prepareExchange(pageId ? 'page' : 'profile', draft, pageId) : await api.openExchange();
       if (request !== revision || !dialog.open) return;
       if (!data) {
@@ -93,8 +143,49 @@ window.createProfileExchange = function createProfileExchange(dialog, api, planI
         };
         return;
       }
+      ticket=data.ticket;
+      if (data.locked) {
+        const input = secret(t('Enter the bundle passphrase'));
+        status.textContent='';
+        confirm.hidden=confirm.disabled=false;
+        confirm.textContent=t('Unlock');
+        accept=async()=>{
+          confirm.disabled=true;
+          const pass=input.value;
+          input.value='';
+          const unlocked=await api.unlockPortable(ticket,pass);
+          if (request!==revision || !dialog.open) return;
+          details.replaceChildren();
+          review(unlocked);
+        };
+        input.focus();
+        return;
+      }
+      review(data);
+    } catch (error) {
+      if (request === revision && dialog.open) status.textContent = t(error.message);
+    }
+
+    function review(data) {
+      if (data.theme) {
+        title.textContent=t('Import theme');
+        const group = list(t('Appearance'),Object.entries(data.theme).map(([key,value])=>key+' · '+String(value)));
+        group.open=true;
+        details.append(group);
+        status.textContent=t('This changes the current appearance immediately.');
+        confirm.hidden=confirm.disabled=false;
+        confirm.textContent=t('Apply theme');
+        accept=async()=>{
+          confirm.disabled=true;
+          await api.acceptPortable(data.ticket);
+          if (request===revision) dialog.close();
+        };
+        return;
+      }
       const plan = exporting ? null : planImport(data.bundle, draft);
       render(data, plan?.collisions, mode);
+      if (data.clips) details.append(element('p','',t('Included sound clips')+' · '+data.clips));
+      const save = exporting ? portableOptions(false,data.summary) : null;
       status.textContent = '';
       confirm.textContent = exporting ? window.LastraI18n.t('Choose destination…') : data.bundle.kind === 'page' ? window.LastraI18n.t('Add page to draft') : window.LastraI18n.t('Replace draft');
       confirm.hidden = false;
@@ -103,18 +194,18 @@ window.createProfileExchange = function createProfileExchange(dialog, api, planI
         confirm.disabled = true;
         if (exporting) {
           status.textContent = window.LastraI18n.t('Choose where to save the exchange file…');
-          const saved = await api.saveExchange(data.bundle);
+          const saved = await save(data.bundle);
           if (request !== revision || !dialog.open) return;
           status.textContent = saved ? window.LastraI18n.t('Exchange file saved.') : '';
           if (saved) confirm.hidden = true;
           else confirm.disabled = false;
         } else {
+          if (data.ticket) await api.acceptPortable(data.ticket);
+          if (request!==revision || !dialog.open) return;
           if (!plan.apply()) throw new Error('The editor changed. Reopen import and review the file again.');
           dialog.close();
         }
       };
-    } catch (error) {
-      if (request === revision && dialog.open) status.textContent = error.message;
     }
   }
 
@@ -125,12 +216,18 @@ window.createProfileExchange = function createProfileExchange(dialog, api, planI
       await accept?.();
     } catch (error) {
       if (request === revision && dialog.open) {
-        status.textContent = error.message;
+        status.textContent = t(error.message);
         confirm.disabled = false;
       }
     }
   });
-  dialog.addEventListener('close', () => { if (!dialog.open) accept = undefined; });
+  document.getElementById('share-theme').addEventListener('click',()=>void show('theme'));
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    if (ticket) void api.forgetPortable(ticket);
+    ticket = accept = undefined;
+    details.replaceChildren();
+  });
 
   return { open: (draft) => show('import', draft), export: (draft, pageId) => show('export', draft, pageId) };
 };

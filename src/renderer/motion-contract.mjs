@@ -35,17 +35,35 @@ export function stepsFor(elapsed, step) {
   return Math.max(1, Math.ceil(elapsed / step - 1e-6));
 }
 
+// Bound a frame while retaining its exact endpoint for procedural poses and collisions.
+export function advanceSubsteps(delta, step, limit, advance, ...args) {
+  const elapsed = Math.min(limit, Math.max(0, delta || 0));
+  if (!elapsed) return;
+  const count = stepsFor(elapsed, step);
+  for (let i = 0; i < count; i++) advance(elapsed / count, ...args);
+}
+
 // A turn rate moving towards the rate that would close `error` radians, within `maxRate` and changing
 // by at most `maxAccel` per second.
-export function limitedTurn(rate, error, { response = 3.2, maxRate = 2.35, maxAccel = 6.4 }, dt) {
+export function limitedTurn(rate, error, { response = 3.2, maxRate = 2.35, maxAccel = 6.4, maxDecel, damping = 0 }, dt) {
   const wanted = Math.max(-maxRate, Math.min(maxRate, response * error));
-  return approach(rate, wanted, maxAccel * dt);
+  const target = damping ? damp(rate, wanted, damping, dt) : wanted;
+  if (maxDecel !== undefined) return Math.max(rate - maxDecel * dt, Math.min(rate + maxAccel * dt, target));
+  return approach(rate, target, maxAccel * dt);
+}
+
+// Exponential response in the water, with a separate hard bound on the change per second.
+function damp(value, target, rate, dt) {
+  const t = 1 - Math.exp(-rate * dt);
+  return (1 - t) * value + t * target;
 }
 
 // A speed eased towards `target`: up by at most `accel`, down by at most `brake` metres per second each
 // second.
-export function easedSpeed(speed, target, { accel, brake }, dt) {
-  return target > speed ? Math.min(target, speed + accel * dt) : Math.max(target, speed - brake * dt);
+export function easedSpeed(speed, target, { accel, brake, damping = 0 }, dt) {
+  if (damping) target = damp(speed, target, damping, dt);
+  if (damping) return Math.max(speed - brake * dt, Math.min(speed + accel * dt, target));
+  return approach(speed, target, (target > speed ? accel : brake) * dt);
 }
 
 // What is left of a position correction after `dt` seconds, taken off at `rate` metres per second.

@@ -94,13 +94,16 @@ function normalizeCustomViews(raw, reserved = []) {
   const used = new Set(reserved);
   return raw.views.map((entry, index) => {
     const label = 'Custom app view ' + (index + 1);
-    object(entry, ['id', 'name', 'category', 'summary', 'icon', 'match', 'url', 'shortcuts', 'widgets'], label);
+    object(entry, ['id', 'name', 'category', 'summary', 'icon', 'match', 'url', 'shortcuts', 'widgets', 'noLaunch'], label);
+    if (entry.noLaunch !== undefined && (typeof entry.noLaunch !== 'boolean' || entry.url !== undefined)) {
+      throw Error(label + ' needs a boolean noLaunch without a URL');
+    }
     const name = string(entry.name, 60, label + ' name');
     const match = normalizeMatch(entry.match, label + ' match');
     const icon = entry.icon === undefined ? 'app-window' : string(entry.icon, 60, label + ' icon');
     if (!/^[a-z0-9-]+$/.test(icon)) throw new Error(label + ' icon needs a Lucide icon name');
     const commands = [];
-    const fallback = fallbackCommand(entry, match, label);
+    const fallback = entry.noLaunch ? null : fallbackCommand(entry, match, label);
     if (fallback) commands.push(fallback);
     const shortcuts = entry.shortcuts ?? [];
     if (!Array.isArray(shortcuts) || shortcuts.length > 12) throw new Error(label + ' needs up to 12 shortcuts');

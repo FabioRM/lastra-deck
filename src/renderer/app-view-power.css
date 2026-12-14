@@ -1,3 +1,6 @@
+.surface-fader { width:100%; min-height:58px; touch-action:none; }
+.power-devices { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.power-sleeping { opacity: .65; }
 .power-content { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .power-card { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--card-surface); }
 .power-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }

@@ -1,0 +1,33 @@
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 1340px; color: #e4f1f8; background: #0c141b; font: 500 18px/1.35 system-ui,sans-serif;
+  padding: max(18px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left)); }
+body[data-dim="80"] { filter: brightness(.8); }
+body[data-dim="55"] { filter: brightness(.55); }
+body[data-dim="35"] { filter: brightness(.35); }
+header { display: flex; align-items: baseline; gap: 14px; padding: 8px 0 16px; }
+strong { font-size: 30px; letter-spacing: -.04em; }
+#pair { max-width: 480px; margin: 5vh auto; }
+#pair h1 { font-size: 34px; margin: 0; }
+p, span, label { color: #aac3d4; }
+button, input { color: inherit; background: #192934; border: 1px solid #335364; border-radius: 16px; padding: 12px;
+  min-height: 52px; font: inherit; touch-action: manipulation; }
+button { cursor: pointer; font-weight: 650; user-select: none; }
+button:active, button[aria-current="page"], #connect { background: #8ae6d5; border-color: #8ae6d5; color: #082427; }
+button:focus-visible, input:focus-visible { outline: 3px solid #ffd06a; }
+input, #connect { display: block; width: 100%; margin: 10px 0 18px; }
+input { font-size: 28px; letter-spacing: .12em; }
+nav { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 14px; }
+nav button { white-space: nowrap; }
+#keys { display: grid; --cols: 3; grid-template-columns: repeat(var(--cols),minmax(0,1fr)); gap: clamp(6px,1vw,14px); }
+#keys[data-cols="2"] { --cols: 2; }
+#keys[data-cols="4"] { --cols: 4; }
+#keys[data-cols="5"] { --cols: 5; }
+#keys[data-cols="6"] { --cols: 6; }
+#keys button { min-height: clamp(84px,20vh,188px); font-size: clamp(16px,2.1vw,30px); overflow-wrap: anywhere; }
+#keys button:active { transform: translateY(2px); }
+#transfer [hidden] { display: none; }
+#transfer { padding: .8rem 0; overflow-wrap: anywhere; }
+#transfer input { max-width: 100%; font-size: 16px; letter-spacing: normal; margin-bottom: .6rem; }
+#transfer button { width: 100%; }
+@media (max-width: 570px) { #keys { grid-template-columns: repeat(min(var(--cols),3),minmax(0,1fr)); } }
+@media (max-width: 380px) { #keys { grid-template-columns: 1fr 1fr; } }

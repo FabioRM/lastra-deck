@@ -564,6 +564,7 @@ function createAudio() {
     listOutputs,
     readPlaybackRouting,
     setDefaultOutput,
+    playerPeak: sessions.playerPeak,
     listApps: sessions.snapshot,
     listAppControls: sessions.controlSnapshot,
     setAppLevel: sessions.setApprovedLevel,

@@ -35,6 +35,12 @@ Add a **Select OBS scene** key to a deck page or persistent bar to recall a name
 
 [OBS WebSocket protocol](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md)
 
+## Monitoring chat and production
+
+The Twitch and YouTube Live views combine a chat sample with an on-demand program or Studio Mode preview. Open [Connected accounts](connected-accounts.md#twitch-and-youtube-live) to select chat access. Use **OBS preview** to request a frame and **OBS** to switch to production controls. The preview disappears when leaving the account view.
+
+[OBS Projectors](https://obsproject.com/kb/power-of-projectors) are an option for a continuous feed. A full-screen projector occupies the touchscreen and covers the Lastra buttons. A windowed Multiview keeps several sources visible, but on a 720-pixel-high display the scene thumbnails leave less room for chat and controls. For a dedicated confidence monitor, select a separate display for the projector. On a shared touch panel the single-frame preview keeps controls accessible and avoids a second continuous video output. Lastra does not start or rearrange projector windows.
+
 ## Production timers
 
 Open **OBS → Timers** on the deck. Start or reset the local countdown, or start a rundown and advance each segment. A `+` time and **overrun** indicate that a countdown or segment exceeded its planned duration. The rundown shows the current and next segments, elapsed times for completed segments, and their planned durations.

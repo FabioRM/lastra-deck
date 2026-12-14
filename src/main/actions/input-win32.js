@@ -92,6 +92,14 @@ function sendKeyboardEvents(events, send) {
   throw new Error('Windows blocked keyboard input. Check whether the active app is running as administrator.');
 }
 
+function heldCode(code) {
+  if (typeof code !== 'string') return;
+  if (/^[A-Z]$/.test(code)) return code.charCodeAt(0);
+  if (/^F(1[3-9]|2[0-4])$/.test(code)) return 111 + Number(code.slice(1));
+  const names = { left:1, right:2, Space:32, ArrowLeft:37, ArrowUp:38, ArrowRight:39, ArrowDown:40 };
+  if (Object.hasOwn(names,code)) return names[code];
+}
+
 function createWin32Input() {
   const koffi = require('koffi');
   const user32 = koffi.load('user32.dll');
@@ -104,10 +112,32 @@ function createWin32Input() {
     'uint32_t __stdcall MapVirtualKeyExW(uint32_t uCode, uint32_t uMapType, uintptr_t hkl)');
   const VkKeyScanExW = user32.func('int16_t __stdcall VkKeyScanExW(uint16_t character, uintptr_t hkl)');
   const size = koffi.sizeof(INPUT);
+  const GetAsyncKeyState = user32.func('int16_t __stdcall GetAsyncKeyState(int vk)');
+  const SetCursorPos = user32.func('int __stdcall SetCursorPos(int x, int y)');
+  function mouse(flags, data = 0) {
+    const event = { type: 0, u: { mi: { dx:0, dy:0, mouseData:data >>> 0, dwFlags:flags, time:0, dwExtraInfo:0 } } };
+    if (SendInput(1,[event],size) !== 1) throw Error('Windows blocked pointer input');
+  }
+
+  function press(code) {
+    const vk = heldCode(code);
+    if (!vk || (GetAsyncKeyState(vk) & 0x8000)) throw Error('Key or button unavailable');
+    if (vk === 1 || vk === 2) {
+      mouse(vk === 1 ? 2 : 8);
+      return () => mouse(vk === 1 ? 4 : 16);
+    }
+    const [down,up] = chordEvents([{vk,extended:vk >= 37 && vk <= 40}],v => MapVirtualKeyW(v,MAPVK_VK_TO_VSC_EX));
+    send([down]);
+    return () => send([up]);
+  }
+
 
   const send = (events) => sendKeyboardEvents(events, (batch) => SendInput(batch.length, batch, size));
 
   return {
+    press,
+    move: ({x,y}) => { if (!SetCursorPos(x,y)) throw Error('Windows blocked pointer movement'); },
+    scroll: steps => mouse(0x0800,steps * 120),
     mapCharacter: (character, layout) => VkKeyScanExW(character.charCodeAt(0), layout),
     sendChord: (keys, layout) => send(chordEvents(keys, (vk) => layout
       ? MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC_EX, layout) : MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX))),
@@ -126,5 +156,5 @@ function createInput() {
   return process.platform === 'win32' ? createWin32Input() : createUnsupportedInput();
 }
 
-module.exports = { createInput, defineTypes, chordEvents, textEvents, sendKeyboardEvents, KEYEVENTF_KEYUP, KEYEVENTF_EXTENDEDKEY,
+module.exports = { heldCode, createInput, defineTypes, chordEvents, textEvents, sendKeyboardEvents, KEYEVENTF_KEYUP, KEYEVENTF_EXTENDEDKEY,
   KEYEVENTF_UNICODE, KEYEVENTF_SCANCODE };

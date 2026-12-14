@@ -10,9 +10,9 @@ const unavailable = () => new Error('The local Lastra connection is unavailable.
 
 /**
  * @param {string} credential
- * @param {{ address?: typeof pipeAddress, protect?: typeof protection, onNotice?: (subscription: string) => void }} [options]
+ * @param {{ address?: typeof pipeAddress, protect?: typeof protection, onNotice?: (subscription: string) => void, onClose?: () => void }} [options]
  */
-function connectAgent(credential, { address = pipeAddress, protect = protection, onNotice = () => {} } = {}) {
+function connectAgent(credential, { address = pipeAddress, protect = protection, onNotice = () => {}, onClose = () => {} } = {}) {
   return new Promise((resolve, reject) => {
     const { pipe, client, wrapped } = parseCredential(credential);
     const key = protect().unprotect(Buffer.from(wrapped, 'base64url'));
@@ -39,6 +39,7 @@ function connectAgent(credential, { address = pipeAddress, protect = protection,
     socket.setTimeout(3_000, fail);
     socket.on('error', fail);
     socket.on('close', fail);
+    socket.once('close',onClose);
     socket.once('connect', () => writeFrame(socket, { type: 'hello', client, nonce: initial }));
 
     function call(operation, args) {

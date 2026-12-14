@@ -46,6 +46,47 @@
     });
   });
 
+  let tracking;
+  function observeReleases() {
+    const held=new Set();
+    let group=0, lastEnd=-Infinity, cancelled=false, mouse=false, multiple=false;
+    const controller=new AbortController();
+    const options={capture:true,passive:true,signal:controller.signal};
+    function record(event) {
+      if(!event.isTrusted) return;
+      const at=performance.timeOrigin+event.timeStamp;
+      if(event.pointerType==='mouse') {
+        if(held.size) mouse=true;
+        else if(group && at>=lastEnd && at-lastEnd<=225 && !mouse) {
+          mouse=true;
+          report({kind:'release-mouse',group,at});
+        }
+        return;
+      }
+      if(event.pointerType!=='touch') return;
+      if(event.type==='pointerdown') {
+        if(!held.size) {
+          if(!active(at) || group>=256) return;
+          group++;
+          cancelled=mouse=multiple=false;
+          report({kind:'release-start',group,at});
+        }
+        held.add(event.pointerId);
+        multiple ||= held.size>1;
+      } else if(event.type!=='pointermove' && held.delete(event.pointerId)) {
+        cancelled ||= event.type!=='pointerup';
+        if(!held.size) {
+          lastEnd=at;
+          report({kind:'release-end',group,at,cancelled,mouse,multiple});
+        }
+      }
+    }
+    for(const kind of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture']) {
+      window.addEventListener(kind,record,options);
+    }
+    return controller;
+  }
+
   api?.onPanelMeasurement?.((state) => {
     if (run?.id === state?.id) return;
     flush();
@@ -55,7 +96,9 @@
     renderFrame = undefined;
     run = state;
     sequence = 0;
+    tracking?.abort();
     if (!run) return;
+    tracking=observeReleases();
     for (const root of monitored.keys()) observer.observe(root, {
       subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true,
       attributeFilter: ['class', 'data-state', 'data-live-tone', 'hidden', 'style', 'value', 'd'],

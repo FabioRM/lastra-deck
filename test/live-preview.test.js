@@ -34,6 +34,10 @@ test('the preview only serves packaged deck assets from its own origin', () => {
   assert.equal(asset('src/main/main.js'), null);
   assert.equal(asset('src/preload/editor.js'), null);
   assert.equal(asset('src/renderer/fonts/license.txt'), null);
+  const html = require('node:fs').readFileSync(path.resolve('src/renderer/index.html'),'utf8');
+  for (const [,name] of html.matchAll(/<script src="\.\.\/shared\/([a-z0-9-]+\.js)"/g)) {
+    assert.equal(asset('src/shared/'+name),path.join(root,'src','shared',name),name);
+  }
   assert.equal(asset('profiles/default.json'), null);
   assert.equal(previewAssetPath('https://deck/src/renderer/index.html', root), null);
   assert.equal(previewAssetPath('lastra-preview://elsewhere/src/renderer/index.html', root), null);

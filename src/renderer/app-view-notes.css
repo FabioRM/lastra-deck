@@ -16,8 +16,14 @@
 .notes-title { font-size: 1.25em; overflow-wrap: anywhere; }
 .notes-text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .notes-tasks { display: grid; gap: 7px; padding: 0; list-style: none; }
-.notes-tasks li { display: grid; grid-template-columns: 1.2em minmax(0, 1fr); gap: 5px; overflow-wrap: anywhere; }
-.notes-tasks li[data-done='true'] span:first-child { color: var(--app); }
+.notes-tasks li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; overflow-wrap: anywhere; }
+.notes-group { margin: 0; }
+.notes-label { display: block; }
+.notes-options { grid-column: 1 / -1; }
+.notes-counters { display: grid; width: 100%; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.notes-counter { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; }
+.notes-counter h4 { margin: 0; }
+.notes-count, .notes-clock { font-size: 1.5em; font-variant-numeric: tabular-nums; }
 .notes-tasks li[data-done='true'] span:last-child { color: var(--muted-text); text-decoration: line-through; }
 .notes-field { display: grid; gap: 4px; width: 100%; min-width: 0; color: var(--muted-text); }
 #app-views-panel .notes-field textarea {

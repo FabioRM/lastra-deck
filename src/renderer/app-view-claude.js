@@ -23,6 +23,8 @@
     id.title = session.session;
     const metrics = element('p', 'app-view-secondary', [
       session.context === null ? 'Context unavailable' : `Context ${session.context}%`,
+      ...(session.usage ?? []).map(item=>window.LastraI18n.t('Plan usage')+' · '+item.percent+'% / '+item.minutes+' min'+
+        (item.reset?' · '+window.LastraI18n.t('Resets')+' '+new Date(item.reset*1000).toLocaleString():'')),
       session.cost === null ? 'Cost unavailable' : `Reported cost $${session.cost.toFixed(4)} USD`,
     ].join(' · '));
     const updated = element('time', 'app-view-secondary', 'Updated ' + clock.format(session.updatedAt));

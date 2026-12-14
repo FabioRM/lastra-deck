@@ -4,7 +4,10 @@
 const { createHash } = require('node:crypto');
 const { readMonitorConfig, openMonitorConfig } = require('./monitoring-config');
 
-const MAX_SOURCES = 2;
+const { readResponseText } = require('./response-text');
+const { paths, requestFor, grafanaResult, netdataResult, lokiResult } = require('./monitoring-providers');
+
+const MAX_SOURCES = 4;
 const MAX_METRICS = 4;
 const MAX_BYTES = 128 * 1024;
 const MAX_PARALLEL = 2;
@@ -22,7 +25,7 @@ const text = (value, max) => typeof value === 'string' && value === value.trim()
 const object = (value, fields) => value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).every((key) => fields.includes(key));
 
-function parseUrl(value, dashboard = false) {
+function parseUrl(value, dashboard = false, provider = 'prometheus') {
   let url;
   try { if (text(value, 2_048)) url = new URL(value); } catch {}
   if (!url || !(url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.test(url.hostname)))
@@ -34,7 +37,7 @@ function parseUrl(value, dashboard = false) {
   }
   if (url.search || url.hash) throw new Error('Use the Prometheus base URL before the API path or query values.');
   if (!url.pathname.endsWith('/')) url.pathname += '/';
-  return new URL('api/v1/query', url).href;
+  return new URL(paths[provider], url).href;
 }
 
 function normalizePrometheus(config) {
@@ -42,12 +45,16 @@ function normalizePrometheus(config) {
   if (!object(config, ['version', 'intervalSeconds', 'sources']) || config.version !== 1
       || !Number.isInteger(interval) || interval < 10 || interval > 60
       || !Array.isArray(config.sources) || config.sources.length > MAX_SOURCES) {
-    throw new Error('Use version 1, up to two sources, and a refresh interval from 10 to 60 seconds.');
+    throw new Error('Use version 1, up to four sources, and a refresh interval from 10 to 60 seconds.');
   }
   const sourceIds = new Set();
   const sources = config.sources.map((source) => {
-    const { id, name, url, bearerEnv, dashboard, metrics } = source ?? {};
-    if (!object(source, ['id', 'name', 'url', 'bearerEnv', 'dashboard', 'metrics']) || typeof id !== 'string'
+    const { id, name, url, bearerEnv, dashboard, metrics, provider = 'prometheus', datasource, includeText } = source ?? {};
+    if (!object(source, ['id', 'name', 'url', 'bearerEnv', 'dashboard', 'metrics', 'provider', 'datasource', 'includeText'])
+        || typeof provider !== 'string' || !Object.hasOwn(paths, provider)
+        || (provider === 'grafana' ? typeof datasource !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(datasource) : datasource !== undefined)
+        || (provider === 'loki' ? !dashboard || (includeText !== undefined && typeof includeText !== 'boolean') : includeText !== undefined)
+        || typeof id !== 'string'
         || !ID.test(id) || sourceIds.has(id) || !text(name, 60)
         || (bearerEnv !== undefined && (typeof bearerEnv !== 'string' || !BEARER_ENV.test(bearerEnv)))
         || !Array.isArray(metrics) || !metrics.length || metrics.length > MAX_METRICS) {
@@ -56,38 +63,23 @@ function normalizePrometheus(config) {
     sourceIds.add(id);
     const metricIds = new Set();
     const selected = metrics.map((metric) => {
-      const { id, name, query, host, service, unit = '' } = metric ?? {};
-      if (!object(metric, ['id', 'name', 'query', 'host', 'service', 'unit']) || typeof id !== 'string'
+      const { id, name, query, host, service, unit = '', dimension, display } = metric ?? {};
+      if (!object(metric, ['id', 'name', 'query', 'host', 'service', 'unit', 'dimension', 'display'])
+          || (provider === 'netdata' ? !text(dimension, 100) || /[|,*]/.test(dimension) : dimension !== undefined)
+          || (provider === 'loki' && (!/^\{[^{}]+\}$/.test(query) || display !== undefined || unit))
+          || (display !== undefined && !['availability','backup','free-space','ups'].includes(display))
+          || typeof id !== 'string'
           || !ID.test(id) || metricIds.has(id) || !text(name, 60) || !text(query, 2048)
           || !text(host, 48) || !text(service, 48) || (unit !== '' && !text(unit, 20))) {
-        throw new Error('Give each metric a unique ID, a host, a service, a name, and a PromQL expression.');
+        throw new Error('Give each metric a unique ID, a host, a service, a name, and a compatible query.');
       }
       metricIds.add(id);
-      return { id, name, query, host, service, unit };
+      return { id, name, query, host, service, unit, dimension, display };
     });
-    return { id, name, endpoint: parseUrl(url), bearerEnv, dashboard: dashboard === undefined ? null : parseUrl(dashboard, true),
+    return { id, name, provider, datasource, includeText, endpoint: parseUrl(url, false, provider), bearerEnv, dashboard: dashboard === undefined ? null : parseUrl(dashboard, true),
       metrics: selected };
   });
   return { interval: interval * 1_000, sources };
-}
-
-async function readJson(response) {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('Prometheus response body is unavailable.');
-  const chunks = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
-      size += value.byteLength;
-      if (size > MAX_BYTES) throw new Error('Prometheus response exceeds the read limit.');
-      chunks.push(Buffer.from(value));
-    }
-  } finally {
-    void reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
 }
 
 function queryResult(response) {
@@ -147,17 +139,24 @@ class PrometheusView {
     if (source.bearerEnv && !token) return { status: 'authentication' };
     if (signal.aborted || !this.canRead()) return { status: 'unavailable' };
     try {
-      const response = await this.fetcher(source.endpoint, {
-        method: 'POST', redirect: 'error', signal,
-        headers: { Accept: 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-        body: new URLSearchParams({ query: metric.query, timeout: '3s', limit: '2' }),
+      const now = this.now();
+      const { url, method, body } = requestFor(source, metric, now);
+      const response = await this.fetcher(url, {
+        method, redirect: 'error', signal, credentials: 'omit', cache: 'no-store',
+        headers: { Accept: 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}),
+          ...(source.provider === 'grafana' ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body ? { body } : {}),
       });
       if (!response.ok) {
         void response.body?.cancel().catch(() => {});
         return { status: response.status === 401 || response.status === 403 ? 'authentication'
           : response.status >= 400 && response.status < 500 ? 'invalid-result' : 'unavailable' };
       }
-      return queryResult(await readJson(response));
+      const payload = JSON.parse(await readResponseText(response, MAX_BYTES));
+      if (source.provider === 'grafana') return grafanaResult(payload);
+      if (source.provider === 'netdata') return netdataResult(payload);
+      if (source.provider === 'loki') return lokiResult(payload, source.includeText, now);
+      return queryResult(payload);
     } catch { return { status: 'unavailable' }; }
   }
 
@@ -167,17 +166,19 @@ class PrometheusView {
     for (let offset = 0; offset < metrics.length; offset += MAX_PARALLEL) {
       await Promise.all(metrics.slice(offset, offset + MAX_PARALLEL).map(async ({ source, metric, token }) => {
         const key = rowKey(source.id, metric.id);
-        const { status, value } = await this.query(source, metric, token, signal);
+        const sample = await this.query(source, metric, token, signal);
+        const { status } = sample;
         const prior = previous?.get(key);
-        if (status === 'ready') rows.set(key, { status, value, updatedAt: this.now() });
-        else if (status === 'unavailable' && prior?.updatedAt !== undefined && this.now() - prior.updatedAt <= config.interval * 3) {
+        if (status === 'ready') rows.set(key, { ...sample, updatedAt: this.now() });
+        else if (source.provider !== 'loki' && status === 'unavailable' && prior?.updatedAt !== undefined && this.now() - prior.updatedAt <= config.interval * 3) {
           rows.set(key, { ...prior, status: 'cached' });
         } else rows.set(key, { status });
       }));
     }
     const sources = config.sources.map((source) => ({
-      id: source.id, name: source.name, dashboardRevision: dashboardRevision(source),
-      metrics: source.metrics.map(({ query, ...metric }) => ({ ...metric, ...rows.get(rowKey(source.id, metric.id)) })),
+      id: source.id, name: source.name, provider: source.provider, dashboardRevision: dashboardRevision(source),
+      metrics: source.metrics.map(({ id, name, host, service, unit, display }) =>
+        ({ id, name, host, service, unit, display, ...rows.get(rowKey(source.id, id)) })),
     }));
     return { rows, snapshot: { status: 'ready', sources } };
   }
@@ -208,16 +209,26 @@ class PrometheusView {
     return ticket.promise;
   }
 
-  /** @param {{ action?: string, id?: string, revision?: any }} [command] */
-  async change({ action, id, revision } = {}) {
+  /** @param {{ action?: string, id?: string, revision?: any, at?: number, metricId?: string }} [command] */
+  async change({ action, id, revision, at, metricId } = {}) {
     if (action === 'stop') { this.stop(); return { ok: true }; }
     if (action === 'configure') return openMonitorConfig(this.file, 'Prometheus', 'sources', this.openConfig);
-    if (action !== 'open-dashboard' || typeof id !== 'string' || !ID.test(id)
+    if (!['open-dashboard','open-event'].includes(action) || typeof id !== 'string' || !ID.test(id)
         || typeof revision !== 'string' || !/^[a-f0-9]{24}$/.test(revision)) throw new Error('Choose a configured Prometheus dashboard.');
     if (!this.canRead()) throw new Error('Open the Prometheus view to use its dashboard link.');
     const source = this.settings().sources?.find((item) => item.id === id);
     if (!source?.dashboard || dashboardRevision(source) !== revision) throw new Error('The dashboard link changed. Read the current connection again.');
-    await this.openExternal(source.dashboard);
+    if (action === 'open-event') {
+      const row = this.cached?.rows.get(rowKey(id, metricId));
+      if (source.provider !== 'loki' || this.cached?.signature !== this.configuration()?.signature ||
+          !Number.isSafeInteger(at) || this.now() - at > 900000 || at > this.now() || !row?.events?.some(event => event.at === at)) {
+        throw Error('This log entry is no longer available.');
+      }
+      const target = new URL(source.dashboard);
+      target.searchParams.set('from', String(at - 30000));
+      target.searchParams.set('to', String(at + 30000));
+      await this.openExternal(target.href);
+    } else await this.openExternal(source.dashboard);
     return { ok: true };
   }
 }

@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const {claudeUsage,storedUsage}=require('../../src/shared/plan-usage');
 const DIRECTORY = 'claude-code';
 const VERSION = 1;
 const STALE_MS = 3 * 60_000;
@@ -46,7 +47,7 @@ function packet(input, mode, options = {}) {
     version: VERSION, session, kind, updatedAt: options.now ?? Date.now(),
     directory: (status && projectDirectory(input.workspace?.project_dir)) || projectDirectory(input.cwd),
     terminal: terminalTitle(options.terminal),
-    ...(status ? { context: reading(input.context_window?.used_percentage, 100), cost: reading(input.cost?.total_cost_usd, 1e9) } : {}),
+    ...(status ? { usage:claudeUsage(input.rate_limits), context: reading(input.context_window?.used_percentage, 100), cost: reading(input.cost?.total_cost_usd, 1e9) } : {}),
   };
 }
 
@@ -58,6 +59,7 @@ function readPacket(file, session, kind) {
     if (raw?.version !== VERSION || raw.session !== session || raw.kind !== kind || !Number.isSafeInteger(raw.updatedAt)) return null;
     return {
       session, kind, updatedAt: raw.updatedAt, directory: projectDirectory(raw.directory), terminal: terminalTitle(raw.terminal),
+      usage:kind==='status'?storedUsage(raw.usage):[],
       context: kind === 'status' ? reading(raw.context, 100) : null, cost: kind === 'status' ? reading(raw.cost, 1e9) : null,
     };
   } catch {

@@ -86,7 +86,11 @@ function redactView(view) {
   const groups = new Map();
   const safeKey = (key, index, prefix = '') => {
     if (!key) return null;
-    const { id, label, image, shortcut, unavailable, controlId, sceneTarget, group, ...visual } = key;
+    const { id, label, image, shortcut, unavailable, controlId, sceneTarget, group, surfaceStyle, ...visual } = key;
+    if (surfaceStyle) {
+      const { backdrop, ...style } = surfaceStyle;
+      visual.surfaceStyle=style;
+    }
     if (group && !groups.has(group)) groups.set(group, `Group ${groups.size + 1}`);
     return { ...visual, id: `${prefix}key-${index + 1}`, label: `Key ${index + 1}`,
       ...(group ? { group: groups.get(group) } : {}), ...(unavailable ? { unavailable: 'Unavailable' } : {}) };
@@ -94,7 +98,7 @@ function redactView(view) {
   const safeWidgets = (widgets) => {
     const stacks = new Map();
     return widgets.map((widget, index) => {
-      const { id, settings, stackId, tabLabel, ...placement } = widget;
+      const { id, settings, stackId, tabLabel, visibility, ...placement } = widget;
       if (stackId && !stacks.has(stackId)) stacks.set(stackId, `stack-${stacks.size + 1}`);
       const configuration = settings.composition;
       return { ...placement, id: `widget-${index + 1}`, ...(stackId ? { stackId: stacks.get(stackId) } : {}),

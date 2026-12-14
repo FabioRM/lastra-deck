@@ -3,21 +3,23 @@
 
 const { randomBytes } = require('node:crypto');
 
+const { choiceValue } = require('../shared/action-flow');
+
 class ChoicePrompts {
   constructor(publish) { this.publish = publish; }
 
-  ask({ prompt, options, timeoutMs }, verify) {
+  ask({ prompt, options, timeoutMs, mode = 'branch' }, verify) {
     if (this.active) return Promise.resolve({ message: 'Another macro is waiting for a choice.' });
     verify();
     return new Promise((resolve, reject) => {
       const token = randomBytes(12).toString('hex');
       const choices = options.map(({ id, label }) => ({ id, label }));
       this.active = {
-        token, choices, verify, resolve, reject,
+        token, choices, mode, verify, resolve, reject,
         timeout: setTimeout(() => this.finish({ message: 'The choice timed out.' }), timeoutMs).unref(),
         guard: setInterval(() => this.check(), 150).unref(),
       };
-      this.publish({ token, prompt, choices });
+      this.publish({ token, prompt, choices, mode });
     });
   }
 
@@ -30,7 +32,7 @@ class ChoicePrompts {
 
   answer(token, id) {
     if (this.active?.token !== token || !this.check()) return false;
-    if (id !== null && !this.active.choices.some((option) => option.id === id)) return false;
+    if (id !== null && !choiceValue(this.active.mode, this.active.choices, id)) return false;
     this.finish(id === null ? { cancelled: true, message: 'The choice was cancelled.' } : { id });
     return true;
   }

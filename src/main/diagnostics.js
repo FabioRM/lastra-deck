@@ -64,7 +64,7 @@ function telemetrySummary(sensors, now) {
       cpuTemperature: Number.isFinite(sensors?.cpuTemp), gpuTemperature: Number.isFinite(sensors?.gpuTemp),
     },
     cpuTemperatureSource: !Number.isFinite(sensors?.cpuTemp) ? null
-      : sensors?.metricSources?.cpuTemp?.source === 'ipf' ? 'intel-ipf' : 'hardware-monitor',
+      : sensors?.metricSources?.cpuTemp?.source === 'ipf' ? 'intel-ipf' : ['aida64','hwinfo'].includes(sensors?.metricSources?.cpuTemp?.source) ? sensors.metricSources.cpuTemp.source : 'hardware-monitor',
   };
 }
 
@@ -135,12 +135,12 @@ function buildDiagnostics({ environment, display, audio, phase, sensors, obs, me
   };
 }
 
-async function saveDiagnostics({ dialog, directory, collect, now = Date.now() }) {
+async function saveDiagnostics({ dialog, directory, collect, now = Date.now(), t = text=>text }) {
   const date = new Date(now).toISOString().slice(0, 10);
   const { canceled, filePath } = await dialog.showSaveDialog({
-    title: 'Export Lastra diagnostics',
+    title: t('Export Lastra diagnostics'),
     defaultPath: path.join(directory, `lastra-diagnostics-${date}.json`),
-    filters: [{ name: 'JSON report', extensions: ['json'] }],
+    filters: [{ name: t('JSON report'), extensions: ['json'] }],
   });
   if (canceled || !filePath) return false;
   writeAtomic(filePath, JSON.stringify(collect(), null, 2) + '\n');

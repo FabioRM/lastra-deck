@@ -7,7 +7,8 @@ import load from './habitat-load.cjs';
 const seconds = Number(process.argv[2] ?? 60);
 if (!Number.isFinite(seconds) || seconds < 1) throw new RangeError('Expected seconds >= 1');
 const rows = [];
-const targets = process.argv.slice(3);
+const check = process.argv.includes('--check');
+const targets = process.argv.slice(3).filter(id => id !== '--check');
 const populations = load.populations();
 if (targets.some(id => !populations.some(p => p.id === id))) throw new Error('Unknown habitat');
 for (const { id, stock } of populations) {
@@ -25,9 +26,16 @@ for (const { id, stock } of populations) {
         metrics[name] = { species: worst.id, value: +worst[name].toFixed(5) };
       }
       const stalls = entries.filter(e => e.stall > .100001).map(e => e.id);
-      rows.push({ id, seed, rate, seconds, species: entries.length, stalls, ...metrics });
+      const rawStall = Math.max(...entries.map(e => e.rawStall ?? e.stall));
+      rows.push({ id, seed, rate, seconds, species: entries.length, stalls, rawStall, ...metrics });
       console.error(id, seed, rate, entries.length, metrics.stall.species, metrics.stall.value);
     }
   }
 }
 console.log(JSON.stringify(rows, null, 2));
+if (check) {
+  const failures = rows.filter(row => row.stalls.length);
+  for (const row of failures) console.error('Undeclared stop over 0.1 s', row.id, row.seed, row.rate, row.stalls.join(', '));
+  console.error(failures.length + ' runs with long stops out of ' + rows.length);
+  if (failures.length) process.exitCode = 1;
+}

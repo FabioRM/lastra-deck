@@ -29,6 +29,34 @@ test('hoppers travel in the air and hold the landing between jumps', async () =>
   assert.ok(flights >= 3 && restingFrames >= 6);
 });
 
+test('locust crouch is declared only while its legs are actively loading', async () => {
+  const { habitatLocomotion } = await import('../src/renderer/habitat-locomotion.mjs');
+  const { seededRandom } = await import('../src/renderer/aquarium-materials.mjs');
+  const actors = [], info = SPECIES.terrarium.desertLocust;
+  const sim = habitatLocomotion({ actors, random:seededRandom(17), width:12, visibleWidth:() => 12,
+    habitat:'terrarium', floorAt:() => 0, decorations:[], staticObstacles:[] });
+  sim.start({ info, style:25, x:-3, z:0, scale:info.size, heading:0, bank:1 },
+    { x:.47, z:.23, minY:0, maxY:.33, reach:.52, parts:[] });
+  const actor = actors[0];
+  sim.attract(4,0);
+  let frames = 0, takeoffs = 0;
+  for (let frame=0; frame<180; frame++) {
+    const load = actor.load ?? 0;
+    sim.update(1/30,1);
+    if (sim.stateOf(actor) === 'crouch') {
+      assert.equal(actor.jumpPhase, 1);
+      assert.ok(actor.load > load && actor.load < 1);
+      assert.ok(actor.crouch >= actor.load);
+      assert.ok(++frames <= 6);
+    } else {
+      if (frames && actor.jumpPhase < 1) takeoffs++;
+      frames = 0;
+    }
+  }
+  assert.ok(takeoffs >= 2);
+  assert.notEqual(sim.stateOf({ ...actor, jumpPhase:1, load:.5, loadingJump:false }), 'crouch');
+});
+
 async function route(t, habitat, speciesId, obstacle, floor, channelZ, generated=false) {
   const THREE = await import('../node_modules/three/build/three.module.js');
   const { aquariumResources } = await import('../src/renderer/aquarium-materials.mjs');

@@ -58,6 +58,8 @@ test('the Windows ping probe recognizes a loopback echo', { skip: process.platfo
   const [entry] = normalizeChecks(configuration([{ ...check, kind: 'ping', target: '127.0.0.1', timeoutMs: 8_000 }]));
   const result = await probe(entry, new AbortController().signal);
   assert.equal(result.ok, true, result.detail);
+  assert.equal(result.echo,true);
+  assert.ok(Number.isInteger(result.latencyMs) && result.latencyMs >= 0);
 });
 
 test('service health waits for consecutive failures, recovers, and retains active checks after a malformed save', async (t) => {

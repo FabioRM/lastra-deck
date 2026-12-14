@@ -39,7 +39,7 @@
       const projects = agent.projects.map((item) => option(`${item.id}:${item.revision}`, item.name, false)).join('');
       const clients = agent.clients.length ? `<ul class="maintenance-list">${agent.clients.map((client) => {
         const when = client.expiresAt == null ? '' : `<span class="muted">${text(t('Expires at {time}', { time: new Date(client.expiresAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) }))}</span>`;
-        return `<li><div><strong>${text(t('Agent {id}', { id: client.short }))} · ${text(t(client.online ? 'Connected' : 'Offline'))}</strong><span class="muted">${text(client.summary)}</span>${client.project ? `<span class="muted">${text(client.project)}</span>` : ''}${when}</div><button type="button" data-command="revoke" data-id="${attr(client.id)}">${text(t('Revoke access'))}</button></li>`;
+        return `<li><div><strong>${client.managed ? text(client.managed) + ' · ' : ''}${text(t('Agent {id}', { id: client.short }))} · ${text(t(client.online ? 'Connected' : 'Offline'))}</strong><span class="muted">${text(client.summary)}</span>${client.project ? `<span class="muted">${text(client.project)}</span>` : ''}${when}</div><button type="button" data-command="revoke" data-id="${attr(client.id)}">${text(client.managed ? t('Remove registration and revoke access') : t('Revoke access'))}</button></li>`;
       }).join('')}</ul>` : `<p class="muted">${text(t('No agent clients.'))}</p>`;
       return `<section class="deck-settings-card" aria-labelledby="agent-access-heading">
         <h3 id="agent-access-heading" tabindex="-1">${text(t('Agent access'))}</h3>
@@ -50,6 +50,8 @@
           <label class="field">${text(t('Grant access'))}<select data-command="grant-choice"${agent.grantEnabled ? '' : ' disabled'}>${grants}</select></label>
           <button type="button" data-command="grant"${agent.grantEnabled ? '' : ' disabled'}>${text(t('Grant and copy setup'))}</button>
         </div>
+        ${agent.installers?.length ? `<p class="muted">${text(t('Select a permanent grant above. Restart the client after registration.'))}</p>
+          <div class="deck-settings-fields">${agent.installers.map(row => `<button type="button" data-command="setup-client" data-kind="${attr(row.kind)}"${!agent.grantEnabled || row.installed ? ' disabled' : ''}>${text(row.installed ? t('Registered') : t('Register'))} · ${text(row.label)}</button>`).join('')}</div>` : ''}
         ${projects ? `<div class="deck-settings-fields">
           <label class="field">${text(t('Project'))}<select data-command="project-choice"${agent.grantEnabled ? '' : ' disabled'}>${projects}</select></label>
           <button type="button" data-command="project-read"${agent.grantEnabled ? '' : ' disabled'}>${text(t('Grant project inventory'))}</button>
@@ -120,7 +122,7 @@
         const next = document.getElementById(statusId);
         if (next && message) next.textContent = t(message);
       } catch (error) {
-        const message = error.message || t('Could not update these settings.');
+        const message = t(error.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'') || 'Could not update these settings.');
         render();
         const next = document.getElementById(statusId);
         if (next) next.textContent = message;
@@ -151,9 +153,9 @@
       if (!button || button.disabled) return;
       const command = button.dataset.command;
       if (command === 'measure') void apply({ type: 'measure', phase: button.dataset.phase }, 'system-maintenance-status');
-      else if (command === 'grant') {
+      else if (command === 'grant' || command === 'setup-client') {
         const choice = systemRoot.querySelector('[data-command="grant-choice"]');
-        void apply({ type: 'grant', id: choice?.value }, 'agent-access-status');
+        void apply({ type: command, id: choice?.value, ...(command === 'setup-client' && {kind:button.dataset.kind}) }, 'agent-access-status');
       } else if (command === 'project-read' || command === 'project-actions') {
         const [id, revision] = (systemRoot.querySelector('[data-command="project-choice"]')?.value ?? '').split(':');
         void apply({ type: 'project-grant', kind: command === 'project-actions' ? 'actions' : 'read', id, revision: Number(revision) }, 'agent-access-status');
@@ -175,7 +177,7 @@
           render();
         }).catch((error) => {
           if (busy || request !== latestRead || state) return;
-          systemRoot.textContent = error.message || t('Could not update these settings.');
+          systemRoot.textContent = t(error.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'') || 'Could not update these settings.');
         });
       },
     };

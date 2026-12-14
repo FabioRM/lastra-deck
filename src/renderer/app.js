@@ -64,6 +64,18 @@
   const demo = new URLSearchParams(location.search).get('demo') === 'states';
 
   let profile = null;
+  let scriptStates = new Map();
+
+  function paintScriptFace(el) {
+    const active = scriptStates.get(el.dataset.scriptFace);
+    el.toggleAttribute('data-script-active', active === true);
+    el.toggleAttribute('data-script-stale', active === undefined);
+  }
+
+  function updateScriptStates(values) {
+    scriptStates = new Map(values.map(({ name, active }) => [name, active]));
+    for (const el of document.querySelectorAll('.key[data-script-face]')) paintScriptFace(el);
+  }
   let statusTimer = null;
   let audio = null;
   let obsState;
@@ -133,6 +145,7 @@
         if (expanded) document.getElementById('pet-expand').click();
       },
       runningFlow: (id) => inspectKeyFeedback(keyFeedback.get(id)),
+      presentation: () => window.LastraPowerPoint?.open(),
       backlight: () => window.LastraDisplayBacklight?.open(),
       output() {
         if (!profile?.viewOnly && !window.LastraDashboardAudio?.openOutputPicker()) {
@@ -160,6 +173,7 @@
         .filter((key) => key?.sound && !key.confirm && !key.unavailable
           && (key.id.startsWith('bar:') || !profile.targetUnavailable)) : [],
       unavailable: {
+        presentation: profile?.viewOnly ? 'View-only mode is on.' : api?.powerPoint ? null : 'PowerPoint unavailable.',
         backlight: api?.readDisplayBacklight ? null : 'Display backlight is unavailable.',
         output: profile?.viewOnly ? 'View-only mode is on.' : api?.getAudioOutputs ? null : 'Audio output selection is unavailable.',
         desktop: profile?.desktopRevealGesture ? null : 'Enable Desktop reveal in the Lastra tray.',
@@ -435,6 +449,7 @@
   }
 
   function renderPageGrid() {
+    window.LastraTouchTools?.cancel();
     const layout = quickLayout.sheets[quickSheet];
     const gestures = profile.gestures ?? DEFAULT_GESTURES;
     pageWidgets?.destroy();
@@ -507,8 +522,12 @@
     const { innerWidth: viewWidth, innerHeight: viewHeight } = window;
     const portrait = viewHeight > viewWidth;
     stage.classList.toggle('portrait', portrait);
-    const width = portrait ? STAGE_H : STAGE_W;
-    const height = portrait ? STAGE_W : STAGE_H;
+    const surface = !activeView && api ? window.LastraEditingKeys.deckSurface(viewWidth,viewHeight) : null;
+    const width = surface?.width ?? (portrait ? STAGE_H : STAGE_W);
+    const height = surface?.height ?? (portrait ? STAGE_W : STAGE_H);
+    stage.toggleAttribute('data-tablet',Boolean(surface?.tablet));
+    stage.style.width = surface ? width + 'px' : '';
+    stage.style.height = surface ? height + 'px' : '';
     const scale = Math.min(viewWidth / width, viewHeight / height) || 1;
     stageScale = scale;
     if (stage.hasAttribute('data-aquarium')) {
@@ -587,6 +606,10 @@
     const name = profile?.name;
     const duplicate = typeof api?.selectActivity === 'function' && activeLabel
       && (name === activeLabel || name === t(activeLabel));
+    if (profile?.activityReason) {
+      statusEl.textContent = t(activeLabel ?? name) + ' · ' + t(profile.activityReason);
+      return;
+    }
     statusEl.textContent = name && !duplicate ? t('Profile · {name}', { name }) : '';
   }
 
@@ -597,6 +620,34 @@
       && (!keysEl.hidden || slot.id.startsWith('bar:')) && !document.hidden
       && pendingFor(keyFeedback.get(slot.id)) < (slot.onBusy === 'queue-one' ? 2 : 1);
   }
+
+  window.LastraVoiceTarget = {
+    capture() {return {revision:profile?.revision,page:profile?.page,sheet:quickSheet,view:activeView};},
+    resolve(intent,scope) {
+      if (!profile || profile.viewOnly || scope.revision!==profile.revision || scope.page!==profile.page ||
+          scope.sheet!==quickSheet || scope.view!==activeView || quickTools.open || document.hidden ||
+          document.querySelector('dialog[open]')) return null;
+      const index=['one','two','three','four','five','six'].indexOf(intent);
+      if (index!==-1) {
+        if (activeView || keysEl.hidden) return null;
+        const el=keysEl.querySelectorAll('.key[data-id]')[index];
+        const entry=el && keyFeedback.get(el.dataset.id);
+        if (!entry || entry.action!==el || !acceptsPress(el,entry.slot) || entry.slot.hasRelease || entry.slot.confirm==='hold') return null;
+        return {label:entry.label,run:()=>entry.slot.confirm==='prompt'
+          ? promptConfirmation(el,entry.slot,scope.revision) : trigger(el,entry.slot,'tap',scope.revision)};
+      }
+      if (['next','previous','home'].includes(intent) && !activeView) {
+        return {run:()=>{if(intent==='home') home.click();else shiftPage(intent==='next'?1:-1);}};
+      }
+      if (Object.hasOwn(VIEW_BUTTONS,intent)) return {run:()=>{
+        if (VIEWS[activeView?.id]!==intent) document.getElementById(VIEW_BUTTONS[intent])?.click();
+      }};
+      if (intent==='keys' || (Object.hasOwn(VIEW_LABELS,intent) && viewCycle.includes(intent))) {
+        return {run:()=>showPrimaryView(intent)};
+      }
+      return null;
+    },
+  };
 
   function closeKeyFeedback() {
     inspectedFeedback = null;
@@ -612,6 +663,7 @@
     const state = entry.unavailable ? 'unavailable' : pending ? 'pending' : entry.last?.state;
     const failed = !pending && (state === 'error' || (state === 'unavailable' && entry.last?.state === 'unavailable'));
     entry.badge.hidden = !failed;
+    entry.action.toggleAttribute('data-attention', Boolean(pending || failed));
     entry.action.setAttribute('aria-busy', String(pending > 0));
     if (failed) {
       entry.badge.dataset.state = state;
@@ -646,7 +698,7 @@
   // any result still in flight for the old entry is treated as superseded.
   function registerKeyFeedback(action, badge, slot, unavailable) {
     const entry = keyFeedback.get(slot.id) ?? { pending: 0, ticket: 0 };
-    Object.assign(entry, { action, badge, label: slot.label, unavailable, controlId: slot.controlId });
+    Object.assign(entry, { action, badge, slot, label: slot.label, unavailable, controlId: slot.controlId });
     keyFeedback.set(slot.id, entry);
     renderKeyFeedback(entry);
   }
@@ -791,7 +843,23 @@
     return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
   }
 
+  window.LastraTouchTools?.attach(kind => {
+    if (!profile || keysEl.hidden || profile.viewOnly || profile.sessionBlocked || profile.desktopRevealed) return [];
+    return Array.from(keysEl.querySelectorAll('.key:not([data-fixed-editing])')).flatMap(key => {
+      const state = mountedKeys.get(key);
+      if (!state || !key.getClientRects().length) return [];
+      const {slot,revision} = state;
+      const available = !slot.confirm && !slot.hasRelease && !slot.repeatOnHold && acceptsPress(key,slot);
+      const alternate = kind === 'hold' ? slot.holdKind : slot.doubleKind;
+      const label = available && (kind === 'tap' ? slot.label : alternate && slot.label + ' · ' + alternate);
+      return [{key,label,run() {
+        if (label && state.revision === revision && profile.revision === revision && keysEl.contains(key)) void trigger(key,slot,kind,revision);
+      }}];
+    });
+  });
+
   function bindKey(el, slot, state, gestures) {
+    let modified;
     let pointerId = null;
     let startX = 0;
     let startY = 0;
@@ -809,6 +877,7 @@
     };
     const reset = () => {
       pointerId = null;
+      modified = null;
       repeatContact = null;
       clearTimeout(holdTimer);
       el.classList.remove('pressed', 'holding');
@@ -833,6 +902,12 @@
       holdFired = false;
       releasePending = false;
       el.classList.add('pressed');
+      modified = window.LastraTouchTools?.combo(el);
+      if (modified) {
+        clearTimeout(tapTimer);
+        tapTimer = null;
+        return;
+      }
       if (slot.hasRelease) {
         releasePending = true;
         void run('press', trace);
@@ -854,9 +929,14 @@
     function release(e, commit) {
       if (e.pointerId !== pointerId) return;
       const trace = contact;
+      const combination = modified;
       const pendingRelease = releasePending;
       releasePending = false;
       reset();
+      if (combination) {
+        if (commit && !movedTooFar(e) && isInside(el,e)) combination();
+        return;
+      }
       if (slot.hasRelease) {
         if (pendingRelease) void run('release', trace);
         return;
@@ -1002,6 +1082,23 @@
     bar.className = 'hold-bar';
 
     el.append(glyph, label, bar);
+    if (slot.surfaceStyle) window.LastraKeyStyles.paint(el,slot.surfaceStyle);
+    if (slot.scriptFace) {
+      const face = slot.scriptFace;
+      el.dataset.scriptFace = face.name;
+      el.style.setProperty('--script-color', face.color);
+      const alternate = document.createElement('span');
+      alternate.className = 'glyph script-alternate';
+      if (face.icon) alternate.innerHTML = face.icon; // Local Lucide SVG resolved by the main process.
+      const text = document.createElement('span');
+      text.className = 'label script-alternate';
+      text.textContent = face.label;
+      const stale = document.createElement('span');
+      stale.className = 'script-stale';
+      stale.textContent = t('Stale');
+      el.append(alternate, text, stale);
+      paintScriptFace(el);
+    }
     const liveSource = slot.liveSource ?? slot.audio;
     if (liveSource || slot.readout) {
       if (liveSource) el.dataset.liveSource = liveSource;
@@ -1318,6 +1415,7 @@
     if (event.pointerType !== 'touch' || !event.isPrimary || swipe || !profile) return;
     if (event.target.closest('.lastra-widget, .key-feedback')) return;
     const key = event.target.closest('.key');
+    if (window.LastraTouchTools?.combo(key) || mountedKeys.get(key)?.slot.hasRelease) return;
     let reveal = false;
     if (api && profile.desktopRevealGesture) {
       const edge = REVEAL_EDGE * stageScale;
@@ -1386,6 +1484,7 @@
     closeConfirmation();
     if (profile?.page !== view.page || profile?.activity?.active !== view.activity?.active) quickTools.close();
     if (profile?.viewOnly !== view.viewOnly || view.desktopRevealed) quickTools.close();
+    if (profile?.revision !== view.revision || view.sessionBlocked || view.desktopRevealed || view.viewOnly) window.LastraTouchTools?.cancel();
     if (profile?.revision !== view.revision) {
       closeKeyFeedback();
       keyFeedback.clear();
@@ -1395,6 +1494,8 @@
       || profile?.editorActive !== view.editorActive) quickSheet = 0;
     if (!api && view.editorActive) quickSheet = view.deckSheet ?? 0;
     profile = view;
+    updateScriptStates(view.scriptStates ?? []);
+    window.LastraWidgets?.setConditions?.({ activity: view.activity?.active, viewOnly: view.viewOnly, app: view.foregroundApp?.name });
     updateShortcutSearch(profile, !activeView);
     stage.toggleAttribute('data-desktop-revealed', view.desktopRevealed === true);
     const sessionBlocked = view.sessionBlocked === true;
@@ -1512,6 +1613,7 @@
 
   function renderAudio(state) {
     audio = state;
+    window.LastraWidgetFocus?.audio(state);
     clearTimeout(staleAudioTimer);
     const expiresIn = Number.isFinite(state.sampledAt) ? state.sampledAt + 3000 - Date.now() : 0;
     if (expiresIn > 0) staleAudioTimer = setTimeout(renderLiveKeys, expiresIn);
@@ -1669,6 +1771,9 @@
     return;
   }
 
+  api?.onDeckLink?.(({kind,id,revision}) => profile?.revision === revision &&
+    !profile.sessionBlocked && !profile.viewOnly && window.LastraWidgetFocus?.link(kind,id));
+  api?.onScriptStates?.(updateScriptStates);
   viewSource.onProfile(renderProfile);
   api?.onDeckWindowVisibility?.((shown) => {
     deckWindowVisible = shown;
@@ -1688,6 +1793,7 @@
   viewSource.onAudio(renderAudio);
   viewSource.onObs?.((view) => {
     obsState = view;
+    window.LastraWidgetFocus?.obs(view);
     renderLiveKeys();
   });
   api?.onLinkedControls?.((pending) => {
@@ -1721,6 +1827,16 @@
     tickClock();
   });
   api?.onStatus((s) => showStatus(s.message, s.ok));
+  const reminder = document.getElementById('break-reminder');
+  let reminderTimer;
+  api?.onBreakReminder?.(key => {
+    const message = { eyes:'Look away from the screen', water:'Time for some water', stand:'Time to stand up' }[key];
+    if (!message || !reminder || document.hidden || document.querySelector('dialog[open]')) return;
+    clearTimeout(reminderTimer);
+    reminder.textContent = t(message);
+    reminder.hidden = false;
+    reminderTimer = setTimeout(() => { reminder.hidden = true; }, 8000);
+  });
   api?.onDeckNavigation?.(applyDeckNavigation);
   api?.onLanguage?.(setLanguage);
   document.addEventListener('lastra-language', () => {

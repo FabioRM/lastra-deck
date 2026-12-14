@@ -14,7 +14,7 @@
     unavailable: 'Could not read Windows media',
   };
   const playbackLabels = { playing: 'Playing', paused: 'Paused', stopped: 'Stopped', changing: 'Updating' };
-  const sensorSources = { managed: 'LibreHardwareMonitor', http: 'LibreHardwareMonitor HTTP', ipf: 'Intel IPF', preview: 'Preview' };
+  const sensorSources = { aida64:'AIDA64', hwinfo:'HWiNFO', managed: 'LibreHardwareMonitor', http: 'LibreHardwareMonitor HTTP', ipf: 'Intel IPF', preview: 'Preview' };
 
   function setText(node, value) {
     if (node.textContent !== value) node.textContent = value;
@@ -250,6 +250,7 @@
         stop?.();
         stop = visible ? (route ? providers[route] : providers.media).subscribe(render) : undefined;
       },
+      mediaRevision: () => JSON.stringify([current.sessionId,current.trackId,playCommand]),
     };
   }
 
@@ -527,6 +528,46 @@
     };
   }
 
+  function youtubeCard({settings}) {
+    const {root,title,source}=card();
+    const {t}=window.LastraI18n;
+    const id='youtube-'+settings.slot;
+    title.textContent='YouTube';
+    const api=window.lastra;
+    let version=0;
+    async function open() {
+      const ticket=version;
+      launch.disabled=true;
+      try {
+        const result=await api.changeAppView({type:'provider',viewId:'web-embeds',action:'youtube',id});
+        if (!result?.ok) throw Error();
+      } catch {
+        if (ticket===version) source.textContent=t('Could not open YouTube.');
+      } finally { if (ticket===version) launch.disabled=false; }
+    }
+    const actions=element('div','widget-actions');
+    const launch=action(t('Open YouTube player'),open,'▶');
+    const setup=action(t('Web embeds'),()=>window.LastraAppViews?.open('web-embeds'),t('Web embeds'));
+    actions.append(launch,setup);
+    root.append(actions);
+    return {root,async setVisible(visible) {
+      const ticket=++version;
+      if (!visible) return;
+      launch.disabled=true;
+      source.textContent=id;
+      if (!api?.getAppViewData) return;
+      try {
+        const data=await api.getAppViewData('web-embeds');
+        if (ticket!==version) return;
+        const entry=data?.embeds?.find(item=>item.kind==='youtube' && item.id===id);
+        if (entry && !data.error) {
+          source.textContent=entry.name;
+          launch.disabled=false;
+        } else source.textContent=t('Set up in Web embeds')+' · '+id;
+      } catch { if (ticket===version) source.textContent=t('Could not open YouTube.'); }
+    }};
+  }
+
   function compositionCard({ settings, icons }) {
     const { root, render, usesTelemetry } = window.LastraCompositionCard.createCompositionCard(settings.composition, icons);
     let stop;
@@ -539,7 +580,7 @@
     };
   }
 
-  const renderers = { 'system-metric': metricCard, 'now-playing': mediaCard, spotify: mediaCard, netflix: mediaCard,
+  const renderers = { voice:window.LastraVoiceWidget?.create, ...window.LastraTouchTools?.renderers, ...window.LastraFrames?.renderers, ...window.LastraInfoWidgets?.renderers, 'system-metric': metricCard, 'now-playing': mediaCard, spotify: mediaCard, netflix: mediaCard, youtube: youtubeCard,
     'audio-fader': audioControlCard, 'audio-encoder': audioControlCard, 'virtual-dial': audioControlCard,
     composition: compositionCard, timers: timersCard,
     decision: ({ settings }) => ({ root: decisionCard(settings.options), setVisible() {} }) };
@@ -548,9 +589,11 @@
   function createWidget(instance) {
     const render = Object.hasOwn(renderers, instance.type) ? renderers[instance.type] : null;
     if (!render) return null;
-    const widget = render({ ...instance, settings: { ...defaultSettings(instance.type), ...instance.settings } });
-    widget.root.dataset.widgetId = instance.id;
-    return widget;
+    const build = () => render({ ...instance, settings: { ...defaultSettings(instance.type), ...instance.settings } });
+    const widget = instance.isolation ? window.LastraPackageWidget.create(instance,build) : build();
+    const decorated = window.LastraWidgetFocus?.decorate(widget, instance, widgetTabLabel(instance)) ?? widget;
+    decorated.root.dataset.widgetId = instance.id;
+    return decorated;
   }
 
   function widgetStack(members, remembered, key) {
@@ -611,43 +654,97 @@
     };
   }
 
+  const conditions = {};
+  const conditionalViews = new Set();
+
+  function setConditions(update) {
+    if (Object.entries(update).every(([key, value]) => conditions[key] === value)) return;
+    Object.assign(conditions, update);
+    for (const refresh of conditionalViews) refresh();
+  }
+
   function mount(container, instances, scope = '') {
     let remembered = selections.get(container);
     if (!remembered) {
       remembered = new Map();
       selections.set(container, remembered);
     }
-    const mounted = groupWidgetPlacements(instances).map(({ members, layout }) => {
-      const key = JSON.stringify([scope, members[0].stackId, members.map(({ id }) => id)]);
-      const widget = members.length > 1 ? widgetStack(members, remembered, key) : createWidget(members[0]);
-      if (!widget) return null;
-      if (layout) {
-        widget.root.style.gridColumn = `${layout.column + 1} / span ${layout.cols}`;
-        widget.root.style.gridRow = `${layout.row + 1} / span ${layout.rows}`;
-      }
-      container.append(widget.root);
-      return widget;
-    }).filter(Boolean);
+    const groups = groupWidgetPlacements(instances);
+    const conditional = instances.some(item => item.visibility);
+    const mounted = new Map();
+    function refresh() {
+      if (destroyed) return;
+      const placements = conditional ? window.LastraWidgetLayout.visiblePlacements(groups,
+        { ...conditions, width: window.innerWidth, height: window.innerHeight }) : groups;
+      placements.forEach((placement, index) => {
+        const previous = mounted.get(index);
+        const members = placement?.members ?? [];
+        const key = JSON.stringify([scope, members[0]?.stackId, members.map(({ id }) => id)]);
+        if (previous && previous.key !== key) {
+          previous.widget.setVisible(false);
+          previous.widget.root.remove();
+          mounted.delete(index);
+        }
+        if (!members.length) return;
+        const existing = mounted.get(index);
+        const widget = existing?.widget ?? (members.length > 1 ? widgetStack(members, remembered, key) : createWidget(members[0]));
+        if (!widget) return;
+        const layout = placement.layout;
+        if (layout && layout !== existing?.layout) {
+          widget.root.style.gridColumn = (layout.column + 1) + ' / span ' + layout.cols;
+          widget.root.style.gridRow = (layout.row + 1) + ' / span ' + layout.rows;
+        }
+        const entry = { widget, key, layout, shown: existing?.shown ?? false };
+        mounted.set(index, entry);
+        if (!existing) {
+          container.append(widget.root);
+          if (visible) updateEntry(entry);
+        }
+      });
+    }
     let requested = container.isConnected && !container.closest('[hidden]');
     let visible = false;
     let destroyed = false;
 
+    function updateEntry(entry) {
+      const show = visible && (window.LastraWidgetFocus?.includes(entry.widget.root) ?? true);
+      if (entry.shown === show) return;
+      entry.shown = show;
+      entry.widget.setVisible(show);
+    }
+    function updateFocus() {
+      for (const entry of mounted.values()) updateEntry(entry);
+    }
+
     function updateVisibility() {
       const next = !destroyed && requested && !document.hidden;
       if (next === visible) return;
+      if (conditional) {
+        if (next) {
+          conditionalViews.add(refresh);
+          window.addEventListener('resize', refresh);
+          refresh();
+        } else {
+          conditionalViews.delete(refresh);
+          window.removeEventListener('resize', refresh);
+        }
+      }
       visible = next;
-      for (const widget of mounted) widget.setVisible(visible);
+      updateFocus();
     }
 
     function destroy() {
       if (destroyed) return;
       destroyed = true;
       updateVisibility();
+      document.removeEventListener('lastra:widget-focus', updateFocus);
       document.removeEventListener('visibilitychange', updateVisibility);
       window.removeEventListener('pagehide', destroy);
-      for (const widget of mounted) widget.root.remove();
+      for (const { widget } of mounted.values()) widget.root.remove();
     }
 
+    if (!conditional) refresh();
+    document.addEventListener('lastra:widget-focus', updateFocus);
     document.addEventListener('visibilitychange', updateVisibility);
     window.addEventListener('pagehide', destroy);
     updateVisibility();
@@ -660,5 +757,5 @@
     };
   }
 
-  window.LastraWidgets = { mount, timersCard };
+  window.LastraWidgets = { mount, timersCard, setConditions };
 }

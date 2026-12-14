@@ -32,6 +32,13 @@ test('game saver reduces telemetry paints, keeps samples and audio, then restore
     onAppearance({ gamePowerActive: false });
     onSensors({ sampledAt: time, cpu: .2 });
     assert.deepEqual(updates, [1, 3, 5, 6]);
+    onAppearance({ powerSaver: true, gamePowerActive: false });
+    time += 1000;
+    onSensors({ sampledAt: time, cpu: .5 });
+    assert.equal(updates.length, 4);
+    time += 1000;
+    onSensors({ sampledAt: time, cpu: .5 });
+    assert.deepEqual(updates, [1, 3, 5, 6, 8]);
   } finally { stop(); mute(); }
   assert.equal(onSensors, null);
   assert.equal(onAudio, null);

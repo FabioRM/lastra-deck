@@ -85,6 +85,7 @@ class AgentProjectActions {
     this.now = now;
     this.timeout = timeout;
     this.requests = new Map();
+    this.onFailure = (_activity, _status) => {};
   }
 
   change(client, activity, params, authorized) {
@@ -117,7 +118,7 @@ class AgentProjectActions {
     const configured = selection && !selection.active && this.terminal.registeredCommand(selection.id, selection.reviewRevision);
     const target = configured && this.inspectTarget(configured);
     if (!target) throw new SnapshotRequestError('The configured command or its local executable and folder are unavailable. Read the inventory again.');
-    const entry = { request: randomBytes(12).toString('hex'), owner: client.id, activity, id, revision, project: client.project, key: idempotencyKey,
+    const entry = { name: configured.name, request: randomBytes(12).toString('hex'), owner: client.id, activity, id, revision, project: client.project, key: idempotencyKey,
       status: PENDING, updatedAt: this.now(), authorized, guard, controller: new AbortController() };
     this.requests.set(entry.request, entry);
     this.pending = entry;
@@ -140,10 +141,26 @@ class AgentProjectActions {
     if (FINISHED.includes(entry.status)) return;
     if (entry.status === PENDING) this.leaveReview(entry);
     Object.assign(entry, { status, result, child: null, updatedAt: this.now() });
+    if (['failed', 'timed-out'].includes(status) || (status === 'exited' && result?.exitCode !== 0)) {
+      this.onFailure(entry.activity, status === 'exited' ? 'nonzero' : status);
+    }
     const context = entry.owner.slice(0, 8) + ' · ' + entry.id;
     void this.history.run({
       origin: 'agent', label: 'Run configured project command', context, at: entry.updatedAt, activity: entry.activity,
     }, () => ({ ok: status === 'exited' && result?.exitCode === 0, cancelled: CANCELLED.has(status) })).catch(() => {});
+  }
+
+  deckJobs(activity) {
+    return [...this.requests.values()].filter(entry => entry.child && entry.activity === activity).map(entry => ({
+      id: entry.request, revision: entry.updatedAt, name: entry.name, agent: entry.owner.slice(0, 8), status: report(entry).status,
+    }));
+  }
+
+  stopFromDeck(activity, request, revision) {
+    const entry = this.requests.get(request);
+    if (!entry?.child || entry.activity !== activity || entry.updatedAt !== revision) throw new SnapshotRequestError('The command changed.');
+    this.cancel(entry, () => true);
+    return { ok: true };
   }
 
   cancel(entry, authorized) {

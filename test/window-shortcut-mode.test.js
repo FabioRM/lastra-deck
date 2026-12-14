@@ -96,11 +96,18 @@ test('the Windows helper compiles and checks trusted editor URLs without sending
 [LastraWindowShortcutMode]::EditorUrl('gdocs', 'https://docs.google.com/document/d/abc_123/preview')
 [LastraWindowShortcutMode]::EditorUrl('gdocs', 'https://docs.google.com.example.org/document/d/abc_123/edit')
 [LastraWindowShortcutMode]::EditorUrl('gdocs', 'https://docs.google.com/spreadsheets/d/abc_123/edit')
+[LastraWindowShortcutMode]::EditorUrl('outlook-new','https://outlook.office.com/mail/inbox/id/123')
+[LastraWindowShortcutMode]::EditorUrl('outlook-new','https://outlook.office.com/calendar/view/month')
+[LastraWindowShortcutMode]::EditorUrl('outlook-new','https://outlook.live.com.example.org/mail/inbox')
+[LastraWindowShortcutMode]::EditorUrl('youtube','https://www.youtube.com/watch?v=abcdefghijk')
+[LastraWindowShortcutMode]::EditorUrl('youtube','https://www.youtube.com/results?search_query=video')
+[LastraWindowShortcutMode]::EditorUrl('youtube','https://www.youtube.com.example.org/watch?v=abcdefghijk')
 `, { env: { ...env, LASTRA_SURFACE_HWND: '0' }, timeout: 10000 });
       return native;
     }, dispose() {},
   } });
   t.after(() => detector.dispose());
   detector.read(docs);
-  assert.deepEqual((await native).trim().split(/\s+/), ['False', 'True', 'True', 'True', 'False', 'False', 'False', 'False']);
+  assert.deepEqual((await native).trim().split(/\s+/), ['False', 'True', 'True', 'True', 'False', 'False', 'False', 'False',
+    'True', 'False', 'False', 'True', 'False', 'False']);
 });

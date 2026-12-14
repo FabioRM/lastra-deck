@@ -82,6 +82,21 @@
         transitions.append(history.element);
       } else transitions.append(element('p', 'app-view-secondary', t('No power changes observed.')));
       content.replaceChildren(card('System battery', view.system), card('UPS', view.ups, true), transitions);
+      if (view.peripherals) {
+        const group=element('article','power-card power-devices');
+        group.append(element('h4','',t('Peripheral batteries')));
+        if (!view.peripherals.items.length) group.append(element('p','app-view-secondary',t(view.peripherals.status==='waiting'
+          ? 'Waiting for a reading' : 'No peripheral battery readings available.')));
+        for (const device of view.peripherals.items) {
+          const line=element('div','power-heading');
+          line.classList.toggle('power-sleeping',device.sleeping);
+          const info=[device.sleeping?t('Cached'):device.charging===true?t('Charging'):device.charging===false?t('Not charging'):'',
+            time(device.at)].filter(Boolean).join(' · ');
+          line.append(element('span','',device.name),element('small','',info),element('strong','',device.percent+'%'));
+          group.append(line);
+        }
+        content.append(group);
+      }
     }, { interval: 4_000, error: 'Could not read power status.' });
   }
 

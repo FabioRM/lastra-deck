@@ -44,6 +44,26 @@
     return { pages, collisions };
   }
 
-  if (typeof module === 'object') module.exports = { prepareTemplatePages };
-  else window.LastraProfileTemplateImport = { prepareTemplatePages };
+  function compareTemplatePages(draft, page) {
+    const origin = page.templateOrigin;
+    if (!origin) return [];
+    function changes(before,after) {
+      const byId = items => new Map(items.flatMap((item,index) => item ? [[item.id,{item,index}]] : []));
+      const left = byId(before), right = byId(after);
+      const delta = {added:[],removed:[],changed:[]};
+      for (const [id,entry] of left) {
+        if (!right.has(id)) delta.removed.push(id);
+        else if (JSON.stringify(entry) !== JSON.stringify(right.get(id))) delta.changed.push(id);
+      }
+      for (const id of right.keys()) if (!left.has(id)) delta.added.push(id);
+      return delta;
+    }
+    return draft.pages.filter(item => item.templateOrigin?.pack === origin.pack && item.templateOrigin.source === origin.source)
+      .map(item => ({page:item,version:item.templateOrigin.version,update:item.templateOrigin.version < origin.version,
+        keys:changes(item.keys,page.keys),widgets:changes(item.widgets,page.widgets)}));
+  }
+
+  const api = { prepareTemplatePages, compareTemplatePages };
+  if (typeof module === 'object') module.exports = api;
+  else window.LastraProfileTemplateImport = api;
 }

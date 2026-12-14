@@ -11,6 +11,13 @@
   function flowFeedback(progress) {
     if (!progress) return { label: '', badge: '', detail: '' };
     const { type, path, step, total, iteration, iterations, attempt, attempts, stopping } = progress;
+    if (progress.parallel) {
+      const list = progress.parallel;
+      const done = list.filter(({ status }) => status !== 'running' && status !== 'pending').length;
+      const detail = list.map(({ type, status }, i) => (i + 1) + '. ' + actionLabels[type] + ' · ' + status).join(' / ');
+      const badge = done + '/' + list.length;
+      return { label: (stopping ? 'Stopping' : 'Parallel steps') + ' · ' + badge, badge, detail };
+    }
     const badge = iteration ? `${iteration}/${iterations}` : step ? `${step}/${total}` : '';
     const parts = [
       stopping && 'Stopping', iteration && `Iteration ${iteration} of ${iterations}`,

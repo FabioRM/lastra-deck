@@ -30,6 +30,17 @@ function fixture(t) {
     invalidate() { revision++; } };
 }
 
+test('an automatic preset stops before the next write if the activity changes', async t => {
+  const f = fixture(t);
+  await f.capture();
+  f.audio.output.level = f.audio.microphone.level = 10;
+  let current = true;
+  f.setAfterWrite(() => { current = false; });
+  const result = await f.presets.change({action:'apply',preset:'work',token:f.read().token},() => current);
+  assert.equal(result.ok,false);
+  assert.equal(f.writes.length,1);
+});
+
 test('audio presets keep activity volumes, show current and saved levels, and confirm exact endpoint writes', async (t) => {
   const f = fixture(t);
   assert.equal(f.read().token, null);

@@ -121,6 +121,33 @@ function createAppWindowReader() {
 
   return {
     foreground: (options) => describe(foreground(), options),
+    contextWindows(matches) {
+      const entries = [];
+      for (const {item} of matchingWindows(matches, {appId:false,title:true})) {
+        entries.push({executable:item.executable,title:item.title,pid:Number(item.id.split(':')[0])});
+      }
+      return entries;
+    },
+    desktopWindows() {
+      const entries = [];
+      for (const {item} of matchingWindows(candidate => Boolean(candidate.path), {appId:false,title:true})) {
+        entries.push(item);
+        if (entries.length >= 100) break;
+      }
+      return entries;
+    },
+    requestClose({id,path:executablePath,title}) {
+      const window = windowById(id,executablePath);
+      if (!window) return false;
+      const pid = Number(id.split(':')[0]);
+      return withQueryableProcess(pid,handle => {
+        const critical = [1];
+        if (!fn('IsProcessCritical')(handle,critical) || critical[0] !== 0) return false;
+        const latest = describe(window,{appId:false,title:true});
+        return Boolean(latest?.id === id && latest.path === executablePath && latest.title === title &&
+          fn('PostMessageW')(window,0x0010,0,0)); // WM_CLOSE lets the app prompt for unsaved work.
+      }) === true;
+    },
     captureWindows() {
       const entries = [];
       for (const { window, item } of matchingWindows((entry) => /^[a-z]:\\.*\.exe$/i.test(entry.path),
@@ -186,6 +213,17 @@ function createAppWindowReader() {
       if (isMinimized(window) || isMaximized(window)) showWindow(window, 4); // SW_SHOWNOACTIVATE
       // Keep the target's focus and stacking order. Queue the move on its thread.
       return Boolean(setWindowPos(window, null, x, y, width, height, 0x4214));
+    },
+    pinWindow(id, executablePath) {
+      // Read only this handle. Avoid enumerating every desktop process each second.
+      const address = id.split(':')[1];
+      if (!address || !/^\d+$/.test(address)) return null;
+      const window = BigInt(address);
+      if (!isVisible(window) || isMinimized(window)) return null;
+      const cloaked = [0];
+      if (attributes(window,14,cloaked,4) === 0 && cloaked[0]) return null;
+      const item = describe(window,{ appId:false, title:false });
+      return item?.id === id && item.path === executablePath ? { bounds:readBounds(window) } : null;
     },
     bounds(id, executablePath) {
       const window = windowById(id, executablePath);

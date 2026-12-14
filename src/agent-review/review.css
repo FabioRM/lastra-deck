@@ -8,6 +8,12 @@ header p { margin-top: 6px; color: #bac6cf; }
 #changes { overflow: auto; padding-right: 10px; }
 .choice-question { margin-bottom: 14px; font-size: 1.1rem; overflow-wrap: anywhere; }
 .choice-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 5px; }
+#changes > pre { margin-bottom: 14px; padding: 14px; background: #101419; direction: ltr; unicode-bidi: isolate; }
+.choice-option button.holding { animation: permission-hold 1.4s linear forwards; }
+@keyframes permission-hold {
+  from { box-shadow: inset 0 -3px #8bd3ff; }
+  to { box-shadow: inset 0 -120px #235b48; }
+}
 .choice-option p { color: #bac6cf; overflow-wrap: anywhere; }
 .choice-option button { grid-column: 2; grid-row: 1 / 3; align-self: center; max-width: min(24ch, 32vw); overflow-wrap: anywhere; }
 article { padding: 12px; margin-bottom: 10px; border: 1px solid #48545e; border-radius: 8px; }

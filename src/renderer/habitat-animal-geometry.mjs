@@ -8,6 +8,9 @@ import { liveryFor } from './habitat-liveries.mjs';
 // iris and pupil) and its own proportions and optional parts, so no two species of a habitat share a shape.
 export const JOINT = { fixed:0, leg:1, wing:2, tail:3, ripple:4, feeler:5, paddle:6, shin:7, sole:8, perchFoot:9, load:10, fruit:11 };
 export const REGION = { body:0, head:1, tail:2, limb:3, wing:4, fin:5, eye:6, crest:7, shell:8 };
+// The fourth pigment component is an exact 24-bit integer in a Float32.
+// 10 bits along the body, 10 around its cross-section, 4 for the anatomical region.
+export const ANATOMY=Object.freeze({head:0,neck:1,back:2,flank:3,belly:4,tail:5,limb:6,foot:7,wing:8,fin:9,shell:10,carapace:11});
 const fixed = [JOINT.fixed,0,0,0,0];
 // A part fixed to the body but hinged for a gesture (an ear that turns, the fiddler crab's big claw, the
 // flower mantis's display wings) keeps joint kind 0 and carries its hinge point in the joint, which a
@@ -59,6 +62,7 @@ function bodyGeometry(stations, quality, sidesOverride) {
   }
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  geometry.userData.ringSides=sides;
   geometry.setIndex(faces);
   geometry.computeVertexNormals();
   return geometry;
@@ -76,6 +80,7 @@ function buildModel(species,quality) {
   const S=livery.shape, parts=livery.parts, trait=livery.trait;
   const positions=[], normals=[], colors=[], joints=[], details=[], indices=[];
   const surfaces=[], pigments=[];
+  let nose=-Infinity, tip=Infinity;
   const skinType = { reptiles:tissue.scale, amphibians:tissue.bare, birds:tissue.feather, mammals:tissue.fur,
     insects:tissue.cuticle, arachnids:tissue.cuticle, fish:tissue.scale, molluscs:tissue.bare,
     crustaceans:tissue.cuticle, invertebrates:tissue.cuticle }[species.group] ?? tissue.alien;
@@ -126,7 +131,19 @@ function buildModel(species,quality) {
   }
   const REGION_NAMES = Object.fromEntries(Object.entries(REGION).map(([name, value]) => [value, name]));
 
-  function append(geometry, ink, rig, fluorescent) {
+  function anatomyRegion(region,kind,ink,angle) {
+    if(kind===JOINT.sole || kind===JOINT.perchFoot) return ANATOMY.foot;
+    if(region===REGION.limb) return ANATOMY.limb;
+    if(region===REGION.wing) return ANATOMY.wing;
+    if(region===REGION.fin) return ANATOMY.fin;
+    if(region===REGION.shell || ink==='shell') return form==='snail' ? ANATOMY.shell : ANATOMY.carapace;
+    if(region===REGION.tail) return ANATOMY.tail;
+    if(region===REGION.head || region===REGION.eye) return ANATOMY.head;
+    if(p.x>headFrom-.09) return ANATOMY.neck;
+    const up=Math.cos(angle);
+    return up>.58 ? ANATOMY.back : up<-.58 ? ANATOMY.belly : ANATOMY.flank;
+  }
+  function append(geometry, ink, rig, fluorescent, arcStart, arcLength=0) {
     const offset=positions.length/3, at=geometry.attributes.position, norm=geometry.attributes.normal;
     normalMatrix.getNormalMatrix(matrix);
     for(let i=0;i<at.count;i++) {
@@ -151,6 +168,30 @@ function buildModel(species,quality) {
       // Both marking colours travel in one attribute (WebGL allows only 16): each channel holds A·256 + B.
       pigments.push(Math.round(colourA.r*255)*256+Math.round(colourB.r*255),Math.round(colourA.g*255)*256+Math.round(colourB.g*255),
         Math.round(colourA.b*255)*256+Math.round(colourB.b*255));
+      // Cross-section meshes have the true polar angle even on a bent spine.
+      // Other primitives use the local profile, independent of world pose.
+      const sides=geometry.userData.ringSides;
+      const angle=sides ? (i%sides)*Math.PI*2/sides :
+        Math.atan2(at.getZ(i),geometry===rod || geometry===spike ? at.getX(i) : at.getY(i));
+      const part=anatomyRegion(region,rig[0],ink,angle);
+      const turn=Math.round(angle*1024/(Math.PI*2))&1023;
+      pigments.push(part*1024+turn);
+      // A curled tail crosses the same X coordinate more than once. Follow the
+      // centreline of each segment, with the same station on both sides of a seam.
+      const arc=geometry.userData.arc ? geometry.userData.arc[Math.floor(i/sides)] :
+        arcStart===undefined ? undefined : arcStart+arcLength*(at.getY(i)+.5);
+      // Legs need their phase for animation. Pack the hip-to-foot distance
+      // into the two spare high bytes of the red and green pigment words.
+      // Zero selects the ordinary joint projection for unsegmented primitives.
+      if(arc!==undefined && (rig[0]===JOINT.leg || rig[0]===JOINT.shin)) {
+        const word=Math.min(65535,1+Math.round(arc*4096));
+        pigments[pigments.length-4]+=(word&255)*65536;
+        pigments[pigments.length-3]+=(word>>>8)*65536;
+      }
+      const along=rig[0]===JOINT.tail ? rig[1]-(arc ?? Math.hypot(p.x-rig[1],p.y-rig[2],p.z-rig[3])) : p.x;
+      if(part!==ANATOMY.foot && part!==ANATOMY.limb && part!==ANATOMY.wing && part!==ANATOMY.fin) {
+        nose=Math.max(nose,along); tip=Math.min(tip,along);
+      }
       let light=fluorescent;
       if (skinLike) {
         // Dorsal pigment and countershading follow anatomy independently of the light direction.
@@ -169,15 +210,17 @@ function buildModel(species,quality) {
       colors.push(shade.r,shade.g,shade.b);
       joints.push(rig[0],rig[1],rig[2],rig[3]);
       // Only the coloured eye and pupil retract beneath the green eyelid.
-      details.push(species.id==='redEye' && region===REGION.eye ? -2 : rig[4],species.id==='nightStalker' && ink==='iris' ? 2 : light);
+      // Tails have no step phase. Negative values below or equal to -1
+      // reserve this channel for centreline distance without another attribute.
+      details.push(arc!==undefined && rig[0]===JOINT.tail ? -1-arc : species.id==='redEye' && region===REGION.eye ? -2 : rig[4],species.id==='nightStalker' && ink==='iris' ? 2 : light);
     }
     if(geometry.index) for(const i of geometry.index.array) indices.push(offset+i);
     else for(let i=0;i<at.count;i++) indices.push(offset+i);
   }
-  function oval(ink,x,y,z,sx,sy,sz,rig=fixed,angles=null,light=0,detail=quality) {
+  function oval(ink,x,y,z,sx,sy,sz,rig=fixed,angles=null,light=0,detail=quality,arc) {
     rot.setFromEuler(euler.set(...(angles ?? [0,0,0])));
     matrix.compose(center.set(x,y,z),rot,size.set(sx,sy,sz));
-    append(sphere(detail),ink,rig,light);
+    append(sphere(detail),ink,rig,light,arc);
   }
   function box(ink,x,y,z,sx,sy,sz,rig=fixed,angles=null,light=0) {
     rot.setFromEuler(euler.set(...(angles ?? [0,0,0])));
@@ -190,14 +233,15 @@ function buildModel(species,quality) {
     append(geometry,ink,rig,0);
     geometry.dispose();
   }
-  function segment(ink,from,to,radius,pointed=false,rig=fixed,light=0) {
+  function segment(ink,from,to,radius,pointed=false,rig=fixed,light=0,arcStart,alongAxis=true) {
     p.set(to[0]-from[0],to[1]-from[1],to[2]-from[2]);
     const length=p.length();
-    if (!length) return;
+    if (!length) return arcStart;
     rot.setFromUnitVectors(axes,p.divideScalar(length));
     center.set((from[0]+to[0])/2,(from[1]+to[1])/2,(from[2]+to[2])/2);
     matrix.compose(center,rot,size.set(radius,length,radius));
-    append(pointed ? spike : rod,ink,rig,light);
+    append(pointed ? spike : rod,ink,rig,light,arcStart,alongAxis ? length : 0);
+    if(arcStart!==undefined) return arcStart+length;
   }
   // Cambered, tapered membranes with the local +Y side facing upward on either wing.
   function membrane(ink,outline,mid,rig,light=0) {
@@ -260,23 +304,23 @@ function buildModel(species,quality) {
     const h=reflect(hip),k=reflect(knee),f=reflect(foot);
     const rig=[JOINT.leg,...h,phase+(side<0 ? Math.PI : 0)];
     const lower=[JOINT.shin,...h,rig[4]];
-    segment('body',h,k,radius,false,rig);
-    segment('shell',k,f,radius*.7,false,lower);
-    oval('body',...k,radius*.80,radius*.87,radius*.82,rig);
+    const thigh=segment('body',h,k,radius,false,rig,0,0);
+    const ankle=segment('shell',k,f,radius*.7,false,lower,0,thigh);
+    oval('body',...k,radius*.80,radius*.87,radius*.82,rig,null,0,quality,thigh);
     const toes=webbed || skinType===tissue.scale || form==='wader';
     const sole=[f[0]+radius*.53,f[1],f[2]];
     const pads=parts.has('pads') ? 1.35 : 1;
     const footInk=species.id==='egret'?'accent':'body';
-    oval(footInk,...sole,radius*(toes?1.16:1.42),radius*.39,radius*(webbed?1.05:.69),lower);
+    oval(footInk,...sole,radius*(toes?1.16:1.42),radius*.39,radius*(webbed?1.05:.69),lower,null,0,quality,ankle);
     if(toes) for(let j=-1;j<=1;j++) {
       const length=(form==='wader'?4.4:webbed?2.45:1.86)*S.toes-.33*Math.abs(j);
       const end=[sole[0]+radius*length,f[1]-.012,sole[2]+j*radius*(webbed?1.42:1.25)];
-      segment(footInk,sole,end,radius*.20,true,lower);
-      if(webbed || pads>1) oval('belly',...end,radius*.34*pads,radius*.13,radius*.29*pads,lower);
+      const tip=segment(footInk,sole,end,radius*.20,true,lower,0,ankle);
+      if(webbed || pads>1) oval('belly',...end,radius*.34*pads,radius*.13,radius*.29*pads,lower,null,0,quality,tip);
     }
     if (parts.has('hairyLegs')) for (let j=1;j<=3;j++) {
       const t=j/4, at=[h[0]+(k[0]-h[0])*t,h[1]+(k[1]-h[1])*t,h[2]+(k[2]-h[2])*t];
-      segment('shell',at,[at[0],at[1]+radius*1.6,at[2]+side*radius*.6],radius*.18,true,rig);
+      segment('shell',at,[at[0],at[1]+radius*1.6,at[2]+side*radius*.6],radius*.18,true,rig,0,thigh*t,false);
     }
   }
   // Rows of small spikes or bumps: crest, flank spines, tubercles, ciliate brows.
@@ -396,12 +440,36 @@ function buildModel(species,quality) {
     const root=[-.39*S.length,h,0],rig=[JOINT.tail,...root,0];
     tailFrom=root[0];
     if(chameleon || parts.has('curledTail')) {
-      let last=root;
-      for(let j=0;j<=12;j++) {
-        const a=j*.45, radius=(.27-j*.013)*S.tail;
-        const next=[root[0]-.29+Math.cos(a+.52)*radius,h+.04-Math.sin(a+.52)*radius,0];
-        segment('skin',last,next,(.105-j*.006)*S.tailGirth,false,rig); last=next;
+      // A single tapered tube closes the gaps at every bend. The tangent in
+      // the plane of the coil fixes the same dorsal meridian on successive rings.
+      const sides=quality==='eco' ? 7 : quality==='high' ? 13 : 10;
+      const path=[root], vertices=[], faces=[], arc=[0];
+      const steps=quality==='eco' ? 1 : 2;
+      for(let i=0;i<=12*steps;i++) {
+        const j=i/steps, a=j*.45+.52, radius=(.27-j*.013)*S.tail;
+        path.push([root[0]-.29+Math.cos(a)*radius,h+.04-Math.sin(a)*radius,0]);
       }
+      for(let i=0;i<path.length;i++) {
+        const [x,y]=path[i], prev=path[Math.max(0,i-1)], next=path[Math.min(i+1,path.length-1)];
+        const dx=next[0]-prev[0], dy=next[1]-prev[1], length=Math.hypot(dx,dy);
+        const radius=(.105-.006*(i/steps))*S.tailGirth;
+        if(i) arc.push(arc[i-1]+Math.hypot(x-prev[0],y-prev[1]));
+        for(let s=0;s<sides;s++) {
+          const angle=2*Math.PI*s/sides, offset=radius*Math.cos(angle)/length;
+          vertices.push(x+dy*offset,y-dx*offset,radius*Math.sin(angle));
+          if(!i) continue;
+          const a=i*sides+s, b=i*sides+(s+1)%sides;
+          faces.push(a-sides,a,b-sides,b-sides,a,b);
+        }
+      }
+      const end=(path.length-1)*sides;
+      for(let s=1;s<sides-1;s++) faces.push(0,s,s+1,end,end+s+1,end+s);
+      const tube=new THREE.BufferGeometry();
+      tube.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+      tube.userData.ringSides=sides;
+      tube.userData.arc=arc;
+      tube.setIndex(faces); tube.computeVertexNormals();
+      matrix.identity(); append(tube,'skin',rig,0); tube.dispose();
     } else {
       const tail=[];
       for(let j=0;j<=7;j++) {
@@ -581,13 +649,13 @@ function buildModel(species,quality) {
       oval('skin',-.67*L,h+.12,0,.31*S.tail,.145*S.tailGirth,.15*S.tailGirth,rig,[0,0,-.33]);
       oval(parts.has('darkTailTip')?'dark':'belly',-.67*L-.22*S.tail,h+.22,0,.145,.10*S.tailGirth,.10*S.tailGirth,rig,[0,0,-.33]);
     } else if(monkey || (form==='rodent' && trait!=='shortTail')) {
-      let last=[-.40*L,h+.05,0];
+      let last=[-.40*L,h+.05,0], arc=0;
       for(let j=1;j<=7;j++) {
         const next=[-.40*L-j*.092*S.tail,h+.05+Math.sin(j*.41)*(monkey?.53:.13)*S.tailCurl,Math.sin(j*.35)*.12];
-        segment(j%2&&monkey?'shell':'body',last,next,(.062-j*.004)*S.tailGirth,j===7,rig);
+        arc=segment(j%2&&monkey?'shell':'body',last,next,(.062-j*.004)*S.tailGirth,j===7,rig,0,arc);
         last=next;
       }
-      if(trait==='tuftedTail') oval('dark',...last,.105,.041,.046,rig);
+      if(trait==='tuftedTail') oval('dark',...last,.105,.041,.046,rig,null,0,quality,arc);
     } else oval('belly',-.52*L,h+.09,0,.11*S.tail,.093,.10,rig);
   }
   function avian() {
@@ -813,15 +881,15 @@ function buildModel(species,quality) {
       if(parts.has('ovipositor') && s>0) segment('shell',[-.45*L,h,0],[-.75*L,h+.12,0],.025,true);
     }
     if(scorpion) {
-      let last=[-.36,h,0];
-      const tail=S.tail;
+      let last=[-.36,h,0], arc=0;
+      const tail=S.tail, rig=[JOINT.tail,...last,0];
       for(let j=1;j<=6;j++) {
         const a=j*.41,next=[-.36-.29*Math.sin(a)*tail,h+.32*(1-Math.cos(a))*tail*(parts.has('sideTail')?.35:1),parts.has('sideTail')?.1*j*.04:0];
-        segment('shell',last,next,(.10-j*.006)*S.tailGirth,false,[JOINT.tail,-.36,h,0,0]);
-        oval('body',...next,(.095-j*.006)*S.tailGirth,(.09-j*.006)*S.tailGirth,(.091-j*.006)*S.tailGirth,[JOINT.tail,-.36,h,0,0]);
+        arc=segment('shell',last,next,(.10-j*.006)*S.tailGirth,false,rig,0,arc);
+        oval('body',...next,(.095-j*.006)*S.tailGirth,(.09-j*.006)*S.tailGirth,(.091-j*.006)*S.tailGirth,rig,null,0,quality,arc);
         last=next;
       }
-      segment('accent',last,[last[0]+.16,last[1]-.085,0],.069*S.tailGirth,true,[JOINT.tail,-.36,h,0,0],.42);
+      segment('accent',last,[last[0]+.16,last[1]-.085,0],.069*S.tailGirth,true,rig,.42,arc);
     }
     if(trait==='horn') {
       segment('dark',[.21,h+.14,0],[.21+.51*S.horns,h+.31,0],.08,true);
@@ -969,7 +1037,7 @@ function buildModel(species,quality) {
   function gastropod() {
     const amber=species.id==='amberSnail', banded=species.id==='bandedSnail';
     oval('belly',-.09,.102,0,.55*S.length,.095,.15,[JOINT.sole,0,0,0,0]);
-    oval('body',.34*S.length,.182,0,.176,.144,.139);
+    oval('body',.34*S.length,.182,0,.176,.144,.139,[JOINT.fixed,0,0,0,2]);
     zone=REGION.shell;
     const shellSize=S.shell, spire=S.spire;
     // A tall spire grows upwards from the same base.
@@ -1123,7 +1191,15 @@ function buildModel(species,quality) {
   const geometry=new THREE.BufferGeometry();
   geometry.setIndex(indices);
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('habitatPigment',new THREE.Float32BufferAttribute(pigments,3));
+  const span=Math.max(.001,nose-tip);
+  for(let i=0,j=0;i<joints.length;i+=4,j+=3) {
+    const phase=details[i/2];
+    const x=joints[i]===JOINT.tail ? joints[i+1]-(phase<=-1 ? -1-phase : Math.hypot(positions[j]-joints[i+1],
+      positions[j+1]-joints[i+2],positions[j+2]-joints[i+3])) : positions[j];
+    const distance=Math.round(1023*THREE.MathUtils.clamp((nose-x)/span,0,1));
+    pigments[i+3]=pigments[i+3]*1024+distance;
+  }
+  geometry.setAttribute('habitatPigment',new THREE.Float32BufferAttribute(pigments,4));
   geometry.setAttribute('habitatSurface',new THREE.Uint8BufferAttribute(surfaces,4));
   geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));

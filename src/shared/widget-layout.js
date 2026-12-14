@@ -13,7 +13,70 @@
     defaultLevel: { label: 'Reset level (%)', value: 50, min: 0, max: 100 },
     modePicker: { label: 'Control mode', value: 'off', optional: true, choices: { off: 'Audio only', on: 'Quick selector' } },
   };
+  const sourceSlot = { label: 'Source slot', value: 1, min: 1, max: 12 };
+  const zones = Object.fromEntries((Intl.supportedValuesOf?.('timeZone') ?? []).map(zone => [zone, zone.replaceAll('_', ' ')]));
+  const information = (name, provider, description, requirement, fields = {}) =>
+    ({ name, provider, description, requirement, size: { cols: 2, rows: 1 }, fields, information: true });
+  const locationHelp = 'Choose a location in Settings → Feeds.';
+  const frameFit = {label:'Image sizing',value:'fill',choices:{fill:'Fill',fit:'Fit'}};
   const catalog = {
+    'touch-layer': {
+      name:'Touch modifier',provider:'Deck keys',description:'Hold the modifier and tap a page key to run its alternate action.',
+      requirement:'Assign long presses or double taps to keys on this page.',size:{cols:1,rows:1},
+      fields:{gesture:{label:'Alternate gesture',value:'hold',choices:{hold:'Long press',double:'Double tap'}}},
+    },
+    'quick-wheel': {
+      name:'Radial quick menu',provider:'Deck keys',description:'Pick among six available commands on the current page.',
+      requirement:'Tap to open or drag towards a command.',size:{cols:1,rows:1},
+      fields:{start:{label:'First available key',value:1,min:1,max:64}},
+    },
+    'held-key': {
+      name:'Held key',provider:'Windows',description:'Hold a key until you lift your finger.',
+      requirement:'Sends input to the foreground app for up to 30 seconds.',size:{cols:1,rows:1},
+      fields:{key:{label:'Key',value:'F13',choices:Object.fromEntries([
+        ...Array.from({length:12},(_,i) => 'F' + (i + 13)),
+        'Space','ArrowLeft','ArrowUp','ArrowRight','ArrowDown',...'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+      ].map(name => [name,name]))}},
+    },
+    trackpad: {
+      name:'Trackpad',provider:'Windows',description:'Move, click, drag and scroll on the main display.',
+      requirement:'Use a separate primary display. Hold a button while dragging on the pad.',size:{cols:3,rows:2},
+      fields:{speed:{label:'Pointer speed (%)',value:150,min:25,max:500}},
+    },
+    'multi-pad': {
+      name:'Multitouch pad',provider:'Touch',description:'Test simultaneous faders and a two-axis touch pad.',
+      requirement:'Local preview of normalized input. No device is controlled.',size:{cols:3,rows:1},fields:{},
+    },
+    'media-frame': {
+      name:'Media frame',provider:'Local files',description:'Display a picture, an animated GIF, a silent video or a folder of pictures.',
+      requirement:'Edit widget sources and choose a local media slot.',size:{cols:2,rows:1},
+      fields:{slot:sourceSlot,fit:frameFit,interval:{label:'Slide interval (seconds)',value:30,min:5,max:3600}},
+    },
+    'camera-snapshot': {
+      name:'Camera snapshot',provider:'Camera',description:'Request a still image and keep it until you leave the view.',
+      requirement:'Edit widget sources and choose a camera slot.',size:{cols:2,rows:1},
+      fields:{slot:sourceSlot,fit:frameFit},
+    },
+    simhub: information('Race telemetry', 'SimHub', 'Gear, RPM, lap delta, fuel and flags on the local PC.',
+      'Enable the optional Lastra telemetry plugin in SimHub.', {
+        detail: { label: 'Readings', value: 'all', choices: { all: 'All readings', engine: 'Gear and RPM', stint: 'Delta and fuel', flags: 'Race flags' } },
+      }),
+    weather: information('Weather', 'Feeds', 'Current temperature and conditions.', locationHelp),
+    forecast: information('Forecast', 'Feeds', 'Daily lows, highs and conditions. Open-Meteo includes three days.', locationHelp,
+      { days: { label: 'Days', value: 3, min: 1, max: 3 } }),
+    'world-clock': information('World clock', 'System clock', 'Time and date in another city.', 'Choose a time zone.', {
+      zone: { label: 'Time zone', value: 'local', choices: { local: 'Local', UTC: 'UTC', ...zones } },
+      format: { label: 'Clock', value: '24', choices: { 12: '12 hours', 24: '24 hours' } },
+    }),
+    'next-event': information('Next event', 'Dashboard calendar', 'Current or next appointment.', 'Select a local calendar in Settings.',
+      { detail: { label: 'Event detail', value: 'time', choices: { time: 'Time only', title: 'Time and title' } } }),
+    'air-quality': information('Air quality', 'CAMS via Open-Meteo', 'Modelled air quality at your weather location.',
+      'Choose Open-Meteo in Settings → Feeds. This tile sends the same coordinates to its air quality service.',
+      { scale: { label: 'Index', value: 'eu', choices: { eu: 'European AQI', us: 'US AQI' } } }),
+    'feed-list': information('Feed headlines', 'RSS / Atom', 'Articles, episodes and releases. Tap to open the original.',
+      'Edit widget sources and select an RSS slot.', { slot: sourceSlot, count: { label: 'Headlines', value: 3, min: 1, max: 5 } }),
+    'json-value': information('JSON value', 'HTTPS', 'A formatted field from a configured endpoint.',
+      'Edit widget sources and select a JSON slot.', { slot: sourceSlot }),
     'now-playing': {
       name: 'Now Playing',
       provider: 'Windows media sessions',
@@ -29,6 +92,20 @@
       requirement: 'Spotify desktop must publish a Windows media session.',
       size: { cols: 2, rows: 1 },
       fields: mediaFields,
+    },
+    voice: {
+      name:'Voice navigation',provider:'Windows Speech Recognition',
+      description:'Hold to speak a view, page command or key number.',
+      requirement:'Install a matching Windows desktop speech recognizer. The microphone stays off until you hold the control.',
+      size:{cols:2,rows:1},fields:{language:{label:'Speech language',value:'en',choices:{en:'English',it:'Italian'}}},
+    },
+    youtube: {
+      name: 'YouTube',
+      provider: 'YouTube embedded player',
+      description: 'Open a video, live stream or playlist with YouTube playback controls.',
+      requirement: 'Add a YouTube entry named youtube-1 to youtube-24 in Web embeds.',
+      size: { cols: 2, rows: 1 },
+      fields: { slot: { label: 'YouTube slot', value: 1, min: 1, max: 24 } },
     },
     netflix: {
       name: 'Netflix companion',
@@ -185,6 +262,67 @@
       && left.cols === right.cols && left.rows === right.rows;
   }
 
+  const visibilityRules = {
+    app: 'Foreground app', alerts: 'Unacknowledged alerts', services: 'Service readings available',
+    outage: 'Service outage', timers: 'Active production timers', gaming: 'Gaming activity',
+    readonly: 'View-only mode', portrait: 'Portrait display', landscape: 'Landscape display', width: 'Minimum window width',
+  };
+
+  function normalizeVisibility(rule) {
+    const { when, collapse = false, value } = rule ?? {};
+    if (!rule || typeof when !== 'string' || !Object.hasOwn(visibilityRules, when) || typeof collapse !== 'boolean' ||
+        Object.keys(rule).some(key => !['when','collapse','value'].includes(key))) throw Error('Invalid visibility condition');
+    if (when === 'app') {
+      if (typeof value !== 'string' || !/^\P{Cc}{1,96}$/u.test(value.trim())) throw Error('Enter the foreground app name');
+      return { when, collapse, value: value.trim() };
+    }
+    if (when === 'width') {
+      if (!Number.isInteger(value) || value < 1 || value > 16384) throw Error('Choose a width from 1 to 16384 pixels');
+      return { when, collapse, value };
+    }
+    if (value !== undefined) throw Error('Unexpected condition value');
+    return { when, collapse };
+  }
+
+  function widgetMatches(rule, state) {
+    if (!rule) return true;
+    const { when, value } = rule;
+    const badge = state.badges?.[when === 'outage' ? 'services' : when];
+    switch (when) {
+      case 'app': return state.app?.toLowerCase() === value.toLowerCase();
+      case 'services': return badge?.status === 'ready';
+      case 'outage':
+      case 'alerts':
+      case 'timers': return badge?.status === 'ready' && badge.count > 0;
+      case 'gaming': return state.activity === 'gaming';
+      case 'readonly': return state.viewOnly === true;
+      case 'portrait': return state.height > state.width;
+      case 'landscape': return state.width >= state.height;
+      case 'width': return state.width >= value;
+      default: return false;
+    }
+  }
+
+  // Reuse only slots released by other widgets. Keys, blank cells and larger spans stay put.
+  function visiblePlacements(groups, state) {
+    const result = Array(groups.length).fill(null);
+    const free = [];
+    const sequence = groups.map((group, index) => ({ ...group, index }));
+    sequence.sort((a,b) => (a.layout?.row ?? 0) - (b.layout?.row ?? 0) || (a.layout?.column ?? 0) - (b.layout?.column ?? 0));
+    for (const { index, layout, members } of sequence) {
+      const shown = members.filter(item => widgetMatches(item.visibility, state));
+      if (!shown.length) {
+        if (layout && members.every(item => item.visibility?.collapse)) free.push(layout);
+        continue;
+      }
+      const slot = layout ? free.findIndex(previous => previous.cols === layout.cols && previous.rows === layout.rows) : -1;
+      const position = slot < 0 ? layout : free.splice(slot, 1)[0];
+      if (slot >= 0) free.push(layout);
+      result[index] = { layout: position, members: shown };
+    }
+    return result;
+  }
+
   function groupWidgetPlacements(widgets) {
     const placements = [];
     const stacks = new Map();
@@ -273,7 +411,7 @@
 
   const api = { MAX_WIDGETS, BAR_GRID, VIEW_GRID, catalog, defaultSettings, fits, cells, keyLayout,
     occupiedCells, remapKeys, canPlace, findPosition, projectPage, sameWidgetLayout, groupWidgetPlacements, widgetTabLabel,
-    placeWidget, pruneWidgetStacks };
+    placeWidget, pruneWidgetStacks, visibilityRules, normalizeVisibility, widgetMatches, visiblePlacements };
   if (typeof module === 'object') module.exports = api;
   else window.LastraWidgetLayout = api;
 }

@@ -1,5 +1,21 @@
 # Conditional macros
 
+## Studio rehearsal
+
+Try [the example profile](../profiles/rehearsal.json) in a separate profile. **Cue rounds** asks for two short checks or three introductions and times out after 15 seconds. Each round restarts the **Take** timer. A cancelled choice leaves the timer untouched. Changing pages invalidates an outstanding choice. Stop during a delay to skip all later rounds. A timer that already started keeps counting down. Tap the key again to start a new run from the first round.
+
+**Wide preview** and **Preview** share a single OBS Studio Mode preview binding. Match the scene name to your setup before use. Changing the preview in OBS updates both placements. Disconnection removes the confirmed state. The fader controls the Windows output device and can change the real system volume. It shows your requested level while dragging, then the latest confirmed value. Cancelling discards queued changes. If the device changes mid-drag, lift your finger and start again.
+
+The Electron check uses only the timer key in a temporary profile. The OBS and Windows mixer checks use simulated providers, including external changes, delayed replies, cancellation and reconnection.
+
+## Build pages and record sequences
+
+Choose **Page builder** in the profile editor. **Preview** checks the entire proposed profile. Inspect each new page in landscape and portrait, including extra screens with **Next screen**. **Apply to draft** is a single undoable edit. Only **Save profile** changes the deck.
+
+- **Describe a page** recognises English and Italian keywords locally. Try `meeting calendar weather CPU GPU`, `musica volume timer`, or `meteo aria orologio`. The builder combines matching catalog entries, removes duplicates and lists their providers. It does not interpret negation or execute text as a command.
+- **OBS scene keys** reads the connected scene list on request. Choose individual scenes and a bus. Preview requires OBS Studio Mode. Program keys require confirmation. Keys target exact names, so reordering scenes leaves the bindings intact. Renaming a scene requires updating the key. Applying a plan rechecks the OBS connection and selected scenes.
+- **Record a sequence** copies taps from the current regular page into its first free slot. Choose **Start recording**, tap the source keys and optionally insert delays of 0–10,000 ms. Stop, inspect each action, move or remove steps and preview before applying. Recording never runs the captured commands. The recorder takes a snapshot of resolved single actions and preserves their application guards. It skips nested flows, repeat gestures and press/release pairs. A new sequence always asks for confirmation at playback.
+
 ## Repeat a key while held
 
 Hold **Volume up** or **Volume down** to repeat. Lastra starts at the profile's long-press threshold and gradually shortens the gap between taps. Release the key or move away to stop.
@@ -82,6 +98,24 @@ The key badge shows the current iteration. Open the badge and tap **Stop repeat*
 Choose **Ask for a choice** in the editor. Enter the prompt, set a timeout, and define two to six buttons with an action for each one. The chosen action runs before the macro moves to the next step. A choice can contain a sequence of steps. To test a draft, select a sample answer in **Test key** and run **Simulate**.
 
 The deck keeps keyboard focus in the target app while the prompt is open. **Cancel**, a timeout, or a change of foreground window, deck view, page, or Windows session ends the macro before it can continue. Action history identifies the selected branch and the branches it skipped.
+
+### Collect and reuse a reply
+
+In **Ask for a choice**, **Prompt mode** offers a branch, a single label, several labels or a touch keyboard. For label prompts, enter two to six different options on separate lines. Enter a result name such as `answer`. In a later **Type text** step, select **Text source → Step result** and enter the same name. An action branch can also save its chosen label. **Wait for state** can save the matched state. Limit the target apps of a typing step to the intended destination.
+
+Names are case-sensitive and use up to 32 ASCII letters, digits or underscores, starting with a letter. The keyboard accepts one line up to 120 characters and keeps focus in the target application. A multiple selection is joined in profile order with a comma and space. Results live only for this run. They cannot substitute into commands, paths or launch arguments. A missing result stops playback. A prompt is visible to anyone looking at the deck, so avoid entering secrets.
+
+The simulator accepts a text sample or option IDs (1-based strings, an array for multiple selections). Leave it empty to test the timeout. The trace reports the character count in simulated text effects and omits the reply itself.
+
+### Run independent steps together
+
+Choose **Sequence → Run steps → In parallel** for two to six independent operations. Combine delays, state waits, different timers, one sound and one OBS scene. Give parallel waits different result names. The running indicator shows each branch separately. All branches settle before the following step starts, including when a sibling fails. The usual stop, continue and retry settings apply to each branch. Stop cancels pending waits and skips subsequent steps. A command already sent can finish. The simulator advances to the earliest pending deadline, so concurrent delays of 300 and 500 ms take 500 ms.
+
+## Fade volume and see playback peaks
+
+In a key or a sequence select **Audio → Fade endpoint** to set the current output or preferred microphone level over 100 to 30000 ms. **Fade app** lists running apps with stable mixer identities and matching session levels. Start the intended app first. Pick a target percentage. A fade changes volume and leaves mute alone. The Windows readback must match every change, including the final level. Moving the same control, changing the endpoint or changing the set of app sessions stops the fade. A stopped fade leaves the last level in place. Simulation uses the requested duration without touching a device.
+
+On **Dashboard → Now Playing** tap **Waveform** to display the last 32 peak readings from the playing application. This switch starts off each time Lastra opens. Windows has to expose both an identifiable media source and an active audio session. The graph stays empty if Lastra cannot match them. For browsers, simultaneous tabs share an application meter. The deck samples less often in power saving mode and stops when paused, hidden or in game power saving mode.
 
 ## Run a random action
 

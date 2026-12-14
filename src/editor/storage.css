@@ -1,0 +1,14 @@
+#storage-dialog { width: min(940px,94vw); max-height: 89vh; overflow-y: auto; }
+#storage-dialog header, #storage-options, .storage-row { display: flex; align-items: center; gap: 12px; }
+#storage-dialog header, .storage-row { justify-content: space-between; }
+#storage-dialog header { position: sticky; top: 0; background: var(--surface); z-index: 1; padding-block: 6px; }
+#storage-options { flex-wrap: wrap; }
+#storage-body { overflow-wrap: anywhere; user-select: text; }
+#storage-body svg { width: 100%; margin-block: 8px; }
+#storage-body g { cursor: pointer; }
+#storage-body rect { stroke: var(--surface); stroke-width: 2; }
+#storage-body g:is(:hover,:focus) rect { stroke: white; stroke-width: 3; }
+#storage-body text { fill: white; font: 600 14px system-ui; }
+#storage-body output { display: block; min-height: 1.5em; }
+.storage-row { border-bottom: 1px solid var(--control-border); padding: 8px 0; }
+.storage-row strong { white-space: nowrap; font-variant-numeric: tabular-nums; }

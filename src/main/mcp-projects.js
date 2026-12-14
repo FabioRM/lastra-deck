@@ -185,4 +185,4 @@ class AgentProjects {
   }
 }
 
-module.exports = { AgentProjects, COMMAND_ID, COMMAND_REVISION, projectInput, projectOutput, projectParams };
+module.exports = { AgentProjects, publicName, COMMAND_ID, COMMAND_REVISION, projectInput, projectOutput, projectParams };

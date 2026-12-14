@@ -433,4 +433,4 @@ class Workspaces {
   }
 }
 
-module.exports = { Workspaces, normalizeWorkspaces, windowRect, assignWorkspaceKey };
+module.exports = { Workspaces, normalizeWorkspaces, windowRect, assignWorkspaceKey, confirmedBounds };

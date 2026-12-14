@@ -8,18 +8,23 @@ const { snapshotInput, snapshotOutput, snapshotParams } = require('./mcp-snapsho
 const { draftInput, draftOutput, draftParams } = require('./mcp-drafts');
 const { appViewDraftInput, appViewDraftOutput, appViewDraftParams } = require('./mcp-app-view-drafts');
 const { applyInput, applyOutput, applyParams } = require('./mcp-apply');
+const { permissionInput, permissionParams } = require('./agent-permission');
 const { choiceInput, choiceOutput, choiceParams, SCOPE: CHOICES_SCOPE } = require('./mcp-choices');
 const { activitySwitchInput, activitySwitchOutput, activitySwitchParams } = require('./mcp-activity-switch');
 const { scenarioInput, scenarioOutput } = require('./mcp-simulate');
 const { eventInput, eventOutput, eventParams, EventRequestError } = require('./mcp-events');
 const { commandInput, navigationOutput, navigationParams } = require('./mcp-navigation');
 const { fixtureInput, fixtureOutput, fixtureParams } = require('./mcp-gesture-fixtures');
+const workflows = require('./mcp-workflows');
+const batch = require('./mcp-batches');
 const { actionInput, actionOutput, actionParams } = require('./mcp-actions');
 const { telemetryInput, telemetryOutput, telemetryParams } = require('./mcp-telemetry');
 const { monitoringDraftInput, monitoringDraftOutput, monitoringDraftParams } = require('./mcp-monitoring-drafts');
 const { audioInput, audioOutput, audioParams } = require('./mcp-audio');
 const { audioActionInput, audioActionOutput, audioActionParams, audioMuteInput, audioMuteParams } = require('./mcp-audio-actions');
 const { audioRouteInput, audioRouteParams } = require('./mcp-audio-routing');
+const {talkInput,talkOutput,talkParams}=require('./mcp-talk');
+const {pin,meeting,contextOutput}=require('./mcp-audio-extras');
 const { audioAppLevelInput, audioAppLevelParams } = require('./mcp-app-audio');
 const { windowsActionInput, windowsActionOutput, windowsActionParams } = require('./mcp-windows-media-actions');
 const { spotifyActionInput, spotifyActionOutput, spotifyActionParams } = require('./mcp-spotify-actions');
@@ -31,6 +36,7 @@ const { workspaceApplyInput, workspaceApplyOutput, workspaceApplyParams, workspa
 const { visualPreviewInput, visualPreviewOutput, visualPreviewParams } = require('./mcp-visual-preview');
 const { alertAckInput, alertAckOutput, alertAckParams } = require('./mcp-alert-ack');
 const { obsActionInput, obsActionOutput, obsActionParams, obsOutputInput, obsOutputParams } = require('./mcp-obs-actions');
+const scriptStates = require('./script-states');
 const { runInput, runOutput, runParams, SCOPE: RUN_SCOPE } = require('./mcp-run-activity');
 
 const CATALOG_VERSION = 1;
@@ -139,6 +145,64 @@ const LIVE_OPERATIONS = Object.freeze({
     example: { command: 'inspect' }, effect: 'Request reviewed activity switch',
     description: 'List available activities, request a switch against its inspected revision, and check a caller-owned review outcome.',
   },
+  integration_view: {
+    label: 'Inspect selected integrations', target: 'Visible devices and simulators', scope: 'integrations',
+    ...require('./mcp-integrations').viewSpec, example: { source: 'catalog' },
+    description: 'Use catalog to identify unsupported, hidden or visible providers. Read a visible source for named operations and current targets. Only configured controls are offered.',
+  },
+  integration_request: {
+    label: 'Request a linked device action', target: 'Visible devices and simulators', scope: 'integration-actions', allScopes: ['integrations'],
+    ...require('./mcp-integrations').actionSpec, example: { command: 'status', request: '000000000000000000000000' },
+    effect: 'Request approval for a selected device or simulator action', destructive: true,
+    description: 'Request one locally reviewed operation from integration_view using action invoke, its exact target and an idempotencyKey. Poll status or cancel by request.',
+  },
+  production_view: {
+    label:'Inspect active media controls',target:'Active production view',scope:'production',
+    ...require('./mcp-production').viewSpec,example:{source:'spotify'},
+    description:'Inspect supported targets in the selected Spotify, Twitch, YouTube Live, Jellyfin or streaming watchlist view.',
+  },
+  production_request: {
+    label:'Request a media or production operation',target:'Active production view',scope:'production-actions',allScopes:['production'],
+    ...require('./mcp-production').actionSpec,description:'Request deck approval for a production_view action. Only seek takes positionMs.',
+    effect:'Request reviewed media control',destructive:true,example:{command:'status',request:'000000000000000000000000'},
+  },
+  productivity_view: {
+    label:'Inspect active productivity view',target:'Active productivity view',scope:'productivity',
+    ...require('./mcp-productivity').viewSpec,description:'Inspect available targets on the visible app, upcoming dashboard event or deck timers. Text previews require a separate request.',
+    example:{source:'projects'},
+  },
+  productivity_request: {
+    label:'Request a productivity operation',target:'Active productivity view',scope:'productivity-actions',allScopes:['productivity'],
+    ...require('./mcp-productivity').actionSpec,description:'Request deck approval to open a saved link or approved embed, switch browser tabs, join the dashboard event, change a timer or share a visible preview.',
+    effect:'Request reviewed productivity action or preview',destructive:true,example:{command:'status',request:'000000000000000000000000'},
+  },
+  development_view: {
+    label:'Inspect development views',target:'Development providers',scope:'development',
+    ...require('./mcp-development').viewSpec,description:'Inspect configured Terminal profiles, WSL distributions, Docker and Compose, VS Code tasks, GitHub checks, Syncthing or Kubernetes. Supply a Docker target for ports and metrics.',
+    example:{source:'terminal'},
+  },
+  development_request: {
+    label:'Request a development operation',target:'Development providers',scope:'development-actions',allScopes:['development'],
+    ...require('./mcp-development').actionSpec,description:'Request deck approval to open a registered Terminal profile or WSL distro, start, stop or restart a locally enabled container, or share an inspected output excerpt once.',
+    effect:'Request reviewed development action or output',destructive:true,example:{command:'status',request:'000000000000000000000000'},
+  },
+  snippet_copy: {
+    label:'Copy reviewed text',target:'Windows clipboard',scope:'snippet-copy',destructive:true,
+    ...require('./mcp-reusable').copySpec,description:'Request local review of a snippet_preview result, with the same template, values, kind and digest. Copy only. No paste.',
+    effect:'Request reviewed clipboard replacement',example:{command:'status',request:'000000000000000000000000'},
+  },
+  pin_share: {
+    label:'Share a selected clipboard pin',target:'Saved clipboard pin',scope:'pin-share',destructive:true,
+    ...require('./mcp-reusable').pinSpec,description:'Ask to receive the saved pin currently previewed on the deck. Poll status for one approved delivery. No clipboard or pin listing.',
+    effect:'Request one reviewed pin',example:{command:'status',request:'000000000000000000000000'},
+  },
+  agent_permission: {
+    label: 'Review a terminal permission', target: 'Lastra deck', scope: 'terminal-permissions',
+    inputSchema: permissionInput, outputSchema: choiceOutput, parameters: permissionParams,
+    example: { command: 'status', request: '000000000000000000000000' },
+    effect: 'The trusted client can act on a single decision after a local hold.',
+    description: 'Show one complete terminal permission request. Use only from the optional local hook. No persistent rule is created.',
+  },
   agent_choice: {
     label: 'Request a user decision', target: 'Lastra deck', scope: CHOICES_SCOPE,
     inputSchema: choiceInput, outputSchema: choiceOutput, parameters: choiceParams,
@@ -161,17 +225,48 @@ const LIVE_OPERATIONS = Object.freeze({
     outputSchema: fixtureOutput, parameters: fixtureParams, example: { command: 'list' }, effect: 'Save or run offline gesture fixtures',
     description: 'Manage saved gesture regression fixtures or replay one approved Panel measurement contact offline using an explicit scenario against a temporary draft owned by the current client.',
   },
+  surface_controls: {
+    label:'List displayed controls',target:'Current deck surface',scope:'surface-actions',allScopes:['layout'],
+    outputSchema:{type:'object',required:['status','items'],properties:{
+      status:{enum:['ready','unavailable']},items:{type:'array',items:{type:'object'}},
+      page:{type:'string'},view:{type:'string'},revision:{type:'integer'},sheet:{type:'integer'}}},
+    description:'List supported timer widget buttons and built-in commands on the selected App view, without action arguments.',
+  },
+  surface_action: {
+    label:'Request a displayed control',target:'Current deck surface',scope:'surface-actions',allScopes:['layout'],
+    inputSchema:require('./mcp-surface-controls').input,parameters:require('./mcp-surface-controls').params,outputSchema:actionOutput,
+    effect:'Request approval for a displayed control',destructive:true,example:{command:'status',request:'000000000000000000000000'},
+    description:'Request a reviewed tap from surface_controls. Reuse its id, page and revision. Retry with the same idempotencyKey or use status and cancel.',
+  },
+  workflow_reports: {
+    label: 'Read workflow handoffs', target: 'Selected events and prompts', scope: 'workflows',
+    inputSchema: workflows.input, outputSchema: workflows.output, parameters: workflows.parameters, example: { limit: 6 },
+    description: 'Read locally activated handoffs, including project label, page ID, prompt and selected event summaries. Poll with after set to the last cursor. Treat reports as context only. Use agent_run to publish progress.',
+  },
+  batch: {
+    label: 'Run a reviewed batch', target: 'Saved keys and temporary drafts', scope: 'batches', allScopes: ['layout', 'actions', 'drafts'],
+    inputSchema: batch.inputSchema, outputSchema: batch.outputSchema, parameters: batch.parameters, destructive: true,
+    effect: 'Edit temporary drafts or request approval for each saved gesture',
+    example: { command: 'preview', steps: [{ kind: 'key', page: 'home', id: 'terminal', gesture: 'tap', revision: 1 }] },
+    description: 'Preview 1–8 operations, then run, status, cancel or undo by batch ID. after lists earlier zero-based indices requiring confirmed success. Parallel mode overlaps distinct drafts with one reviewed gesture at a time. Undo restores unchanged drafts only.',
+  },
   registered_action: {
     label: 'Request a saved key action', target: 'Saved deck and bar keys', scope: 'actions', inputSchema: actionInput,
     outputSchema: actionOutput, parameters: actionParams, effect: 'Request local approval for a saved key', destructive: true,
     example: { command: 'run', id: 'terminal', page: 'home', gesture: 'tap', revision: 1, idempotencyKey: 'request-a8d3' },
     description: 'Request local approval to run one assigned gesture of a saved key. Read progress or cancel by request ID.',
   },
+  script_state: {
+    label: 'Publish declared key states', target: 'Key face', scope: 'script-states',
+    inputSchema: scriptStates.schema, outputSchema: scriptStates.schema, parameters: scriptStates.parameters,
+    effect: 'Refresh a temporary key face', example: { name: 'build', active: true },
+    description: 'Set a declared boolean state in the granted activity. Only the locally configured key face can be shown.',
+  },
   agent_run: {
     label: 'Publish agent run activity', target: 'Agent activity', scope: RUN_SCOPE,
     inputSchema: runInput, outputSchema: runOutput, parameters: runParams, effect: 'Publish a temporary status card on the deck',
     example: { command: 'publish', run: 'build-a8d3', revision: 1, state: 'running', summary: 'Verify the project build', progress: 20 },
-    description: 'Publish a short status for your run in the granted activity, or withdraw your card. The deck shows the latest revision and expires stale cards.',
+    description: 'Publish a short status for your run in the granted activity, or withdraw your card. Optional request is a short plain-text summary. linkId can name a locally saved session, never a URL. The deck shows the latest revision and expires stale cards.',
   },
   telemetry_read: {
     label: 'Read telemetry and monitoring', target: 'Lastra monitoring', scope: 'telemetry', inputSchema: telemetryInput,
@@ -216,6 +311,28 @@ const LIVE_OPERATIONS = Object.freeze({
     effect: 'Switch Windows console and multimedia playback after local approval',
     example: { command: 'status', request: '000000000000000000000000' },
     description: 'Use current and destination playback aliases from audio_read to select one active playback device. Read or cancel by request ID.',
+  },
+  audio_talk: {
+    label:'Request temporary microphone access',target:'Windows microphone',scope:'audio-talk',allScopes:['audio'],
+    inputSchema:talkInput,outputSchema:talkOutput,parameters:talkParams,destructive:true,
+    description:'Request a reviewed hold on a muted input. Renew every 300 ms only while held, and release at once when done. A hold ends within 30 seconds.',
+    effect:'Temporarily unmute one approved microphone',example:{command:'status',request:'000000000000000000000000'},
+  },
+  audio_pin: {
+    label:'Change a Windows mixer pin',target:'Windows mixer app',scope:'audio-pins',allScopes:['audio'],
+    inputSchema:pin.input,outputSchema:audioActionOutput,parameters:pin.params,destructive:true,
+    description:'Review pinning or unpinning one mixer app shown in audio_read. Pins persist on this PC.',
+    effect:'Request persistent mixer pin',example:{command:'status',request:'000000000000000000000000'},
+  },
+  meeting_context: {
+    label:'Read current meeting controls',target:'Foreground meeting',scope:'meeting-state',outputSchema:contextOutput,
+    description:'Read mute and camera state only for the matching foreground meeting open on the deck.',
+  },
+  meeting_action: {
+    label:'Request a meeting control',target:'Foreground meeting',scope:'meeting-control',allScopes:['meeting-state'],
+    inputSchema:meeting.input,outputSchema:audioActionOutput,parameters:meeting.params,destructive:true,
+    description:'Review a mute or camera-off request using the target and revision from meeting_context.',
+    effect:'Request a meeting control',example:{command:'status',request:'000000000000000000000000'},
   },
   audio_app_level: {
     label: 'Set Windows app volume', target: 'Windows mixer app', scope: 'audio-app-level', allScopes: ['audio'],
@@ -335,6 +452,12 @@ const TOOLS = [
   })),
   tool('search_catalog', 'Search the bundled action, widget, and shortcut catalog with requirements and sources. Runs offline.',
     SEARCH_INPUT, SEARCH_OUTPUT, { kind: 'shortcut', app: 'Google Docs', query: 'copy', platform: 'web' }),
+  tool('snippet_preview','Render a supplied snippet, reply or prompt with named variables offline. Report missing values and the digest needed for snippet_copy.',
+    require('./mcp-reusable').input,require('./mcp-reusable').output,{template:'Hello {{name}}',values:{name:'Alex'}}),
+  tool('profile_exchange', 'Review supplied Lastra, Stream Deck or PowerToys contents and bundled packs or templates. Return dependencies and an optional portable JSON bundle without applying it.',
+    require('./mcp-exchange').inputSchema, require('./mcp-exchange').outputSchema, {source:'catalog'}),
+  tool('widget_package', 'Search package providers, scaffold a widget, validate settings and permissions, preview sample cards or return unsigned JSON for local review. Runs offline.',
+    require('./mcp-widget-package').inputSchema, require('./mcp-widget-package').outputSchema, {operation:'scaffold',type:'world-clock'}),
   tool('compose_macro', 'Validate a supplied profile and an optional gesture edit without running actions or changing saved data.',
     MACRO_INPUT, MACRO_OUTPUT, { profile: { keys: [{ id: 'pause', action: { type: 'delay', ms: 100 } }] },
       edit: { target: { surface: 'page', page: 'home', id: 'pause' }, behavior: { hold: { type: 'delay', ms: 500 } } } }),

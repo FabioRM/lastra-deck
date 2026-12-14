@@ -21,8 +21,8 @@ const runSchema = { ...string(64), pattern: runId.source };
 const revisionSchema = { type: 'integer', minimum: 1, maximum: 1_000_000_000 };
 const statesSchema = { enum: STATES };
 const progressSchema = { type: 'integer', minimum: 0, maximum: 100 };
-const textFields = { summary: 120, project: 70, step: 100, waitReason: 120 };
-const publishFields = { state: statesSchema, progress: progressSchema,
+const textFields = { summary: 120, project: 70, step: 100, waitReason: 120, request: 140 };
+const publishFields = { linkId: runSchema, state: statesSchema, progress: progressSchema,
   ...Object.fromEntries(Object.entries(textFields).map(([field, max]) => [field, string(max)])) };
 const runInput = {
   type: 'object', additionalProperties: false, required: ['command', 'run', 'revision'],
@@ -60,6 +60,10 @@ function runParams(value) {
     if (typeof text !== 'string' || !text.trim() || text.length > maxLength
         || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(text)) throw new RunActivityError(badRequest);
     data[field] = text.trim();
+  }
+  if (value.linkId !== undefined) {
+    if (typeof value.linkId !== 'string' || !runId.test(value.linkId)) throw new RunActivityError(badRequest);
+    data.linkId = value.linkId;
   }
   if (value.state === 'completed') data.progress = 100;
   else if (value.progress !== undefined) data.progress = value.progress;

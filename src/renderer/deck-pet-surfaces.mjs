@@ -240,6 +240,8 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
   // Each pet surface's own frame (the part it belongs to), so its pattern runs on across the
   // pieces of that part, and the species' markings (tabby stripes, gold speckles, panel seams).
   const frames = new Map();
+  const transformed = new Map();
+  const moved = new Set();
   const petLivery = { value: 0 };
   const patched = new Set();
   const halos = [];
@@ -402,18 +404,23 @@ export function petSurfaces(scene, { accept = () => true, glowColor = '#9ff6ff' 
     },
     setGlowColor(value) { color.value.set(value); },
     setPet(parts, livery) {
-      const moved = new Set();
+      moved.clear();
+      transformed.clear();
       for (const part of parts) {
-        if (part.root && !moved.has(part.root)) { part.root.updateMatrixWorld(true); moved.add(part.root); }
         const target = frames.get(part.material);
         if (!target) continue;
-        target.value.copy(part.frame.matrixWorld).invert();
-        // A small animal's part maps into the animal's body space as it was when first drawn at rest, so
-        // the coat stays on the part as it moves and runs on across the joints.
-        if (part.root) {
-          part.rest ??= new THREE.Matrix4().copy(part.root.matrixWorld).invert().multiply(part.frame.matrixWorld);
-          target.value.premultiply(part.rest);
+        // The companion's world matrices are already current for occlusion. Wildlife
+        // is updated separately, after each animal finishes its own movement.
+        if (part.root && !moved.has(part.root)) { part.root.updateMatrixWorld(true); moved.add(part.root); }
+        const joint = transformed.get(part.frame);
+        if (joint) {
+          target.value.copy(joint);
+          continue;
         }
+        if (part.root) part.rest ??= new THREE.Matrix4().copy(part.root.matrixWorld).invert().multiply(part.frame.matrixWorld);
+        target.value.copy(part.frame.matrixWorld).invert();
+        if (part.rest) target.value.premultiply(part.rest);
+        transformed.set(part.frame, target.value);
       }
       petLivery.value = livery;
     },

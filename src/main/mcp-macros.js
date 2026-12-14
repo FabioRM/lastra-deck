@@ -158,7 +158,7 @@ function auditAction(action, path, options, result, issue) {
     }
   }
   if (action.type === 'choose') {
-    for (const [index, option] of action.choices.entries()) auditAction(option.action, `${path}/choices/${index}/action`, options, result, issue);
+    for (const [index, option] of (action.choices ?? []).entries()) auditAction(option.action, `${path}/choices/${index}/action`, options, result, issue);
   }
   if (action.type === 'random') {
     for (const [index, option] of action.pool.entries()) auditAction(option, `${path}/pool/${index}`, options, result, issue);

@@ -19,9 +19,9 @@ const MAX_ACTIVE = 4;
 const REVIEW_TIMEOUT = 60_000;
 const REVIEW_FIELDS = {
   launch: ['target', 'args', 'cwd', 'reuseWindow'], open: ['target'], workspace: ['workspace'],
-  hotkey: ['keys', 'targetApps'], text: ['text', 'targetApps'], media: ['key'], audio: ['device'],
+  hotkey: ['keys', 'targetApps'], text: ['text', 'targetApps', 'fromStep'], media: ['key'], audio: ['device', 'fade'],
   'obs-scene': ['scene', 'bus'], 'spotify-playback': [], delay: ['ms'], 'wait-for': ['condition', 'expected', 'timeoutMs'],
-  if: ['condition', 'expected'], sequence: [], repeat: ['count', 'condition', 'expected', 'timeoutMs'], choose: ['prompt', 'timeoutMs'],
+  if: ['condition', 'expected'], sequence: ['parallel'], repeat: ['count', 'condition', 'expected', 'timeoutMs'], choose: ['prompt', 'timeoutMs', 'mode', 'items'],
   random: ['avoidRepeat'], timer: ['id', 'label', 'kind', 'durationMs', 'command'],
   sound: ['id', 'file', 'volume', 'output', 'again', 'command'],
 };
@@ -94,7 +94,7 @@ function observedSteps({ stepUpdates }) {
 function actionReviewDetails(action) {
   const details = [];
   function visit(item, route = '') {
-    const settings = Object.fromEntries([...(REVIEW_FIELDS[item.type] ?? []), 'onError', 'attempts']
+    const settings = Object.fromEntries([...(REVIEW_FIELDS[item.type] ?? []), 'saveAs', 'onError', 'attempts']
       .filter((field) => item[field] !== undefined).map((field) => [field, item[field]]));
     details.push({ field: route ? route + ' · ' + item.type : item.type,
       value: Object.keys(settings).length ? settings : 'Run ' + item.type });
@@ -106,7 +106,7 @@ function actionReviewDetails(action) {
       if (item.else) visit(item.else, route ? route + ' · Else' : 'Else');
     }
     if (item.type === 'choose') {
-      item.choices.forEach(({ label, action }, index) => {
+      item.choices?.forEach(({ label, action }, index) => {
         const option = `Choice ${index + 1}`;
         const name = route ? `${route} · ${option}` : option;
         details.push({ field: name, value: label });
@@ -159,6 +159,7 @@ class AgentActions {
       status: 'awaiting_confirmation', updatedAt: this.now(), controller: new AbortController(), authorized, plan };
     this.requests.set(entry.request, entry);
     entry.timer = setTimeout(() => this.finish(entry, 'expired', 'The action approval expired.'), this.timeout).unref();
+    entry.finished = new Promise(resolve => { entry.done = resolve; });
     void this.review(entry, client).catch(() => {
       if (entry.status === 'cancel_requested') this.finish(entry, 'cancelled', 'The action stopped. Review any steps that already completed.');
       else this.finish(entry, 'failed', 'Lastra could not complete the action request.');
@@ -166,9 +167,15 @@ class AgentActions {
     return report(entry);
   }
 
+  observe(request) {
+    const entry = this.requests.get(request);
+    return { finished: entry.finished, read: () => report(entry),
+      cancel: () => this.cancel(entry, 'The client cancelled the action.') };
+  }
+
   finish(entry, status, message, results = {}) {
     if (!active(entry)) return;
-    const { activity, auditTarget } = entry.plan;
+    const { activity, auditTarget, operation } = entry.plan;
     clearTimeout(entry.timer);
     const observed = observedSteps(entry);
     const { steps = observed.steps, stepCount = observed.stepCount } = stepResults(results);
@@ -176,7 +183,8 @@ class AgentActions {
     entry.controller.abort();
     entry.authorized = undefined;
     entry.plan = undefined;
-    recordAgentReview(this.history, { ...entry, activity }, 'Run approved saved key', auditTarget,
+    entry.done();
+    recordAgentReview(this.history, { ...entry, activity }, operation ?? 'Run approved saved key', auditTarget,
       status === 'confirmed' || status === 'unconfirmed');
   }
 
@@ -200,7 +208,7 @@ class AgentActions {
   async review(entry, client) {
     const { plan, controller } = entry;
     const caller = client.id.slice(0, 8);
-    const accepted = await this.approve({ caller, target: plan.target, operation: 'Run saved key', kind: 'action',
+    const accepted = await this.approve({ caller, target: plan.target, operation: plan.operation ?? 'Run saved key', kind: 'action',
       details: plan.details, signal: controller.signal });
     if (entry.status !== 'awaiting_confirmation') return;
     if (!accepted) return this.finish(entry, 'declined', 'The action was declined.');

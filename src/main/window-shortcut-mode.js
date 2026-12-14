@@ -6,6 +6,7 @@ const { PowerShellWorker } = require('./powershell-worker');
 
 const EDITORS = new Set(['gdocs', 'gsheets', 'google-slides', 'canva', 'miro', 'photoshop-web']);
 const SOURCE = path.join(__dirname, 'window-shortcut-mode.cs');
+const MEETING = path.join(__dirname, 'meeting-controls.cs');
 const POLL_MS = 700;
 const MAX_AGE_MS = 2400;
 const SCRIPT = String.raw`
@@ -17,10 +18,24 @@ if (-not ('LastraWindowShortcutMode' -as [type])) {
     [Accessibility.IAccessible].Assembly.Location
   )
 }
-[LastraWindowShortcutMode]::Matches([long]$env:LASTRA_SURFACE_HWND, $env:LASTRA_SURFACE_PACK)
+$matched = [LastraWindowShortcutMode]::Matches([long]$env:LASTRA_SURFACE_HWND, $env:LASTRA_SURFACE_PACK)
+if ($matched -and $env:LASTRA_SURFACE_PACK -eq 'teams') {
+  if (-not ('LastraMeeting' -as [type])) {
+    Add-Type -Path $env:LASTRA_MEETING_SOURCE -ReferencedAssemblies @(
+      [Windows.Automation.AutomationElement].Assembly.Location,
+      [Windows.Automation.ControlType].Assembly.Location
+    )
+  }
+  $roles = [LastraMeeting]::Inspect([long]$env:LASTRA_SURFACE_HWND,[uint32]$env:LASTRA_SURFACE_PID,'teams','read')
+  $matched = ($roles.Split(',') -contains 'leave') -and [LastraWindowShortcutMode]::Matches([long]$env:LASTRA_SURFACE_HWND, 'teams')
+}
+$matched
 `;
 
 function packMode(pack) {
+  if (pack?.id === 'outlook-new') return 'Mail';
+  if (pack?.id === 'youtube') return 'the YouTube player';
+  if (pack?.id === 'phone-link') return 'Phone Link with Apps and Photos';
   if (pack?.id === 'teams') return 'a Teams meeting';
   if (pack?.id === 'zoom') return 'a Zoom meeting';
   if (EDITORS.has(pack?.id)) return pack.editingMode;
@@ -48,7 +63,8 @@ function createWindowShortcutMode({ findPack, worker = new PowerShellWorker({ mt
     // Never queue polling work behind another window's slow accessibility provider.
     state.requested = now();
     pending = worker.run(SCRIPT, {
-      env: { LASTRA_SURFACE_SOURCE: SOURCE, LASTRA_SURFACE_HWND: String(state.target.windowId), LASTRA_SURFACE_PACK: state.pack },
+      env: { LASTRA_SURFACE_SOURCE: SOURCE, LASTRA_MEETING_SOURCE: MEETING, LASTRA_SURFACE_PID: String(state.target.pid ?? 0),
+        LASTRA_SURFACE_HWND: String(state.target.windowId), LASTRA_SURFACE_PACK: state.pack },
       timeout: 2200, maxBuffer: 64,
     }).then((out) => out.trim() === 'True', () => false).then((matched) => {
       if (current === state) {

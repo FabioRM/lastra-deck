@@ -14,7 +14,7 @@
   };
 
   function liveIconNames(key) {
-    const source = key.action?.type === 'spotify-playback' ? 'spotify' : key.action?.type === 'audio' ? key.action.device : null;
+    const source = key.action?.type === 'spotify-playback' ? 'spotify' : key.action?.type === 'audio' && !key.action.fade ? key.action.device : null;
     const icons = liveIcons[source];
     return icons && !key.image && (!key.icon || Object.values(icons).includes(key.icon)) ? icons : {};
   }
@@ -45,7 +45,7 @@
         const svg = icon(name);
         return svg ? [[state, svg]] : [];
       }));
-      const audio = key.action?.type === 'audio' ? key.action.device : null;
+      const audio = key.action?.type === 'audio' && !key.action.fade ? key.action.device : null;
       let scene;
       try { scene = sceneTarget(key.action); } catch { /* An editor draft may not name a scene yet. */ }
       const timer = key.action?.type === 'timer' ? key.action : undefined;
@@ -59,9 +59,13 @@
         label: key.label ?? key.id,
         category: key.category ?? 'app',
         ...(key.color ? { color: key.color } : {}),
+        ...(key.surfaceStyle ? {surfaceStyle:key.surfaceStyle} : {}),
         icon: key.image ? null : icon(key.icon),
+        ...(key.scriptFace ? { scriptFace: { ...key.scriptFace, icon: icon(key.scriptFace.icon) } } : {}),
         image: key.image ? image(key.image) : null,
         hasHold: Boolean(key.hold),
+        ...(key.hold ? { holdKind:key.hold.type } : {}),
+        ...(key.double ? { doubleKind:key.double.type } : {}),
         hasDouble: Boolean(key.double),
         hasRelease: Boolean(key.release),
         ...(repeatsTap(key) ? { repeatOnHold: true } : {}),

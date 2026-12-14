@@ -46,6 +46,18 @@ electron-updater reads only published releases from `FabioRM/lastra-deck`, and t
 
 The workflow uses the built-in `GITHUB_TOKEN` with `contents: write`. If a draft already exists, review its files against the workflow artifact before publishing. The installer, update metadata and public source should all come from the same tag build.
 
+## Signed Windows build and WinGet
+
+From the audited release tree, use `npm run dist:signed` for the signing-required build. It uses electron-builder with forceCodeSigning, leaves publication disabled and runs the local release gate. To recheck an existing signed build, run `npm run release:windows -- --folder out`. The output directory must contain the installer, latest.yml and win-unpacked. The gate requires a matching SHA-512, file name, size and version, valid Windows Authenticode signatures on the application and installer with the same certificate, and a matching publisher in the packaged update configuration for FabioRM/lastra-deck. Use the same certificate for both binaries of a build. A publisher name alone cannot satisfy these checks.
+
+The gate runs the NSIS signature verifier from the installed electron-updater twice against the installer. It must reject a deliberately different publisher and accept the signed one. The gate then checks the installer digest again before writing any signed manifests. These checks are local and do not install the candidate. Start from a trusted local build directory.
+
+On 14 December the local Windows control used the installed, signed Node executable. The verifier accepted OpenJS Foundation and rejected the mismatched name. The regular gate rejected the unsigned Lastra 2.10.0 installer. The separately generated preview passed WinGet validation. Repeat with a signed Lastra build and a real upgrade before submission.
+
+To evaluate an existing public installer without a signing claim, supply `--preview-digest` with its independent GitHub release SHA-256. This mode checks the hashes and emits a separate winget-preview directory. The regular gate never falls back to this mode. Neither command installs software or submits a package.
+
+Run `winget validate --manifest <printed-directory>` on Windows. The [three manifests](https://learn.microsoft.com/en-us/windows/package-manager/package/manifest) target per-user x64 NSIS and the versioned public installer. Before submission, match the digest to the actual published asset and check install and upgrade on a disposable Windows machine. Verify the signed updater rejects an unexpected publisher. The release gate does not replace these tests or predict SmartScreen reputation.
+
 ## Code signing
 
 Builds are unsigned until a certificate is configured. electron-builder signs `Lastra.exe`, the uninstaller, and the installer automatically when these variables are set:

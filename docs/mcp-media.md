@@ -51,6 +51,28 @@ The deck shows the device, current item, and requested state. After approval, La
 
 Use `command: "status"` or `"cancel"` with the returned `request` ID. Repeating the same request key returns the existing receipt. A command already received by Spotify can take effect after cancellation. Action history records the redacted outcome and the requesting client prefix.
 
+## Additional media controls
+
+Grant `production` for the selected media view, then `production-actions` to allow individual requests.
+These scopes are independent of the Spotify play/pause grant. Select a view manually and call
+`production_view` with its `source`. Use a returned target and one advertised action in
+`production_request` with `command` set to `request` and a new `idempotencyKey`. Poll or cancel by
+request ID. The deck checks the view, activity, permission and selected item before and after review.
+
+- `spotify` offers next, previous, seek with an integer `positionMs` inside the current item, queue
+  for one more copy of the current item, and playlist for saved lists only. The client cannot
+  supply a URI or a device. The playback lease blocks simultaneous deck writes. The result is
+  `confirmed` only after a new observation of the device, position, item, queue count or playlist.
+  Delayed or ambiguous changes are `unconfirmed`. Check the player before retrying.
+  [Seek](https://developer.spotify.com/documentation/web-api/reference/seek-to-position-in-currently-playing-track)
+  · [Queue](https://developer.spotify.com/documentation/web-api/reference/add-to-queue)
+  · [Play a context](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback)
+- `twitch` and `youtube-live` use the active account's short-lived broadcast and channel cards.
+  Open the selected destination, request a Twitch marker on the same live stream or open the
+  YouTube player. Only the marker has provider confirmation. Chat, credentials and URLs stay local.
+- `jellyfin` supports open, pause and resume for eligible sessions. `streaming-watchlist` opens
+  saved titles with their configured browser. An accepted handoff does not verify playback.
+
 ## OBS
 
 OBS reads use Lastra's current authenticated connection and cached view. `sources` describes the current program or preview scene, according to the deck's OBS mode. If the user has selected a source there, the response includes the observed mute, volume and filters for that exact source. Reconnects give scenes and sources new aliases.

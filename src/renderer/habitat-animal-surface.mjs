@@ -40,6 +40,7 @@ const PATTERNS = /* glsl */`
       float scale=size<.5 ? 1.55 : size<1.5 ? 1. : .62;
       vec2 q=vec2(p.x+.26*p.z, p.y+.68*abs(p.z));
       float warp=coatNoise(q*9.)-.5;
+      float station=coatAxis.x;
       if(pattern<.5) return 0.;
       if(pattern<3.5) {
         float wave=pattern<1.5 ? p.x*29.+p.y*2.7 : pattern<2.5 ? p.z*34.+p.y*19. : p.x*25.-abs(p.z)*23.;
@@ -61,9 +62,9 @@ const PATTERNS = /* glsl */`
         vec3 c=coatCells(q*vec2(6.,9.)*scale);
         return max(1.-smoothstep(.10,.15,c.x), smoothstep(.17,.21,c.x)*(1.-smoothstep(.26,.31,c.x))*.85);
       }
-      if(pattern<14.5) return smoothstep(.10,.35,p.y-.05)*smoothstep(.15,.45,sin(p.x*13.*scale+warp*2.));  // saddles
-      if(pattern<15.5) return 1.-smoothstep(.025,.05,abs(p.z+warp*.01));                               // dorsal stripe
-      if(pattern<16.5) return 1.-smoothstep(.02,.045,abs(abs(p.z)-.6*abs(p.y-.18)-.07+warp*.01));      // lateral stripe
+      if(pattern<14.5) return smoothstep(.1,.8,coatAxis.y)*smoothstep(.15,.45,sin((.5-station)*19.*scale+warp*2.));  // saddles
+      if(pattern<15.5) return smoothstep(.5,.91,coatAxis.y)*(1.-smoothstep(.14,.35,abs(coatAxis.z+warp*.04)));                               // dorsal stripe
+      if(pattern<16.5) return smoothstep(.55,.9,abs(coatAxis.z))*(1.-smoothstep(.10,.29,abs(coatAxis.y+warp*.03)));      // lateral stripe
       if(pattern<17.5) return smoothstep(.55,.75,sin(p.x*34.*scale+warp));                             // bars
       if(pattern<18.5) {                                                                               // veins
         return 1.-smoothstep(.05,.18,min(abs(sin(atan(p.z,p.x+.05)*9.*scale)),abs(sin(length(p.xz)*30.*scale))));
@@ -93,12 +94,13 @@ export function shadeAnimalSurface(shader, textured = { value: 1 }) {
   shader.uniforms.habitatTextured = textured;
   shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
     attribute vec4 habitatSurface;
-    attribute vec3 habitatPigment;
+    attribute vec4 habitatPigment;
     #ifndef HABITAT_VARIANT
     attribute vec4 habitatJoint;
     #endif
     varying vec3 coatPoint, coatPigment, coatPigmentB;
     varying vec4 coatSurface;
+    varying vec3 coatAxis;
     varying float coatTint;`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
     coatPoint = position;
@@ -106,9 +108,16 @@ export function shadeAnimalSurface(shader, textured = { value: 1 }) {
     // joint's place on the body. The serpent body, wings, fins and the snail's foot keep the body's axis.
     float coatJoint = habitatJoint.x;
     if (coatJoint == 1. || coatJoint == 3. || coatJoint == 5. || coatJoint == 7. || coatJoint == 9.)
-      coatPoint.x = habitatJoint.y - length(position - habitatJoint.yzw);
-    coatPigment = floor(habitatPigment/256.)/255.;
-    coatPigmentB = mod(habitatPigment,256.)/255.;
+      coatPoint.x = habitatJoint.y - (coatJoint == 3. && habitatDetail.x <= -1.
+        ? -1. - habitatDetail.x : length(position - habitatJoint.yzw));
+    float legArc=dot(floor(habitatPigment.xy/65536.),vec2(1.,256.));
+    if(legArc>0.) coatPoint.x=habitatJoint.y-(legArc-1.)/4096.;
+    coatPigment = mod(floor(habitatPigment.xyz/256.),256.)/255.;
+    coatPigmentB = mod(habitatPigment.xyz,256.)/255.;
+    float station = mod(habitatPigment.w,1024.)/1023.;
+    float turn = mod(floor(habitatPigment.w/1024.),1024.)*.00613592315;
+    // Interpolate the unit circle instead of crossing the seam through the belly.
+    coatAxis = vec3(station,cos(turn),sin(turn));
     coatSurface = habitatSurface;
     coatTint = 0.;
     #ifdef HABITAT_VARIANT
@@ -128,6 +137,7 @@ export function shadeAnimalSurface(shader, textured = { value: 1 }) {
     uniform float habitatTextured;
     varying vec3 coatPoint, coatPigment, coatPigmentB;
     varying vec4 coatSurface;
+    varying vec3 coatAxis;
     varying float coatTint;
     ${PATTERNS}`)
     .replace('#include <color_fragment>', `#include <color_fragment>

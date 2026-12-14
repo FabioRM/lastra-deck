@@ -15,7 +15,7 @@
     const weatherTemperature = document.getElementById('pet-weather-temperature');
     const weatherCondition = document.getElementById('pet-weather-condition');
     const weatherValues = [...environment.querySelectorAll('[data-pet-weather]')];
-    const canvas = document.getElementById('pet-canvas');
+    let canvas = document.getElementById('pet-canvas');
     const stationLayer = document.getElementById('pet-stations');
     const stationButtons = new Map([...stationLayer.querySelectorAll('[data-pet-station]')]
       .map((button) => [button.dataset.petStation, button]));
@@ -206,6 +206,11 @@
       const { width, height } = canvas.parentElement.getBoundingClientRect();
       if (width < 1 || height < 1) return;
       const settings = powerSaver ? { ...state.settings, shadows: false, occlusion: false } : state.settings;
+      const nextCanvas = scene.setAntialias?.(!powerSaver && settings.antialias !== false);
+      if (nextCanvas && nextCanvas !== canvas) {
+        canvas = nextCanvas;
+        bindCanvas();
+      }
       const nextWorld = `${settings.habitat}:${settings.species}`;
       scene.resize(width, height, powerSaver);
       if (world !== nextWorld) {
@@ -273,7 +278,7 @@
       if (scene) updateScene();
       else sceneRequest ??= import('./deck-pet-scene.mjs').then(({ createPetScene }) => {
         if (!visible) return;
-        scene = createPetScene(canvas);
+        scene = createPetScene(canvas, !powerSaver && state.settings.antialias !== false);
         updateScene();
       }).catch((error) => {
         console.warn('The deck pet could not start its 3D scene.', error);
@@ -501,24 +506,29 @@
       if (action) void interact(action);
     });
     fallback.addEventListener('click', () => { void interact('pet'); });
-    canvas.addEventListener('click', (event) => {
-      if (!scene || !visible || busy || passive()) return;
-      const hit = scene.pick(event.clientX, event.clientY);
-      if (hit?.point && !sleeping) {
-        scene.walk(hit.point, animate(), needs);
-        requestPaint(true);
-      } else if (hit?.action) void interact(hit.action, hit);
-    });
-    canvas.addEventListener('webglcontextlost', (event) => {
-      event.preventDefault();
-      lostContext = true;
-      stopDrawing();
-      showCanvas(false);
-    });
-    canvas.addEventListener('webglcontextrestored', () => {
-      lostContext = false;
-      updateScene();
-    });
+    bindCanvas();
+    function bindCanvas() {
+      canvas.addEventListener('click', (event) => {
+        if (!scene || !visible || busy || passive()) return;
+        const hit = scene.pick(event.clientX, event.clientY);
+        if (hit?.point && !sleeping) {
+          scene.walk(hit.point, animate(), needs);
+          requestPaint(true);
+        } else if (hit?.action) void interact(hit.action, hit);
+      });
+      canvas.addEventListener('webglcontextlost', (event) => {
+        event.preventDefault();
+        if (event.currentTarget !== canvas) return;
+        lostContext = true;
+        stopDrawing();
+        showCanvas(false);
+      });
+      canvas.addEventListener('webglcontextrestored', (event) => {
+        if (event.currentTarget !== canvas) return;
+        lostContext = false;
+        updateScene();
+      });
+    }
     document.addEventListener('lastra-language', () => {
       render();
       if (visible) renderWeather(true);

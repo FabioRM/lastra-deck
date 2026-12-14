@@ -8,7 +8,52 @@
   const prompt = document.getElementById('macro-choice-title');
   const status = document.getElementById('macro-choice-status');
   const cancel = document.getElementById('macro-choice-cancel');
+  const t = (value) => window.LastraI18n?.t(value) ?? value;
   let active;
+  function button(label, tap) {
+    const key = document.createElement('button');
+    key.type = 'button';
+    key.textContent = label;
+    key.addEventListener('click', tap);
+    return key;
+  }
+
+  // This is a touch keyboard, not an editable field. The deck stays non-activating.
+  function keyboard() {
+    const output = document.createElement('output');
+    const keys = document.createElement('div');
+    keys.className = 'macro-keyboard';
+    let upper = false;
+    function draw() {
+      const letters = "1234567890qwertyuiopasdfghjkl'zxcvbnm,.-àèéìòù_@!?";
+      keys.replaceChildren(...Array.from(upper ? letters.toUpperCase() : letters, (letter) =>
+        button(letter, () => { if (output.value.length < 120) output.value += letter; })));
+    }
+    draw();
+    const tools = document.createElement('div');
+    tools.className = 'macro-key-tools';
+    tools.append(button('⇧', () => { upper = !upper; draw(); }),
+      button(t('Space'), () => { if (output.value.length < 120) output.value += ' '; }),
+      button('⌫', () => { output.value = output.value.slice(0, -1); }),
+      button(t('Confirm'), () => { if (output.value.trim()) void answer(output.value); }));
+    options.replaceChildren(output, keys, tools);
+  }
+
+  function multiple(choices) {
+    const selected = new Set();
+    const buttons = choices.map(({ id, label }) => {
+      const key = button(label, () => {
+        if (selected.has(id)) selected.delete(id);
+        else selected.add(id);
+        key.setAttribute('aria-pressed', String(selected.has(id)));
+      });
+      key.setAttribute('aria-pressed', 'false');
+      return key;
+    });
+    options.replaceChildren(...buttons, button(t('Confirm'), () => {
+      if (selected.size) void answer([...selected]);
+    }));
+  }
   let busy = false;
 
   async function answer(id) {
@@ -35,17 +80,21 @@
     void answer(null);
   });
   api.onMacroChoice((next) => {
+    dialog.classList.toggle('has-keyboard', next?.mode === 'text');
     active = next;
     busy = false;
     cancel.disabled = false;
     if (!next) {
       if (dialog.open) dialog.close();
       options.replaceChildren();
+      status.textContent = prompt.textContent = '';
       return;
     }
     status.textContent = '';
     prompt.textContent = next.prompt;
-    options.replaceChildren(...next.choices.map(({ id, label }) => {
+    if (next.mode === 'text') keyboard();
+    else if (next.mode === 'multiple') multiple(next.choices);
+    else options.replaceChildren(...next.choices.map(({ id, label }) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = label;

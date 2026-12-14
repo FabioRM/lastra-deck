@@ -49,13 +49,14 @@ test('the tooltip names the deck display state', () => {
 test('the Windows tray opens Lastra, reloads the deck, and exposes startup, Info and Quit', () => {
   const { menu, tray, calls } = fixture({ platform: 'win32' });
   menu.refresh();
-  assert.deepEqual(tray.menu.map(({ label }) => label), ['Lastra', 'Reload deck', 'Start with Windows', 'About', 'Quit']);
+  assert.deepEqual(tray.menu.map(({ label }) => label), ['Lastra', 'Reload deck', 'Desktop pin…', 'Start with Windows', 'About', 'Quit']);
   find(tray.menu, 'Lastra').click();
   find(tray.menu, 'Reload deck').click();
+  find(tray.menu, 'Desktop pin…').click();
   find(tray.menu, 'Start with Windows').click({ checked: true });
   find(tray.menu, 'About').click();
   find(tray.menu, 'Quit').click();
-  assert.deepEqual(calls, [['openEditor'], ['reloadDeck'], ['startup', true], ['showInfo', 'XENEON EDGE not found'], ['quit']]);
+  assert.deepEqual(calls, [['openEditor'], ['reloadDeck'], ['desktopPin'], ['startup', true], ['showInfo', 'XENEON EDGE not found'], ['quit']]);
 });
 
 test('tray and advanced settings follow the chosen interface language', () => {
@@ -132,7 +133,7 @@ test('the tray lists saved habitats, marks the one shown and recalls one with a 
   state.habitats = { saved: [{ id: 'habitat-1', name: 'Reef & kelp', environment: 'aquarium' }, { id: 'habitat-2', name: 'Deserto', environment: 'terrarium' }], current: 'habitat-2' };
   menu.refresh();
   const habitats = find(tray.menu, 'Habitats');
-  assert.deepEqual(tray.menu.map(({ label }) => label), ['Lastra', 'Reload deck', 'Habitats', 'Start with Windows', 'About', 'Quit']);
+  assert.deepEqual(tray.menu.map(({ label }) => label), ['Lastra', 'Reload deck', 'Desktop pin…', 'Habitats', 'Start with Windows', 'About', 'Quit']);
   assert.deepEqual(habitats.submenu.map(({ label, checked }) => [label, checked]),
     [['Reef && kelp', false], ['Deserto', true], [undefined, undefined], ['Manage saved habitats…', undefined]]);
   habitats.submenu[0].click();

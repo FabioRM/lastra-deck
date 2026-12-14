@@ -14,7 +14,13 @@
     };
   }
 
-  if (typeof module === 'object') module.exports = { peakReading };
+  function needsMeterSample(audio, inputId, visible) {
+    return visible.some(({device}) => device === 'output'
+      ? audio?.output && audio.output.muted !== true
+      : audio?.inputs?.some(input => (inputId === null || input.id === inputId) && input.muted === false));
+  }
+
+  if (typeof module === 'object') module.exports = { peakReading, needsMeterSample };
   else mount();
 
   function mount() {
@@ -61,7 +67,7 @@
     }
 
     function canPoll() {
-      return (audio?.output || audio?.microphone || audio?.inputs?.length) && visibleMeters().length > 0;
+      return !!audio && needsMeterSample(audio, selectedInputId, visibleMeters());
     }
 
     async function poll() {
@@ -110,7 +116,9 @@
     document.addEventListener('lastra-microphone-meter-choice', ({ detail }) => {
       if (selectedInputId === detail) return;
       selectedInputId = detail;
-      for (const entry of meters) if (entry.device === 'microphone') render(entry, null);
+      const muted = microphoneMuted(audio?.inputs ?? [], selectedInputId);
+      for (const entry of meters) if (entry.device === 'microphone') render(entry, null, muted);
+      updatePolling();
     });
     for (const meter of meters) render(meter, null);
     const observer = new MutationObserver(updatePolling);
@@ -121,6 +129,7 @@
     observer.observe(document.getElementById('windows-session-cover'), { attributeFilter: ['open'] });
     document.addEventListener('visibilitychange', updatePolling);
     document.addEventListener('lastra:panel-pause', updatePolling);
+    window.addEventListener('beforeunload', () => { closed = true; clearTimeout(timer); }, { once: true });
     window.addEventListener('pagehide', () => {
       closed = true;
       clearTimeout(timer);

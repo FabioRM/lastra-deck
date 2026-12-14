@@ -95,11 +95,12 @@ test('suspension cancels pending work and resume allows display enumeration to s
 test('the startup setting writes the named Windows login item only after an explicit action', () => {
   let openAtLogin = false;
   let launchItems = [{ name: 'some-other-app', scope: 'user', enabled: true }];
-  const settings = { path: 'C:\\Program Files\\Electron\\electron.exe', args: ['"D:\\My App\\lastra"'] };
+  const settings = { path: 'C:\\Program Files\\Electron\\electron.exe', args: ['"D:\\My App\\lastra"', '--lastra-sign-in'] };
   const writes = [];
   const startup = createWindowsStartup({
     isPackaged: false,
     getLoginItemSettings(options) {
+      if (options.args.length === 1) return {openAtLogin:false,launchItems:[]};
       assert.deepEqual(options, settings);
       return { openAtLogin, launchItems };
     },
@@ -125,7 +126,7 @@ test('packaged startup uses its executable and verifies Windows applied the chan
   const startup = createWindowsStartup({
     isPackaged: true,
     getLoginItemSettings: () => ({ openAtLogin: false, launchItems: [] }),
-    setLoginItemSettings({ args }) { assert.deepEqual(args, []); },
+    setLoginItemSettings({ args }) { assert.deepEqual(args, ['--lastra-sign-in']); },
   }, { appId: 'lastra.deck', executable: 'C:\\Lastra.exe', root: 'unused' });
   assert.throws(() => startup.setEnabled(true), /did not apply/);
 });

@@ -36,6 +36,70 @@
 .look-glyph svg { width: 56%; height: 56%; stroke-width: var(--icon-stroke); }
 
 /* A key with its own color. The color leans toward the text color, so it stays readable on light and dark themes. */
+/* Custom styles share one rendering path with the inspector sample. */
+.key-style-backdrop { display: none; }
+@media not (forced-colors: active) {
+  :root:not([data-plain-look='true']) [data-key-style-position] {
+    position: relative;
+    isolation: isolate;
+    background: var(--style-fill) !important;
+    color: var(--style-ink);
+  }
+  :root:not([data-plain-look='true']) [data-key-style-position] > .key-style-backdrop {
+    display: block;
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+    opacity: .7;
+  }
+  :root:not([data-plain-look='true']) [data-key-style-position] > :is(.label,.slot-label,.key-style-label,.glyph,.slot-icon):not(.script-alternate) {
+    color: var(--style-ink) !important;
+  }
+  :root:not([data-plain-look='true']) [data-key-plate] > :is(.label,.slot-label,.key-style-label,.glyph):not(.script-alternate) {
+    background: #000;
+    padding-inline: 4px;
+    border-radius: 6px;
+  }
+  :root:not([data-plain-look='true']) .key[data-key-style-position] > .label {
+    font-size: calc(clamp(15px, calc(var(--key) * .123), 23px) * var(--text-scale) * var(--style-size));
+  }
+  .key-style-sample[data-key-style-position] .key-style-label { font-size: calc(1em * var(--style-size)); }
+  :root:not([data-key-labels='hidden']) .key[data-key-style-position='top'] {
+    grid-template-rows: clamp(24px, calc(var(--key) * .28), 52px) minmax(0, 1fr);
+  }
+  [data-key-style-position='top'] > :is(.label,.slot-label,.key-style-label) { order: -1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .key[data-attention][data-key-attention='blink'] { animation: key-attention-blink 1.2s steps(2) 3; }
+  .key[data-attention][data-key-attention='pulse'] { animation: key-attention-pulse 1.4s ease-in-out 3; }
+}
+@keyframes key-attention-blink {
+  0%, 49% { outline: 4px solid var(--warn); outline-offset: -5px; }
+  50%, 100% { outline: 4px solid transparent; outline-offset: -5px; }
+}
+@keyframes key-attention-pulse {
+  50% { box-shadow: inset 0 0 0 5px var(--warn); }
+}
+
+.key:not([data-script-active]) > .script-alternate,
+.key[data-script-active] > :is(.glyph, .label):not(.script-alternate),
+.key:not([data-script-stale]) > .script-stale { display: none !important; }
+.key[data-script-active][data-script-face] > .script-alternate { color: var(--script-color); }
+.key > .script-stale {
+  position: absolute;
+  inset: auto auto 4px 5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #312716;
+  color: #ffe291;
+  font-size: 10px;
+  pointer-events: none;
+}
 .key[data-key-color]:not([aria-pressed='true']), .look-key[data-key-color] { --cat: color-mix(in srgb, var(--key-color) 74%, var(--text)); }
 .slot[data-key-color] { --category: color-mix(in srgb, var(--key-color) 74%, var(--text)); }
 

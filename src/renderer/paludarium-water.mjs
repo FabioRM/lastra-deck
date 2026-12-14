@@ -12,13 +12,13 @@ export function poolMirror(resources, uniforms, water, front, quality) {
   uniforms.poolMirrorMap = {value: target.texture};
   uniforms.poolMirrorProjection = {value: projection};
   let lastCapture = -Infinity;
-  return (renderer, scene, view, forceCapture) => {
+  return (renderer, scene, view, forceCapture, powerSaver = false) => {
     const level = uniforms.habitatWaterLevel.value;
     if (view.position.y <= level) return;
     const now = performance.now();
-    const w = Math.min(width, renderer.domElement.width);
+    const w = Math.min(width, renderer.domElement.width, powerSaver ? 384 : Infinity);
     const h = Math.max(1, Math.min(renderer.domElement.height, Math.round(w / view.aspect)));
-    if (!forceCapture && now-lastCapture < 60 && target.width === w && target.height === h) return;
+    if (!forceCapture && now-lastCapture < (powerSaver ? 180 : 60) && target.width === w && target.height === h) return;
     target.setSize(w,h);
     lastCapture = now;
     view.updateMatrixWorld();

@@ -1,0 +1,100 @@
+{
+  "habitat": "terrarium",
+  "focus": "fennec",
+  "seed": 101101,
+  "quality": "balanced",
+  "zoom": 2,
+  "rate": "30",
+  "camera": "fixed",
+  "textures": false,
+  "scenery": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "touch": false,
+  "night": false,
+  "clearFloor": true,
+  "frames": [
+    {
+      "frame": 2,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.574580839061385,
+      "z": 0.6855433919495434
+    },
+    {
+      "frame": 4,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.566981210028508,
+      "z": 0.6880022267595886
+    },
+    {
+      "frame": 6,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.55491137979663,
+      "z": 0.6914477941170049
+    },
+    {
+      "frame": 8,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.538326327383991,
+      "z": 0.6956801258849485
+    },
+    {
+      "frame": 10,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.517202655083087,
+      "z": 0.7005649972804977
+    },
+    {
+      "frame": 12,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.491527615512261,
+      "z": 0.7060082318494119
+    },
+    {
+      "frame": 14,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.462603418772171,
+      "z": 0.7116999539666329
+    },
+    {
+      "frame": 16,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.433613525730295,
+      "z": 0.7170472872830791
+    },
+    {
+      "frame": 18,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.404572906060448,
+      "z": 0.7221121277730984
+    },
+    {
+      "frame": 20,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.375493785288497,
+      "z": 0.7269511790914583
+    },
+    {
+      "frame": 22,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.346384448675119,
+      "z": 0.7316051049875506
+    },
+    {
+      "frame": 24,
+      "state": "walk",
+      "gesture": null,
+      "x": 5.317251618393288,
+      "z": 0.7361096970740584
+    }
+  ]
+}

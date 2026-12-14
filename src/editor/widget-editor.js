@@ -15,7 +15,100 @@
     return wrapper;
   }
 
+  function visibilityEditor(widget, sample) {
+    const { visibilityRules, normalizeVisibility } = window.LastraWidgetLayout;
+    const root = element('div', 'widget-condition');
+    const select = element('select');
+    for (const [id,label] of Object.entries({ always: 'Always', ...visibilityRules })) {
+      const option = element('option', '', t(label));
+      option.value = id;
+      select.append(option);
+    }
+    const initial = widget.visibility;
+    select.value = initial?.when ?? 'always';
+    const name = element('input');
+    name.maxLength = 96;
+    name.value = initial?.when === 'app' ? initial.value : '';
+    const width = element('input');
+    width.type = 'number';
+    width.min = '1';
+    width.max = '16384';
+    width.value = initial?.when === 'width' ? String(initial.value) : '1280';
+    const appField = field('App name shown on the deck', name);
+    const widthField = field('Width in pixels', width);
+    const collapse = element('input');
+    collapse.type = 'checkbox';
+    collapse.checked = initial?.collapse ?? false;
+    const collapseField = field('Move matching tiles into the empty slot', collapse);
+    const simulate = element('input');
+    simulate.type = 'checkbox';
+    const previewField = field('Preview when condition is false', simulate);
+    const note = element('p', 'muted');
+    function preview() {
+      const always = select.value === 'always';
+      name.required = select.value === 'app';
+      width.required = select.value === 'width';
+      name.disabled = !name.required;
+      width.disabled = !width.required;
+      appField.hidden = !name.required;
+      widthField.hidden = !width.required;
+      previewField.hidden = collapseField.hidden = always;
+      const hidden = !always && simulate.checked;
+      sample.hidden = hidden;
+      note.hidden = !hidden;
+      note.textContent = t(collapse.checked ? 'Hidden. Another tile of the same size can move here.' : 'Hidden. The slot stays reserved.');
+    }
+    select.addEventListener('change', preview);
+    simulate.addEventListener('change', preview);
+    collapse.addEventListener('change', preview);
+    const expand = element('input');
+    expand.type = 'checkbox';
+    expand.checked = widget.expandable === true;
+    const banner = element('select');
+    for (const [id,label] of Object.entries({ off: 'Off', muted: 'All microphones muted', live: 'OBS streaming', recording: 'OBS recording' })) {
+      const option = element('option', '', t(label));
+      option.value = id;
+      banner.append(option);
+    }
+    banner.value = widget.banner ?? 'off';
+    root.append(field('Show widget', select), appField, widthField, collapseField, previewField, note,
+      field('Show expand button', expand), field('Status banner while visible', banner));
+    preview();
+    function read() {
+      const when = select.value;
+      if (when === 'always') return undefined;
+      const value = when === 'app' ? name.value : when === 'width' ? width.valueAsNumber : undefined;
+      return normalizeVisibility({ when, value, collapse: collapse.checked });
+    }
+    return { root, read, expand, banner };
+  }
+
   function sampleCard(type, settings, compact, sensor) {
+    if (type==='youtube') {
+      const root=element('article','lastra-widget widget-editor-preview');
+      root.classList.toggle('widget-editor-bar',compact);
+      root.append(element('strong','','YouTube · youtube-'+settings.slot),element('span','widget-source',t(catalog[type].requirement)));
+      return root;
+    }
+    if (['voice','touch-layer','quick-wheel','multi-pad','held-key','trackpad'].includes(type)) {
+      const root = element('article','lastra-widget widget-editor-preview');
+      root.classList.toggle('widget-editor-bar',compact);
+      root.append(element('strong','',t(catalog[type].name)),element('span','widget-source',t(catalog[type].description)));
+      return root;
+    }
+    if (['media-frame','camera-snapshot'].includes(type)) {
+      const root = element('article','lastra-widget widget-editor-preview');
+      root.classList.toggle('widget-editor-bar',compact);
+      root.append(element('strong','',t(catalog[type].name)),element('span','widget-source',
+        t('Source slot') + ' ' + settings.slot + ' · ' + t(catalog[type].fields.fit.choices[settings.fit])));
+      return root;
+    }
+    if (catalog[type].information) {
+      const root = window.LastraInfoWidgets.preview(type, settings);
+      root.classList.add('widget-editor-preview');
+      root.classList.toggle('widget-editor-bar', compact);
+      return root;
+    }
     if (type === 'decision') {
       const root = decisionCard(settings.options, { sample: true });
       root.classList.add('widget-editor-preview');
@@ -222,6 +315,7 @@
         ?? { column: 0, row: 0, ...size };
       const initial = widget.layout ?? free();
       const sample = element('div', 'widget-editor-sample');
+      const visibility = visibilityEditor(widget, sample);
       const form = element('form', 'widget-editor-form');
       const status = element('p', 'widget-editor-status');
       status.setAttribute('role', 'status');
@@ -391,12 +485,28 @@
           return;
         }
         const next = { id: id ?? crypto.randomUUID(), type, settings: chosenSettings, layout, ...(tab ? { tabLabel: tab } : {}) };
+        try {
+          const rule = visibility.read();
+          if (rule) next.visibility = rule;
+          if (widget.isolation) next.isolation = widget.isolation;
+          if (visibility.expand.checked) next.expandable = true;
+          if (visibility.banner.value !== 'off') next.banner = visibility.banner.value;
+        } catch (error) {
+          status.textContent = error.message;
+          return;
+        }
         update(placeWidget(context.widgets, next, target));
         choose(context.widgets.find(({ id }) => id === next.id));
         instances.querySelector('[aria-pressed="true"]')?.focus();
       });
       if (!compose) updateSample();
-      form.append(...(compose ? [compose.root] : fields), stackControls, placement, status, footer);
+      if (['feed-list', 'json-value','media-frame','camera-snapshot'].includes(type)) {
+        fields.push(button(t('Edit widget sources'), async () => {
+          try { await window.lastraEditor.editWidgetSources(); }
+          catch { status.textContent = t('Could not open widget sources.'); }
+        }, { className: 'quiet' }));
+      }
+      form.append(...(compose ? [compose.root] : fields), visibility.root, stackControls, placement, status, footer);
       const heading = element('h3', '', t(metadata.name));
       heading.tabIndex = -1;
       options.replaceChildren(heading, element('p', 'muted', t(metadata.description)),

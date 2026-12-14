@@ -26,8 +26,9 @@ function serviceBadge(source, now) {
 }
 
 class NavigationBadges {
-  constructor({ alertCount, serviceChecks, timerCount, onChange, now = Date.now }) {
+  constructor({ alertCount, notificationCount = () => undefined, serviceChecks, timerCount, onChange, now = Date.now }) {
     this.alertCount = alertCount;
+    this.notificationCount = notificationCount;
     this.serviceChecks = serviceChecks;
     this.timerCount = timerCount;
     this.onChange = onChange;
@@ -38,7 +39,8 @@ class NavigationBadges {
     const { badge: services, expiresAt } = serviceBadge(this.serviceChecks(), this.now());
     const count = (value) => Number.isSafeInteger(value) && value >= 0 ? reading('ready', value) : reading('unavailable');
     const badges = { alerts: count(this.alertCount()), services, timers: count(this.timerCount()) };
-    return { badges, expiresAt };
+    const notifications = this.notificationCount();
+    return { badges: notifications === undefined ? badges : { ...badges, notifications: count(notifications) }, expiresAt };
   }
 
   snapshot() { return this.collect().badges; }

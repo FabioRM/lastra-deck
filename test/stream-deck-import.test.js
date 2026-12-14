@@ -92,6 +92,19 @@ test('legacy Windows import maps editable chords and labels, and keeps folders a
   assert.doesNotMatch(JSON.stringify(data), /Program\.exe|proprietary\.png|Fixture setting|ProfileUUID|nested\.sdProfile/i);
 });
 
+test('MCP preview requires Windows confirmation and page selection, reports overflow and omits plugin actions', async () => {
+  const {exchangeProfile} = require('../src/main/mcp-exchange');
+  const args = {source:'streamDeck',base64:archive([[root,legacy]]).toString('base64'),grid:{cols:5,rows:3},export:true};
+  const preview = await exchangeProfile(args);
+  assert.equal(preview.status,'review-required');
+  assert.ok(preview.report.pages[0].overflow.length);
+  const selection = [{id:preview.report.pages[0].id,match:'example.exe'}];
+  assert.ok(!(await exchangeProfile({...args,selection})).bundle);
+  const converted = await exchangeProfile({...args,selection,windowsSource:true});
+  assert.ok(converted.report.dependencies.includes('com.example.integration.message'));
+  assert.ok(converted.bundle.item.pages[0].keys.filter(Boolean).every(key=>key.action.targetApps[0]==='example.exe'));
+});
+
 test('modern export follows GUID page order, omits other controller kinds and marks duplicate slots', async () => {
   const id = '00112233-4455-6677-8899-aabbccddeeff';
   const base32 = '008I4CQ4ALJ7F24PLATSPNFEVSZ';

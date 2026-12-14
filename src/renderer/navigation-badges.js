@@ -3,6 +3,7 @@
 {
   const labels = {
     alerts: ['unacknowledged alert', 'unacknowledged alerts', 'Alert count unavailable'],
+    notifications: ['recent notification', 'recent notifications', 'Notification count unavailable'],
     services: ['confirmed failed check', 'confirmed failed checks', 'Service check count unavailable'],
     timers: ['active production timer', 'active production timers', 'Production timer count unavailable'],
   };
@@ -37,6 +38,7 @@
 
     function update(readings) {
       current = readings;
+      window.LastraWidgets?.setConditions?.({ badges: readings });
       document.querySelectorAll('[data-navigation-badge]').forEach(paint);
     }
 

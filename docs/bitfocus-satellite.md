@@ -1,0 +1,15 @@
+# Bitfocus Companion on Lastra
+
+Open **Apps → Bitfocus Companion** on the panel. Enable the Satellite server in Companion, enter its local IPv4 address and TCP port, then choose **Connect**. The initial address is 127.0.0.1 and the initial port is 16622. Only loopback and private IPv4 addresses with ports from 1024 through 65535 are accepted. Use a trusted network. This protocol carries button labels and events in clear text.
+
+The pilot registers one eight-key surface. A wide display shows four columns and a narrow display wraps the same locations into two columns. The printed number identifies the original surface position or the Companion page and coordinate. Tap the centre for a paired press and release. Use the minus and plus buttons for encoder turns. Labels and colours come from the host. No bitmap, animation, long press or hardware encoder is required. Empty controls stay unavailable until their first state arrives.
+
+[Satellite API](https://companion.free/for-developers/Satellite-API/) simple mode is supported from 1.6. For 1.10 and later the adapter waits for the host capabilities. It requests text and hex colours, leaves bitmap streaming off and sends single rotary steps. It can accept a larger signed step only when the host advertises that feature. Disconnection clears the panel. Recovery negotiates a fresh session with backoff and rejects commands from an old revision. Closing the page, locking the deck or switching activity stops the connection. There is no background discovery or automatic connection on startup.
+
+## ATEM control evaluation
+
+Use a test configuration in Companion with the [Blackmagic ATEM module](https://github.com/bitfocus/companion-module-bmd-atem). Assign the first button to select Camera 1 on **Preview**. Configure its feedback to make the background red only when Camera 1 is on **Program**. Configure Preview feedback separately if desired. A press never paints the program tally itself. When another operator changes Program, Companion supplies the new colour. The module owns the mapping, switcher connection and source identity. Lastra sees only the configured key and feedback.
+
+The loopback test uses a simulated Companion host and independent program updates. It checks an initially dark key, the two press events and a later red state. Device-specific latency, real switcher feedback and recovery from the ATEM itself going offline still need a rehearsal. A silent switcher failure may leave a connected Companion host reporting an outdated colour. Configure disconnected feedback in Companion and verify the actual output there.
+
+This arrangement makes sense for an existing Companion installation running several devices. For OBS alone the built-in integration has direct state and confirmations without another process. A Streamer.bot bridge would add another event route and configuration for overlapping OBS and Twitch operations. The pilot leaves PTZ, lighting, playback and radio cues to the host until a specific workflow needs them.

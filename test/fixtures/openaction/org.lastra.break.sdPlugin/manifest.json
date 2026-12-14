@@ -1,0 +1,41 @@
+{
+  "Name": "Break card",
+  "Author": "Lastra contributors",
+  "Version": "1.0.0",
+  "Icon": "pause",
+  "Category": "Lastra",
+  "CodePath": "plugin.html",
+  "OS": [
+    {
+      "Platform": "windows"
+    },
+    {
+      "Platform": "mac"
+    },
+    {
+      "Platform": "linux"
+    }
+  ],
+  "Actions": [
+    {
+      "Name": "Break card",
+      "UUID": "org.lastra.break.card",
+      "Icon": "pause",
+      "DisableAutomaticStates": true,
+      "PropertyInspectorPath": "inspector.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "pause",
+          "Title": "Focus"
+        },
+        {
+          "Image": "pause",
+          "Title": "Break"
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 
-const { MAX_WIDGETS, BAR_GRID, VIEW_GRID, catalog, fits, cells, findPosition, canPlace, sameWidgetLayout } = require('../shared/widget-layout');
+const { MAX_WIDGETS, BAR_GRID, VIEW_GRID, catalog, fits, cells, findPosition, canPlace, sameWidgetLayout, normalizeVisibility } = require('../shared/widget-layout');
 const { DEFAULT_COMPOSITION, normalizeComposition } = require('../shared/widget-composition');
 const { isSensorId } = require('../shared/sensor-binding');
 const { normalizeChoices } = require('../shared/decisions');
@@ -64,6 +64,21 @@ function normalizeWidgetInstances(raw, { grid, occupied = [], label = 'Widgets' 
     }
     ids.add(entry.id);
     const widget = { id: entry.id, type: entry.type, settings: normalizeSettings(entry.settings, entry.type, where) };
+    if (entry.isolation !== undefined) {
+      const {capabilities} = require('../shared/widget-packages');
+      if (!object(entry.isolation) || entry.isolation.version !== 1 || !Object.hasOwn(capabilities,entry.type) ||
+          entry.isolation.scope !== capabilities[entry.type]) throw Error(where + ': incompatible package permission');
+      widget.isolation = {version:1,scope:capabilities[entry.type]};
+    }
+    if (entry.expandable !== undefined) {
+      if (typeof entry.expandable !== 'boolean') throw Error(where + ': invalid expand setting');
+      if (entry.expandable) widget.expandable = true;
+    }
+    if (entry.banner !== undefined) {
+      if (!['muted','live','recording'].includes(entry.banner)) throw Error(where + ': unknown status banner');
+      widget.banner = entry.banner;
+    }
+    if (entry.visibility !== undefined) widget.visibility = normalizeVisibility(entry.visibility);
     if (entry.stackId !== undefined) {
       if (typeof entry.stackId !== 'string' || !VALID_ID.test(entry.stackId) || !entry.layout) {
         throw new Error(`${where}: a stack needs a valid ID and a placement`);

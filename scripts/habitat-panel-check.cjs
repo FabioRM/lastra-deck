@@ -511,7 +511,7 @@ app.whenReady().then(async()=>{
       const metrics=app.getAppMetrics();
       memory.push(metrics.reduce((s,p)=>s+p.memory.workingSetSize/1024,0));
       if(stage==='load') cpuSamples.push({at:performance.now(),
-        processes:new Map(metrics.map(p=>[p.pid,p.cpu.cumulativeCPUUsage]))});
+        processes:new Map(metrics.map(p=>[p.pid,{type:p.type,seconds:p.cpu.cumulativeCPUUsage}]))});
     },2000);
     let result;
     const sampleArgs = [JSON.stringify(row.quality)];
@@ -523,11 +523,7 @@ app.whenReady().then(async()=>{
       // Discard the first poll during warm-up. Count CPU seconds for the entire test app,
       // including its GPU process, only if the set of processes remains comparable.
       const first=cpuSamples[1], last=cpuSamples.at(-1);
-      result.cpuMsPerSecond=null;
-      if(first && last.at>first.at && first.processes.size===last.processes.size) {
-        const delta=[...last.processes].reduce((sum,[pid,seconds])=>sum+(seconds-first.processes.get(pid)),0);
-        if(Number.isFinite(delta) && delta>=0) result.cpuMsPerSecond=Math.round(1e6*delta/(last.at-first.at));
-      }
+      Object.assign(result, require('./habitat-load.cjs').cpuUsage(first,last));
     }
     if(errors.length || !result.frames) throw new Error(errors.join('\n') || 'No frames');
     if(!win.isVisible() || screen.getDisplayMatching(win.getBounds()).id!==panel.id) {

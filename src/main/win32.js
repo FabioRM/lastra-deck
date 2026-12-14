@@ -14,6 +14,7 @@ const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 // Prototypes use the named types declared in loadTypes().
 const PROTOTYPES = {
   user32: [
+    'int32_t __stdcall PostMessageW(void *, uint32_t, uintptr_t, intptr_t)',
     'void * __stdcall GetForegroundWindow()',
     'void * __stdcall SetWinEventHook(uint32_t, uint32_t, void *, LASTRA_WINEVENTPROC *, uint32_t, uint32_t, uint32_t)',
     'int32_t __stdcall UnhookWinEvent(void *)',
@@ -34,6 +35,9 @@ const PROTOTYPES = {
     'uintptr_t __stdcall GetKeyboardLayout(uint32_t)',
     'int32_t __stdcall GetGUIThreadInfo(uint32_t, void *)',
     'int32_t __stdcall GetPhysicalCursorPos(void *)',
+    'int32_t __stdcall SetPhysicalCursorPos(int32_t, int32_t)',
+    'int32_t __stdcall RegisterRawInputDevices(void *, uint32_t, uint32_t)',
+    'uint32_t __stdcall GetRegisteredRawInputDevices(void *, void *, uint32_t)',
     'void * __stdcall MonitorFromWindow(void *, uint32_t)',
     'int32_t __stdcall GetMonitorInfoW(void *, _Inout_ LASTRA_MONITORINFOEXW *)',
     'int32_t __stdcall EnumDisplayDevicesW(str16, uint32_t, _Inout_ LASTRA_DISPLAY_DEVICEW *, uint32_t)',
@@ -41,6 +45,7 @@ const PROTOTYPES = {
     'int32_t __stdcall GetPointerDeviceRects(void *, _Out_ LASTRA_RECT *, _Out_ LASTRA_RECT *)',
   ],
   kernel32: [
+    'int32_t __stdcall IsProcessCritical(void *, _Out_ int32_t *)',
     'void * __stdcall OpenProcess(uint32_t, int32_t, uint32_t)',
     'int32_t __stdcall CloseHandle(void *)',
     'int32_t __stdcall QueryFullProcessImageNameW(void *, uint32_t, void *, _Inout_ uint32_t *)',

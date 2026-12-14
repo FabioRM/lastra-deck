@@ -21,6 +21,9 @@ const device = 'private-fixture-device';
 const scopes = ['user-read-playback-state', 'user-modify-playback-state'];
 const idempotencyKey = 'spotify-fixture';
 
+const { Production, actionSpec } = require('../src/main/mcp-production');
+const { ActionHistory } = require('../src/main/action-history');
+
 function fixture(t, granted = scopes) {
   let account;
   t.after(() => account?.close());
@@ -43,7 +46,7 @@ function fixture(t, granted = scopes) {
       assert.equal(options.redirect, 'error');
       assert.equal(options.headers.Authorization, `Bearer ${access}`);
       const currentDevice = { id: state.device, name: 'Fixture speaker', is_active: state.active, is_restricted: state.restricted };
-      if (options.method === 'PUT') {
+      if (options.method === 'PUT' || options.method === 'POST') {
         state.puts.push({ path: url.pathname, query: Object.fromEntries(url.searchParams), body: options.body });
         if (state.afterPut) return state.afterPut(url, options);
         if (state.rejectWrite) return new Response(null, { status: state.rejectWrite });
@@ -52,11 +55,11 @@ function fixture(t, granted = scopes) {
         return new Response(null, { status: 204 });
       }
       if (url.pathname.endsWith('/devices')) return Response.json({ devices: [currentDevice] });
-      if (url.pathname.endsWith('/queue')) return Response.json({ queue: [] });
+      if (url.pathname.endsWith('/queue')) return Response.json({ queue: state.queue ?? [] });
       assert.equal(url.pathname, '/v1/me/player');
       state.reads++;
       if (state.badRead) return new Response(null, { status: state.badRead });
-      return Response.json({ item: { name: 'Fixture title https://hidden.test/source', uri: state.track, is_local: state.local === true },
+      return Response.json({ item: { name: 'Fixture title https://hidden.test/source', uri: state.track, duration_ms: state.duration, is_local: state.local === true }, progress_ms: state.position,
         context: state.context === null ? null : { uri: state.context }, actions: { disallows: state.disallows },
         device: currentDevice, is_playing: state.playing, timestamp: state.stamp });
     },
@@ -86,6 +89,89 @@ function fixture(t, granted = scopes) {
   };
   return { account, actions, state, reviews, audits, consent, invoke, observe, request, settle };
 }
+
+function production(source, provider, approve = async () => true) {
+  const agent = new Production({ providers: { [source]: provider }, history: new ActionHistory(),
+    visible: () => true, canReview: () => true, approve });
+  const read = () => agent.read({ source }, client, () => true);
+  const change = args => agent.change(actionSpec.parameters(args), client, () => true);
+  async function run(target, action, extra = {}) {
+    const params = { command: 'request', source, target, action, idempotencyKey, ...extra };
+    const { request } = change(params);
+    for (let i = 0; i < 100; i++) {
+      const result = change({ command: 'status', request });
+      if (!['checking', 'awaiting_confirmation', 'applying'].includes(result.status)) {
+        assert.equal(change(params).request, request);
+        return result.status;
+      }
+      await wait(5);
+    }
+    assert.fail('Media request did not settle');
+  }
+  return { read, run };
+}
+
+test('Spotify transport sends one device-bound command and checks independent provider state', async t => {
+  for (const action of ['seek', 'queue', 'next', 'previous', 'playlist']) {
+    const { account, state } = fixture(t);
+    const uri = 'spotify:playlist:' + 'X'.repeat(22);
+    const view = production('spotify', { account, playlistSnapshot: () => ({ status: 'ready' }),
+      playlists: [{ id: 'one', name: 'Mix', url: 'https://open.spotify.com/playlist/' + 'X'.repeat(22) }] });
+    state.duration = 90000;
+    state.position = 2000;
+    state.afterPut = () => {
+      if (action === 'playlist') state.context = uri;
+      else if (action === 'queue') state.queue = [{ uri: track }];
+      else if (action === 'seek') state.position = 45000;
+      else state.track = 'spotify:track:' + 'A'.repeat(22);
+      state.stamp++;
+      return new Response(null, { status: 204 });
+    };
+    const result = await view.read();
+    assert.doesNotMatch(JSON.stringify(result), /private-fixture|spotify:|hidden.test|open.spotify/);
+    const { target } = result.items.find(row => row.actions.includes(action));
+    assert.equal(await view.run(target, action, action === 'seek' ? { positionMs: 45000 } : {}), 'confirmed', action);
+    assert.equal(state.puts.length, 1);
+    const write = state.puts[0];
+    assert.equal(write.path, '/v1/me/player/' + (action === 'playlist' ? 'play' : action));
+    assert.equal(write.query.device_id, device);
+    if (action === 'seek') assert.equal(write.query.position_ms, '45000');
+    if (action === 'queue') assert.equal(write.query.uri, track);
+    if (action === 'playlist') assert.deepEqual(JSON.parse(write.body), { context_uri: uri });
+  }
+});
+
+test('Spotify transport refuses stale devices, unsupported seeks and arbitrary URIs', async t => {
+  const { account, state } = fixture(t);
+  state.disallows.seeking = true;
+  const view = production('spotify', { account, playlistSnapshot: () => ({ status: 'invalid' }) },
+    async () => { state.device = 'different'; return true; });
+  const [row] = (await view.read()).items;
+  assert.ok(!row.actions.includes('seek'));
+  await assert.rejects(view.run(row.target, 'queue', { uri: track }));
+  await assert.rejects(view.run(row.target, 'seek', { positionMs: -1 }));
+  assert.equal(await view.run(row.target, 'next'), 'unconfirmed');
+  assert.equal(state.puts.length, 0);
+});
+
+test('live media requests expose no chat and only issue approved, registered provider operations', async () => {
+  for (const [source, action] of [['twitch', 'marker'], ['youtube-live', 'player'], ['jellyfin', 'pause']]) {
+    const writes = [];
+    const view = production(source, {
+      snapshot: async () => ({ status: 'ready', selected: 'private-account', live: true,
+        items: [{ id: 'primary', name: 'Fixture', marker: true, player: true, control: 'Pause' },
+          { id: 'channel', name: 'Channel' }, ...(source === 'jellyfin' ? [] : [{ name: 'private-chat' }])] }),
+      change: async command => { writes.push(command); return { ok: true, confirm: 'challenge' }; },
+    });
+    const data = await view.read();
+    assert.doesNotMatch(JSON.stringify(data), /private-|challenge/);
+    assert.deepEqual(data.items[0].actions, ['open', action]);
+    assert.equal(await view.run(data.items[0].target, action), action === 'marker' ? 'confirmed' : 'accepted');
+    assert.equal(writes.length, action === 'marker' ? 2 : 1);
+    assert.equal(writes[0].action, action === 'pause' ? 'control' : action);
+    if (action === 'marker') assert.equal(writes[1].confirm, 'challenge');
+  }
+});
 
 test('Spotify reviews play and pause on the exact observed device and uses redacted, owner-bound results', async (t) => {
   const f = fixture(t);

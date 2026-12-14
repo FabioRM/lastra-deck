@@ -28,7 +28,14 @@ class DeckAppearance {
       throw new Error('Invalid Deck appearance setting');
     }
     if (this.current[setting] === value) return this.current;
-    const next = { ...this.current, [setting]: value };
+    return this.update({[setting]:value});
+  }
+
+  update(patch) {
+    for (const [setting,value] of Object.entries(patch)) {
+      if (!validAppearanceSetting(setting,value)) throw Error('Invalid Deck appearance setting');
+    }
+    const next = { ...this.current, ...patch };
     writeJsonSettings(this.file, { version: 1, ...next }, { failure: 'Could not save Deck appearance settings.' });
     this.current = next;
     return this.current;

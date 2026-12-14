@@ -105,11 +105,12 @@ class AgentChoices {
     if (entry && (!entry.authorized() || !this.canReview())) this.finish(entry, 'cancelled');
   }
 
-  async review(entry, { target, question, choices }) {
+  async review(entry, { target, question, choices, permission }) {
     const selected = await this.approve({ kind: 'choice', caller: entry.owner.slice(0, 8), target, question, choices,
-      operation: 'Agent decision request', signal: entry.controller.signal });
+      ...(permission ? { permission } : {}), operation: permission ? 'Review a terminal permission' : 'Agent decision request', signal: entry.controller.signal });
     this.checkPending();
     if (entry.status !== 'awaiting_confirmation') return;
+    if (this.now() >= entry.expiresAt) return this.finish(entry, 'expired');
     const match = choices.find(({ id }) => id === selected?.choice);
     this.finish(entry, match ? 'answered' : 'declined', match?.id);
   }

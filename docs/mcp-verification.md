@@ -22,6 +22,25 @@ For a matched panel measurement, hold the display, activity, providers, and phys
 
 In 30 requests against an isolated Windows Electron instance, the 95th percentiles were 1.13 ms for `connection` and 0.67 ms for `provider_status`. The same instance completed the workflow below through the local deck approval windows and restored the disposable profile.
 
+## Compare MCP reads on the physical XENEON EDGE
+
+On Windows run `npm run check:mcp-panel` from the working tree with the panel connected. Leave the display and power settings unchanged and avoid touching the deck for about 140 seconds. The check creates a separate temporary Electron profile, locks its test page and creates a three-minute, provider-only grant. It starts the real stdio server with that grant, warms both tools, and keeps the connection open during both phases. The check grants no access to the normal profile. It removes its access file on shutdown.
+
+Both 60-second phases use the same visible key on the panel. Chromium injects a 65 ms touch every two seconds into the test renderer. The action waits 80 ms. In the second phase each touch coincides with one `connection` request followed by one `provider_status` request. The script checks placement, timing, one request and one execution per contact, outcomes, sample counts and matched settings. A failure invalidates the pair. Save the aggregate `MCP_PANEL_RESULT` line to compare different revisions.
+
+The outcome interval includes the synthetic press, the action and the renderer round trip. Electron CPU and working set measure the Lastra instance under test, excluding the separate stdio server process. This measures the marginal cost of reads with a connected client. Hardware digitizer latency, application focus and command delivery to another app require the [physical touch procedure](panel-measurement.md).
+
+### Windows sample on 14 December 2026
+
+Lastra 2.10.0 development tree, XENEON EDGE 2560 × 720 landscape, 100% scale, 8 × 3 grid, one configured key and no widgets. Power saver was off. The managed hardware provider was on and media was idle. All 60 requests completed exactly once.
+
+| Phase | Tap outcome p50 | Tap outcome p95 | Mean Electron CPU | Mean working set | Key redraw frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Connected, no reads | 171.90 ms | 198.20 ms | 0.41% | 626.68 MiB | 191 |
+| Two reads per tap | 169.90 ms | 197.20 ms | 0.39% | 576.02 MiB | 192 |
+
+Over 30 calls per tool the p50 and p95 were 0.78 and 3.36 ms for `connection`, 0.58 and 0.88 ms for `provider_status`. The control had 29 CPU samples and the second phase had 30. The second phase recorded nine extra IPF packets and one fewer CPU/RAM and audio read. The differences include normal sampling variation and process warm-up. This pair showed no clear added deck latency. Repeat across sessions before attributing changes in CPU or memory to MCP.
+
 ## Exercise draft, preview, action and rollback
 
 Use a disposable activity profile and a grant for **Deck layout**, **Draft edits**, **Request profile changes**, and **Request saved key actions**. The example adds a delay-only key to a new page so there is no application to launch or input to send. The visual preview, profile comparison, and action request each use their own exact revision.

@@ -34,23 +34,79 @@ public static class LastraWindowShortcutMode
         var root = AutomationElement.FromHandle(window);
         if (root == null) return false;
 
+        var focus = AutomationElement.FocusedElement;
+        if (focus == null) return false;
+        if ((pack == "teams" || pack == "phone-link" || pack == "outlook-new" || pack == "youtube") &&
+            !SafeFocus(root, focus)) return false;
         bool matched;
         switch (pack)
         {
+            case "phone-link":
+                matched = PhoneFeatures(root);
+                break;
             case "teams":
-                matched = HasMeetingControls(root, true);
+                // MeetingView's stricter microphone and leave control check follows this focus check.
+                matched = true;
                 break;
             case "zoom":
-                matched = root.Current.ClassName == "ZPContentViewWndClass" && HasMeetingControls(root, false);
+                matched = root.Current.ClassName == "ZPContentViewWndClass" && HasZoomControls(root);
                 break;
             default:
                 matched = IsEditor(window, root, pack);
                 break;
         }
-        return matched && GetForegroundWindow() == window;
+        return matched && GetForegroundWindow() == window && focus.Equals(AutomationElement.FocusedElement);
     }
 
-    private static bool HasMeetingControls(AutomationElement root, bool teams)
+    private static bool SafeFocus(AutomationElement root, AutomationElement focus)
+    {
+        var walker = TreeWalker.ControlViewWalker;
+        var item = focus;
+        for (int depth = 0; item != null && depth < 64; depth++, item = walker.GetParent(item))
+        {
+            if (item.Equals(root)) return depth > 0;
+            var properties = item.Current;
+            var type = properties.ControlType;
+            if (properties.IsOffscreen || properties.IsPassword || type == ControlType.Edit ||
+                type == ControlType.ComboBox || type == ControlType.Window || type == ControlType.Menu ||
+                type == ControlType.MenuItem || type == ControlType.MenuBar ||
+                Regex.IsMatch(properties.ClassName ?? "", @"(?:^|[-_ ])(?:dialog|modal|textbox|searchbox)(?:$|[-_ ])",
+                    RegexOptions.IgnoreCase)) return false;
+            object value;
+            if (type != ControlType.Document && item.TryGetCurrentPattern(ValuePattern.Pattern, out value)
+                && !((ValuePattern)value).Current.IsReadOnly) return false;
+        }
+        return false;
+    }
+
+    private static bool PhoneFeatures(AutomationElement root)
+    {
+        var tabs = root.FindAll(TreeScope.Descendants, new AndCondition(Visible,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem),
+            new PropertyCondition(AutomationElement.IsEnabledProperty, true)));
+        if (tabs.Count != 4) return false;
+        return Label(tabs[0].Current.Name, "Messages", "Messaggi") && Label(tabs[1].Current.Name, "Calls", "Chiamate")
+            && Label(tabs[2].Current.Name, "Apps", "App") && Label(tabs[3].Current.Name, "Photos", "Foto");
+    }
+
+    private static bool DocumentControls(AutomationElement document, string pack)
+    {
+        if (pack != "youtube" && pack != "outlook-new") return true;
+        var buttons = document.FindAll(TreeScope.Descendants, new AndCondition(Visible,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+            new PropertyCondition(AutomationElement.IsEnabledProperty, true)));
+        int compose = 0, playback = 0, fullscreen = 0;
+        foreach (AutomationElement button in buttons)
+        {
+            var name = button.Current.Name;
+            if (Label(name, "New mail", "New message", "Nuovo messaggio di posta", "Nuovo messaggio")) compose++;
+            if (Label(name, "Play", "Pause", "Riproduci", "Pausa")) playback++;
+            if (Label(name, "Full screen", "Exit full screen", "Schermo intero", "Esci da schermo intero")) fullscreen++;
+        }
+        return pack == "outlook-new" ? compose == 1 : playback == 1 && fullscreen == 1;
+    }
+
+    private static bool HasZoomControls(AutomationElement root)
     {
         var buttons = root.FindAll(TreeScope.Descendants, new AndCondition(Visible,
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
@@ -60,13 +116,12 @@ public static class LastraWindowShortcutMode
         foreach (AutomationElement button in buttons)
         {
             var properties = button.Current;
-            string id = properties.AutomationId;
             string name = properties.Name;
             // Pre-join and lobby screens can expose audio controls. The in-call exit action is also required.
-            leave |= (teams && (id == "hangup-button" || id == "leave-button")) || Label(name,
+            leave |= Label(name,
                 "Leave", "Leave call", "Leave meeting", "End call", "End meeting", "End", "Abbandona",
                 "Abbandona riunione", "Lascia", "Lascia riunione", "Termina", "Termina riunione");
-            media |= (teams && (id == "microphone-button" || id == "video-button" || id == "camera-button")) || Label(name,
+            media |= Label(name,
                 "Mute", "Unmute", "Mute my microphone", "Unmute my microphone", "Mute my audio", "Unmute my audio",
                 "Join Audio", "Start Video", "Stop Video", "Start my video", "Stop my video",
                 "You are currently muted", "You are currently unmuted",
@@ -108,7 +163,7 @@ public static class LastraWindowShortcutMode
                 properties.NativeWindowHandle != 0)) return false;
             if (properties.ControlType == ControlType.Document) document = item;
         }
-        if (document == null || item == null || !item.Equals(root)) return false;
+        if (document == null || item == null || !item.Equals(root) || !DocumentControls(document, pack)) return false;
 
         object pattern;
         if (document.TryGetCurrentPattern(ValuePattern.Pattern, out pattern))
@@ -163,6 +218,12 @@ public static class LastraWindowShortcutMode
         string route;
         switch (pack)
         {
+            case "outlook-new":
+                return (url.Host == "outlook.office.com" || url.Host == "outlook.office365.com" ||
+                    url.Host == "outlook.live.com") && Regex.IsMatch(url.AbsolutePath, @"^/mail/(?:\d+/)?(?:inbox|sentitems|drafts|archive|junkemail|deleteditems)(?:/|$)");
+            case "youtube":
+                return (url.Host == "www.youtube.com" || url.Host == "youtube.com") &&
+                    url.AbsolutePath == "/watch" && Regex.IsMatch(url.Query, @"[?&]v=[a-zA-Z0-9_-]{11}(?:&|$)");
             case "gdocs": route = "document"; break;
             case "gsheets": route = "spreadsheets"; break;
             case "google-slides": route = "presentation"; break;

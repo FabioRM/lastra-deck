@@ -29,6 +29,16 @@
     }
   }
 
+  const explanations = {
+    disk:'Free some disk space, then retry the update.',
+    access:'Windows denied file access. Check folder permissions and close other installers before retrying.',
+    verification:'Lastra could not verify the update. Check your system clock and retry from the official release.',
+    network:'The update service could not be reached. Check the connection and try again.',
+    install:'The installer did not start. Close other installers and try restarting Lastra.',
+    check:'Release information could not be read. Try checking again later.',
+    download:'The download did not finish. Check the connection and available space before retrying.',
+  };
+
   function render() {
     if (!status) return;
     const { state, deferred, downloadFailed, currentVersion } = status;
@@ -38,7 +48,8 @@
       const message = updateMessage(state);
       if (heading.textContent !== message) heading.textContent = message;
       if (version) version.textContent = currentVersion ? t('Installed version {version}', { version: currentVersion }) : '';
-      const detail = commandFailed ? t('Could not perform the update action.')
+      const detail = Object.hasOwn(explanations,status.failure) ? t(explanations[status.failure])
+        : commandFailed ? t('Could not perform the update action.')
         : downloadFailed ? t('The download failed. You can try again.')
           : state === 'available' ? t('After download, the update installs when Lastra closes.')
             : state === 'downloaded' ? t('Restart or close Lastra to install the update.') : '';

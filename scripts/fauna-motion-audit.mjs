@@ -75,11 +75,15 @@ export function auditHabitat(habitat, seed, smart, run = {}) {
       if (track.position) {
         const step = position.distanceTo(track.position);
         const pixels = Math.hypot(screen.x - track.screen.x, screen.y - track.screen.y);
+        const loading = actor.hops && fauna.stateOf(actor) === 'crouch';
         const declared = actor.rest > 0 || actor.onSupport || (actor.hops && (actor.jumpWait > 0 || actor.rockHop))
           || actor.grazingUntil > time - 1;
         // Still: slower than a third of the animal's own walking pace, and never more than 3 cm/s.
         const still = step / delta < Math.min(.03, actor.gait[0] * actor.pace * .3);
-        track.stall = still && !declared ? track.stall + delta : 0;
+        // Preserve the original reading alongside the bounded, animated pre-jump gesture.
+        track.raw = still && !declared ? (track.raw ?? 0) + delta : 0;
+        track.longestRaw = Math.max(track.longestRaw ?? 0, track.raw);
+        track.stall = still && !declared && !loading ? track.stall + delta : 0;
         if (options.trace === actor.info.id && track.stall > .3 && Math.abs(track.stall % .5) < delta) {
           console.log(`${actor.info.id} t=${time.toFixed(2)} stall=${track.stall.toFixed(2)} v=${actor.velocity.toFixed(3)} rest=${actor.rest.toFixed(2)}`
             + ` goal=${Math.hypot(actor.goalX - actor.x, actor.goalZ - actor.z).toFixed(2)} man=${actor.maneuver} jump=${actor.jumpPhase?.toFixed?.(2)}`
@@ -118,6 +122,7 @@ export function auditHabitat(habitat, seed, smart, run = {}) {
   const bySpecies = new Map();
   for (const track of tracks.values()) {
     const entry = bySpecies.get(track.id) ?? { id: track.id, stall: 0, step: 0, turn: 0, pinned: 0 };
+    entry.rawStall = Math.max(entry.rawStall ?? 0, track.longestRaw ?? 0);
     entry.stall = Math.max(entry.stall, track.longestStall);
     entry.step = Math.max(entry.step, track.step);
     entry.turn = Math.max(entry.turn, track.turn);

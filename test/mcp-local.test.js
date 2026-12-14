@@ -49,6 +49,32 @@ function fixture(t, events) {
   return { access, service, readers, history, client, select: (id) => { activity = id; } };
 }
 
+test('only the separate terminal grant can ask the local review card and history omits the payload',async t=>{
+  const {access,service,readers,history,client}=fixture(t);
+  const {review}=require('../extensions/lastra-agent-review/hook');
+  const {AgentChoices}=require('../src/main/mcp-choices');
+  let shown=0;
+  const reviews=new AgentChoices({history,canReview:()=>true,approve:async details=>{
+    assert.equal(JSON.parse(details.permission).input.command,'echo harmless-example');
+    shown++;
+    return {choice:'deny'};
+  }});
+  readers.agent_permission=(args,owner,authorized)=>reviews.change(args,owner,authorized);
+  access.setEnabled(true);
+  const credential=access.grant(['terminal-permissions'],'main');
+  const ordinary=access.grant(['agent-choices'],'main');
+  service.setLocked(false);
+  await once(service.server,'listening');
+  const event={hook_event_name:'PermissionRequest',tool_name:'Bash',cwd:'C:\\example',session_id:'fixture',
+    tool_input:{command:'echo harmless-example'}};
+  const options={connect:client,wait:()=>new Promise(resolve=>setImmediate(resolve))};
+  assert.equal(await review('Codex',event,ordinary,options),undefined);
+  assert.equal(shown,0);
+  assert.equal((await review('Codex',event,credential,options)).hookSpecificOutput.decision.behavior,'deny');
+  assert.equal(shown,1);
+  assert.ok(!JSON.stringify(history).includes('harmless-example'));
+});
+
 test('agent grants start disabled, restrict the active profile, and record redacted reads', async (t) => {
   const { access, service, history, client, select } = fixture(t);
   assert.equal(access.state.enabled, false);
@@ -327,8 +353,8 @@ test('MCP capability discovery types results, paginates tools, and exposes versi
   }
   assert.ok(listed.every(({ name, inputSchema, outputSchema, annotations }) =>
     inputSchema && outputSchema && annotations.readOnlyHint ===
-      !['profile_draft', 'app_view_draft', 'monitoring_draft', 'profile_changes', 'profile_activity', 'agent_choice', 'deck_navigation', 'gesture_fixture', 'registered_action',
-        'workspace_apply', 'workspace_target', 'workspace_external', 'project_command', 'alert_acknowledge', 'obs_action', 'obs_output', 'agent_run', 'audio_action', 'audio_mute', 'audio_route', 'audio_app_level',
+      !['profile_draft', 'app_view_draft', 'monitoring_draft', 'profile_changes', 'profile_activity', 'agent_choice', 'agent_permission', 'surface_action', 'batch', 'integration_request', 'production_request', 'productivity_request', 'development_request', 'snippet_copy', 'pin_share', 'deck_navigation', 'gesture_fixture', 'registered_action',
+        'workspace_apply', 'workspace_target', 'workspace_external', 'project_command', 'alert_acknowledge', 'obs_action', 'obs_output', 'agent_run', 'script_state', 'audio_action', 'audio_mute', 'audio_route', 'audio_app_level', 'audio_pin', 'audio_talk', 'meeting_action',
         'media_action', 'spotify_action'].includes(name)));
   assert.equal((await request('tools/list', { cursor: 'other:tools:4' })).error.code, -32602);
   const cap = (await request('tools/call', { name: 'capabilities' })).result.structuredContent;
@@ -345,11 +371,15 @@ test('MCP capability discovery types results, paginates tools, and exposes versi
   assert.equal(tools.monitoring_draft.permission, 'drafts and telemetry');
   assert.equal(tools.profile_activity.permission, 'profile-switch');
   assert.equal(tools.agent_choice.permission, 'agent-choices');
+  assert.equal(tools.agent_permission.permission, 'terminal-permissions');
   assert.equal(tools.workspace_target.permission, 'workspace-targets and workspaces');
   assert.equal(tools.workspace_external.permission, 'workspace-external and workspaces');
   assert.equal(tools.project_command.permission, 'project-actions and projects');
   assert.equal(tools.audio_mute.permission, 'audio-mute and audio');
   assert.equal(tools.audio_route.permission, 'audio-routing and audio');
+  assert.equal(tools.audio_talk.permission, 'audio-talk and audio');
+  assert.equal(tools.audio_pin.permission, 'audio-pins and audio');
+  assert.equal(tools.meeting_action.permission, 'meeting-control and meeting-state');
   assert.equal(tools.audio_app_level.permission, 'audio-app-level and audio');
   assert.equal(tools.spotify_action.permission, 'spotify-control and spotify');
   assert.equal(tools.preview_profile.status, 'simulated');
@@ -408,14 +438,15 @@ test('provider discovery reports stale telemetry separately from availability of
   assert.equal(status.providers.obs.status, 'connected');
 });
 
-test('stdio discovers and calls the running Windows agent service with an issued credential', { skip: process.platform !== 'win32' }, async (t) => {
+for (const managed of [undefined, 'desktop']) test('stdio reaches the Windows service with ' + (managed || 'copied') + ' credentials', { skip: process.platform !== 'win32' }, async (t) => {
   const { access, service } = fixture(t);
   access.setEnabled(true);
-  const credential = access.grant(['providers'], 'main');
+  const credential = access.grant(['providers'], 'main', { managed });
   service.setLocked(false);
   await once(service.server, 'listening');
-  const child = spawn(process.execPath, [path.resolve(__dirname, '../extensions/lastra-mcp/stdio.js')], {
-    stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, LASTRA_AGENT_CREDENTIAL: credential },
+  const args = managed ? ['--managed', access.file, access.activeClients()[0].id] : [];
+  const child = spawn(process.execPath, [path.resolve(__dirname, '../extensions/lastra-mcp/stdio.js'), ...args], {
+    stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, LASTRA_AGENT_CREDENTIAL: managed ? '' : credential },
   });
   t.after(() => child.kill());
   const answers = [];

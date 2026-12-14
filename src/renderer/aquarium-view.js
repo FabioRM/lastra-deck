@@ -84,7 +84,7 @@
     }
 
     function requestPaint() {
-      if (!visible || !canRender() || !scene || failed || frame !== undefined) return;
+      if (!visible || document.hidden || !canRender() || !scene || failed || frame !== undefined) return;
       alarm?.cancel();
       frame = requestAnimationFrame(paint);
     }
@@ -113,18 +113,18 @@
 
     function paint(now) {
       frame = undefined;
-      if (!visible || !canRender() || !scene || failed) return;
+      if (!visible || document.hidden || !canRender() || !scene || failed) return;
       callbacks++;
+      const speed = motion() || (scene.isFeeding() ? 1 : 0);
+      if (speed && now + 1 < nextFrame) {
+        schedulePaint();
+        return;
+      }
       const ratio = canvas.clientWidth / Math.max(1, canvas.clientHeight);
       if (!ratio) return;
       if (Math.abs(Math.log(ratio / scene.ratio)) > .22) {
         releaseScene();
         start();
-        return;
-      }
-      const speed = motion() || (scene.isFeeding() ? 1 : 0);
-      if (speed && now + 1 < nextFrame) {
-        schedulePaint();
         return;
       }
       try {
@@ -153,7 +153,7 @@
     }
 
     function start() {
-      if (closed || !visible || !canRender() || failed || !canvas.clientHeight || !canvas.clientWidth) return;
+      if (closed || !visible || document.hidden || !canRender() || failed || !canvas.clientHeight || !canvas.clientWidth) return;
       if (scene) {
         refreshLight();
         requestPaint();
@@ -273,10 +273,17 @@
       stop();
       start();
     }
+    // A hidden editor or minimized deck should not keep a light timer or a pending frame.
+    function visibilityChanged() {
+      if (document.hidden) stop();
+      else start();
+    }
+    document.addEventListener('visibilitychange', visibilityChanged);
     reducedMotion.addEventListener('change', motionChanged);
     window.addEventListener('pagehide', () => {
       closed = true;
       resize.disconnect();
+      document.removeEventListener('visibilitychange', visibilityChanged);
       document.removeEventListener('lastra-language', labelCanvas);
       reducedMotion.removeEventListener('change', motionChanged);
       releaseScene();

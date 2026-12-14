@@ -9,6 +9,8 @@
   color: var(--text);
 }
 
+.integration-checks { display: grid; gap: 8px; padding-block: 10px; }
+.integration-checks input { width: 100%; min-width: 0; }
 #integration-setup::backdrop { background: var(--overlay); }
 .integration-setup-body { display: grid; grid-template-columns: minmax(145px, .58fr) minmax(0, 1fr); gap: 16px; }
 [data-setup-choices], [data-setup-detail] { display: grid; align-content: start; min-width: 0; gap: 8px; }

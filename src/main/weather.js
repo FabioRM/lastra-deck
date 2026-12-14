@@ -39,8 +39,8 @@ async function readForecast(location, fetchImpl = globalThis.fetch) {
   url.searchParams.set('latitude', String(location.latitude));
   url.searchParams.set('longitude', String(location.longitude));
   url.searchParams.set('current', 'temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,pressure_msl,cloud_cover,is_day');
-  url.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min,sunrise,sunset');
-  url.searchParams.set('forecast_days', '1');
+  url.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min,sunrise,sunset,weather_code');
+  url.searchParams.set('forecast_days', '3');
   url.searchParams.set('timezone', 'auto');
   url.searchParams.set('timeformat', 'unixtime');
   const response = await fetchImpl(url, { signal: AbortSignal.timeout(8_000) });
@@ -49,6 +49,12 @@ async function readForecast(location, fetchImpl = globalThis.fetch) {
   const line = forecastLine(body);
   const { current, daily } = body;
   return {
+    forecast: [0, 1, 2].flatMap(index => {
+      const high = rounded(daily?.temperature_2m_max?.[index]);
+      const low = rounded(daily?.temperature_2m_min?.[index]);
+      const code = daily?.weather_code?.[index];
+      return high == null || low == null ? [] : [{ index, high, low, label: Number.isInteger(code) ? weatherLabel(code) : '' }];
+    }),
     line, temperature: rounded(current.temperature_2m), code: current.weather_code, label: weatherLabel(current.weather_code),
     low: rounded(daily?.temperature_2m_min?.[0]), high: rounded(daily?.temperature_2m_max?.[0]),
     feelsLike: rounded(current.apparent_temperature), humidity: rounded(current.relative_humidity_2m),

@@ -76,6 +76,15 @@ function groupSessions(sessions, includeBinding = false) {
   }).sort((a, b) => a.name.localeCompare(b.name, 'en') || a.id.localeCompare(b.id));
 }
 
+// An unresolved app is preferable to showing unrelated endpoint activity.
+function mediaExecutable(source) {
+  if (typeof source !== 'string' || source.length > 512) return null;
+  if (/^SpotifyAB\.SpotifyMusic_zpdnekdrzrea0!Spotify$/i.test(source)) return 'spotify.exe';
+  const file = path.win32.basename(source).toLowerCase();
+  if (['spotify','chrome','firefox','msedge','brave','vlc'].includes(file)) return file + '.exe';
+  return /^[a-z0-9._ -]+\.exe$/.test(file) ? file : null;
+}
+
 function createAudioSessions({ koffi, guid, call, check, withObject, eachOutput, free, activate, endpointId }) {
   const proto = (type, args) => koffi.proto('__stdcall', type, args);
   const getObject = proto('int32_t', ['void *', koffi.out('void **')]);
@@ -172,6 +181,24 @@ function createAudioSessions({ koffi, guid, call, check, withObject, eachOutput,
     });
   }
 
+  function playerPeak(source) {
+    const file = mediaExecutable(source);
+    if (!file) return null;
+    const paths = new Map(), matches = new Set();
+    let maximum = null;
+    eachOutput(endpoint => visitEndpointSessions(endpoint,(session,state) => {
+      if (state !== 1) return;
+      const key = withObject(session,0,queryInterface,control => identity(control,paths).key,controlType);
+      if (!key.startsWith('exe:') || path.win32.basename(key.slice(4)) !== file) return;
+      matches.add(key);
+      const audible = withObject(session,0,queryInterface,volume =>
+        !read(volume,6,getMute) && read(volume,4,getVolume) > 0,volumeType);
+      const value = audible ? withObject(session,0,queryInterface,meter => read(meter,3,getVolume),meterType) : 0;
+      if (Number.isFinite(value)) maximum = Math.min(1,Math.max(maximum ?? 0,value));
+    }));
+    return matches.size === 1 ? maximum : null;
+  }
+
   function peak(endpoint) {
     let maximum = null;
     visitEndpointSessions(endpoint, (session, state) => {
@@ -225,6 +252,7 @@ function createAudioSessions({ koffi, guid, call, check, withObject, eachOutput,
     controlSnapshot,
     setApprovedLevel,
     peak,
+    playerPeak,
     change(id, level) {
       if (!isAppId(id)) throw new Error('Invalid audio app');
       if (level !== undefined && (!Number.isInteger(level) || level < 0 || level > 100)) {
@@ -255,4 +283,4 @@ function createAudioSessions({ koffi, guid, call, check, withObject, eachOutput,
   };
 }
 
-module.exports = { createAudioSessions, groupSessions, sessionBinding, applySessionLevels };
+module.exports = { mediaExecutable, createAudioSessions, groupSessions, sessionBinding, applySessionLevels };

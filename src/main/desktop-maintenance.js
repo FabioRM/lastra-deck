@@ -4,6 +4,7 @@
 // In-page Settings actions. The desktop window used to open these as native menus.
 
 const path = require('node:path');
+const { CLIENTS } = require('./mcp-client-setup');
 const { SCOPES, TEMPORARY_GRANT_MS } = require('./mcp-access');
 const { ACTIVITIES } = require('./activity-profiles');
 const { HISTORY_HOURS } = require('./retained-telemetry');
@@ -37,7 +38,11 @@ function agentSnapshot(agent) {
   return {
     enabled, paused, locked: Boolean(agent.service.locked), connected: connected.size,
     grantEnabled: Boolean(enabled && !paused && !agent.service.locked),
-    clients: clients.map(({ id, scopes, profile, expiresAt, project }) => ({
+    installers: agent.setup ? Object.entries(CLIENTS).map(([kind, label]) => ({
+      kind, label, installed: clients.some(client => client.managed === kind),
+    })) : [],
+    clients: clients.map(({ id, scopes, profile, expiresAt, project, managed }) => ({
+      ...(managed && { managed: CLIENTS[managed] }),
       id, short: id.slice(0, 8), online: connected.has(id),
       summary: grantLabel(scopes) + (profile ? ' · ' + (ACTIVITIES[profile] ?? profile) : ''),
       project: project ? (projects.find((item) => item.id === project.id && item.revision === project.revision)?.name
@@ -78,6 +83,7 @@ function settle(agent) {
   agent.drafts.prune(draftOwners);
   agent.gestureFixtures.prune(draftOwners);
   agent.runs.prune();
+  agent.workflows?.reconcile();
   agent.service.reconcile();
   agent.apply.checkPending();
 }
@@ -137,8 +143,8 @@ async function runMaintenance(ctx, command) {
     case 'touch-setup': {
       if (ctx.platform !== 'win32') throw new Error('Touch setup is unavailable.');
       const { openTouchSetup, showTouchDiagnostics } = require('./touch-diagnostics');
-      if (command.type === 'touch') showTouchDiagnostics({ screen: ctx.screen, dialog: ctx.dialog, clipboard: ctx.clipboard });
-      else openTouchSetup(ctx.dialog);
+      if (command.type === 'touch') showTouchDiagnostics({ screen: ctx.screen, dialog: ctx.dialog, clipboard: ctx.clipboard, t:ctx.t });
+      else openTouchSetup(ctx.dialog,ctx.t);
       break;
     }
     case 'export-diagnostics':
@@ -180,10 +186,32 @@ async function runMaintenance(ctx, command) {
       await grant(ctx, scopes, { project });
       break;
     }
+    case 'setup-client': {
+      const choice = grantChoice(command.id);
+      if (!agent?.setup || !choice || choice.temporary || typeof command.kind !== 'string' || !Object.hasOwn(CLIENTS, command.kind)) {
+        throw Error('Choose a permanent scope for this client.');
+      }
+      const profile = ctx.activity();
+      const allowed = () => ctx.activity() === profile && agent.access.state.enabled && !agent.service.locked && !agent.access.state.paused;
+      if (!allowed()) throw Error('Agent access is unavailable.');
+      const label = CLIENTS[command.kind];
+      const { response } = await ctx.dialog.showMessageBox(ctx.window, {
+        type: 'question', title: 'Lastra MCP', message: 'Register Lastra in ' + label + ' for this Windows user?',
+        detail: grantDetail(choice.scopes, { profile }) + '\nThe client will launch the local Node bridge. Restart the client after registration.',
+        buttons: ['Cancel', 'Grant and register'], defaultId: 0, cancelId: 0,
+      });
+      if (response !== 1) break;
+      try { await agent.setup.install(command.kind, choice.scopes, profile, allowed); }
+      finally { settle(agent); }
+      break;
+    }
     case 'revoke':
       if (!agent || typeof command.id !== 'string') throw new Error('Agent access is unavailable.');
-      agent.access.revoke(command.id);
-      settle(agent);
+      try {
+        const client = agent.access.activeClients().find(item => item.id === command.id);
+        if (client?.managed) await agent.setup.remove(client);
+        else agent.access.revoke(command.id);
+      } finally { settle(agent); }
       break;
     default:
       throw new Error('Invalid settings action.');
